@@ -15,6 +15,11 @@ import { PROFILE } from './fixtures.mjs'
 const t = makeRunner('portal-looks')
 const ADMIN = { ...PROFILE, role: 'Administrator' }
 const NOW = '2026-11-03T10:00:00+02:00'
+/* The 24 photographs that made up the whole rotation before S23 -- what every month was filled with. */
+const OCTOBER = ['_h-L45TSmGM', '2SDg8RmOfVg', '3OOulcwrvr4', '47WZ2X0AtIg', '9VTU2GoJPcg', 'axTLYW8opeU', 'bUOMCTiUymE',
+  'bWE2CLXU0bM', 'C_cOkO1AO4w', 'eU6Da03AsUQ', 'FnrFx_UMebQ', 'fx0V31EtZls', 'h5aF8jYW5XU', 'hqvWruD-834', 'i1el7Rtl-UY',
+  'iAsUCcNUpGI', 'JE56S222Rw0', 'l_YNobbDYJk', 'L6EP96_w1Fc', 'n9UQCavpuE4', 'qqIOlje2b9g', 'rfQwBKfG0xE', 'W0tOuiKeyXU',
+  'YMJUpl8YWnE']
 
 const server = await startServer()
 const browser = await chromium.launch()
@@ -24,6 +29,9 @@ try {
     const handlers = [
       [(u) => /\/rest\/v1\/profiles/.test(u), () => ({ body: [ADMIN] })],
       [(u, req) => /\/rest\/v1\/portal_day_looks/.test(u) && req.method() === 'POST', (u, req) => { writes.push(req.postDataJSON()); return { body: [] } }],
+      /* LAST MONTH, as the fill asks for it (day < the 1st): the 24 photographs November 2026 actually showed. */
+      [(u) => /\/rest\/v1\/portal_day_looks/.test(u) && /day=lt\.2026-11-01/.test(u),
+        () => ({ body: OCTOBER.map((photo_id) => ({ photo_id })) })],
       [(u) => /\/rest\/v1\/portal_day_looks/.test(u), () => ({ body: [] })],
     ]
     const { context, page } = await signedInPage(browser, ADMIN, handlers, [], { now: NOW })
@@ -42,6 +50,9 @@ try {
     const filled = writes.pop()
     t.ok('Fill drafts every empty day from the rotation, and approves none of them', Array.isArray(filled) && filled.length === 30
       && filled.every((r) => r.approved_at === null && typeof r.photo_id === 'string'))
+    /* Stephan, 29 Nov: "the same pictures used for last month ... can't we have some new shit?" (S23) */
+    t.ok('...none of them a photograph last month showed', Array.isArray(filled) && filled.every((r) => !OCTOBER.includes(r.photo_id)))
+    t.ok('...and none twice in the month', Array.isArray(filled) && new Set(filled.map((r) => r.photo_id)).size === filled.length)
 
     const first = page.getByTestId('portal-look-day').first()
     await first.getByTestId('portal-look-side-right').click()
