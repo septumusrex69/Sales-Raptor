@@ -18,7 +18,7 @@
  * for whichever is showing.
  *
  * THE MIX (31 Oct, after seeing the people and the cities: "move the nature to 40 ... 35 other ... twenty-five city"):
- * 10 nature, 8 people, 6 city, all South African -- 24 then; 59 since S23 (24 nature, 20 people, 15 city). The remittance advice does not rotate: an advice is a document, and two copies of one should look alike.
+ * 10 nature, 8 people, 6 city, all South African -- 24 then; 64 since S23 (26 nature, 22 people, 16 city). The remittance advice does not rotate: an advice is a document, and two copies of one should look alike.
  */
 export type PortalPhotoKind = 'Nature' | 'City' | 'People'
 
@@ -78,6 +78,8 @@ export const PORTAL_PHOTOS: PortalPhoto[] = [
   { id: 'Ue6fkBTTlNI', photo: 'photo-1535744288776-15301c1a0676', kind: 'Nature', title: 'Blue water from the Lion\'s Head trail', place: 'Lion\'s Head, Cape Town', by: 'Bruno Wolff', user: 'mrbrunowolff', size: '4912 × 3264', line: 'The view is the reward for the climb. Finish what you start and look back with pride.' },
   { id: 'sKn-Yy4BRtY', photo: 'photo-1523612192437-66de9804ac3c', kind: 'Nature', title: 'Green walls of Blyde River Canyon', place: 'Blyde River Canyon, Mpumalanga', by: 'Ashim D’Silva', user: 'randomlies', size: '4896 × 3264', line: 'Water carved this canyon one drop at a time. Small, honest effort adds up to something great.' },
   { id: 'SS45NoRZOf8', photo: 'photo-1580677076287-77d9eb0d5893', kind: 'Nature', title: 'The Heads at Knysna', place: 'Knysna, Western Cape', by: 'Meelan Bawjee', user: 'milodude', size: '8282 × 4505', line: 'Two headlands, one narrow way through. Find the opening, steer steady, and keep going.' },
+  { id: 'mgdButo-K3k', photo: 'photo-1696806589051-3a212a9cb2c4', kind: 'Nature', title: 'Table Mountain seen from Lion\'s Head', place: 'Lion\'s Head, Cape Town', by: 'Simon Hermans', user: 'saimun81', size: '4204 × 2803', line: 'A mountain does not hurry and does not move. Be the steady presence people can rely on.' },
+  { id: 'huXZH43-qiw', photo: 'photo-1541330661065-b31855a1f31e', kind: 'Nature', title: 'A leopard cub mid-yawn', place: 'Sabi Sands, Mpumalanga', by: 'Kurt Cotoaga', user: 'kydroon', size: '5760 × 3840', line: 'Even the strongest start small. Grow a little every day and the strength takes care of itself.' },
   /* PEOPLE -- about a third. */
   { id: 'l_YNobbDYJk', photo: 'photo-1497271679421-ce9c3d6a31da', kind: 'People', title: 'People of Mamelodi', place: 'Pretoria', by: 'Mpumelelo Macu', user: 'mpumelelomacu', size: '4175 × 2783', line: 'Do what you can, with what you have, where you are.', who: 'Theodore Roosevelt' },
   { id: 'FnrFx_UMebQ', photo: 'photo-1580737123512-b720ac34049a', kind: 'People', title: 'The Neighbourgoods Market', place: 'Cape Town', by: 'Sebastian Canaves', user: 'offthepath', size: '6720 × 4480', line: 'Every great business started at a table like this one: someone selling, someone buying, both coming back.' },
@@ -100,6 +102,8 @@ export const PORTAL_PHOTOS: PortalPhoto[] = [
   { id: '2498tt8b_qQ', photo: 'photo-1744972974629-daa2fdaa15ee', kind: 'People', title: 'Girls dancing with flags', place: 'South Africa', by: 'Lisa Marie Theck', user: 'lisa_marie_theck', size: '5347 × 3565', line: 'Celebrate the wins, big and small. A settled account is worth a little joy.' },
   { id: 'UWWB_KhZXJ4', photo: 'photo-1683547798053-f93f03a9fa4b', kind: 'People', title: 'Friends sharing a laugh in the kitchen', place: 'South Africa', by: 'Sweet Life', user: 'sweetlifediabetes', size: '5760 × 3840', line: 'A shared laugh lightens any load. Kindness and honesty are how we do business.' },
   { id: 'zbI9maUvcaM', photo: 'photo-1683537277115-502a6eecb6ef', kind: 'People', title: 'Friends around a wooden table', place: 'South Africa', by: 'Sweet Life', user: 'sweetlifediabetes', size: '5760 × 3840', line: 'Pull up a chair and talk it through. Most problems shrink once people sit down together.' },
+  { id: 'TCAW33WUlKI', photo: 'photo-1789699573706-03af74e355db', kind: 'People', title: 'Colleagues dressed up to celebrate together', place: 'Thongaland, KwaZulu-Natal', by: 'Version Lens', user: 'versionlens9411', size: '6016 × 4016', line: 'A team that celebrates together works better together. Mark the milestones you reach.' },
+  { id: 'KbLFgkkVEVI', photo: 'photo-1606307850895-43c29221d5ba', kind: 'People', title: 'A quiet moment on the rocks at Clifton', place: 'Clifton, Cape Town', by: 'Teddy Jansen', user: 'teddyjansen', size: '4896 × 3264', line: 'Pause, breathe, look at how far you have come. Then pick up the next file with fresh eyes.' },
   /* CITY -- about a quarter. */
   { id: 'iAsUCcNUpGI', photo: 'photo-1604348489791-f95132c5d8c0', kind: 'City', title: 'Joburg skyline at dawn', place: 'Johannesburg', by: 'Steffen Lemmerzahl', user: 'steffen_l', size: '5368 × 3579', line: 'Egoli, the city of gold, was built by people who got up before the sun.' },
   { id: 'fx0V31EtZls', photo: 'photo-1679128991854-77953a560856', kind: 'City', title: 'Sea Point from Lion\'s Head at sunset', place: 'Cape Town', by: 'Waldo Piater', user: 'waldopiater', size: '4608 × 3072', line: 'Let us live and strive for freedom, in South Africa our land.', who: 'Nkosi Sikelel\' iAfrika' },
@@ -117,6 +121,7 @@ export const PORTAL_PHOTOS: PortalPhoto[] = [
   { id: 'd_hu_nASUhU', photo: 'photo-1542877332-12caa90d23e2', kind: 'City', title: 'Sundowners over Sea Point', place: 'Sea Point, Cape Town', by: 'Tim Johnson', user: 'timalanjohnson', size: '6000 × 4000', line: 'End the day knowing you gave it your best. Tomorrow starts fresh.' },
   { id: 'HO1v7-DRy8k', photo: 'photo-1658636859097-1f20d2ffd45c', kind: 'City', title: 'Sunrise on Shark Rock Pier', place: 'Hobie Beach, Gqeberha', by: 'Gregory Fullard', user: 'gregfullard', size: '5880 × 3920', line: 'First light, first walk, first call. Early effort sets the tone for the whole day.' },
   { id: 'ime_dBOnmwY', photo: 'photo-1740480678649-8e235dd58a8f', kind: 'City', title: 'Boats in Kalk Bay Harbour', place: 'Kalk Bay, Cape Town', by: 'M Lagan', user: 'laganmary', size: '4000 × 3000', line: 'The boats go out in every weather and come home with the catch. Show up, every day.' },
+  { id: 'CK4lmNRd7es', photo: 'photo-1729766124507-9582f2aa9a19', kind: 'City', title: 'Johannesburg from Constitution Hill', place: 'Constitution Hill, Johannesburg', by: 'Asher Pardey', user: 'asherpardey', size: '6440 × 4293', line: 'A view of the city from a place built on fairness. Firm, fair and honest is how we work.' },
 ]
 
 /*

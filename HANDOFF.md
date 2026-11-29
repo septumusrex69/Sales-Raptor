@@ -47,6 +47,12 @@
   near "now" was refused by Safari's bubble while the simulation drew a schedule for it. The box now starts on Raptor's
   today when tapped; a past date is said under it and holds the simulation and Record promise. e2e repayment-calculator
   +6 (seen failing without the change) and pinned to 15 Sep 2026 -- it had gone stale when 5 Oct passed.
+- **The month's photographs were last month's (Stephan, 29 Nov: "can't we have some new shit?").** There were 24, so a
+  month could not help repeating. Now 64 South African ones (26 nature / 22 people / 16 city, his 40/35/25), and "Fill
+  the empty days" (`draftMonthRows`) skips any photograph last month used or this month already has. Already-approved
+  days are untouched (December 2026 has 8). The images could not be loaded from this container (images.unsplash.com
+  is blocked here) -- ids and paths are copied from Unsplash's own search results; an unreachable one shows Llandudno.
+  Checks: new check-portal-photos (10; a no-skip break caught), e2e portal-looks +2 (seen failing on the old page).
 - **The Management API token is dead:** `api.supabase.com` answers 401 "Invalid access token" through the proxy, so
   `scripts/production-rebuild/q.sh` cannot run. The Supabase connector works (used for everything above). Before the
   rebuild, Stephan saves a fresh token as the network secret for `api.supabase.com` (environment settings -> Network
