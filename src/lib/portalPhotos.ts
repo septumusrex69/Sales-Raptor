@@ -214,6 +214,30 @@ export function draftRowFor(day: string): DayLookRow {
   return { day, photo_id: p.id, band_x: 50, band_y: 50, signin_x: 50, signin_y: 50, text_side: 'left', shade: 0.8, line: null, who: null, approved_at: null }
 }
 
+/*
+ * A MONTH'S DRAFTS, NONE OF LAST MONTH'S PHOTOGRAPHS (S23 · Raptor H21). Stephan, 29 Nov: "the pictures that were
+ * supposed to set for the month for the backgrounds was the same pictures used for last month. I mean, can't we have
+ * some new shit?" With 24 photographs and a 30-day month, the rotation could not help repeating; and drafting each day
+ * off photoOfTheDay alone knew nothing of what last month (or this one) already showed. So each empty day takes its
+ * rotation photograph if that is fresh, otherwise the next fresh one along the rotation -- fresh meaning not used in
+ * `recent` (last month's days, and this month's own approved or drafted days) and not given to an earlier day of this
+ * fill. Only when every photograph is spent does a repeat come back, and then the rotation's own choice.
+ */
+export function draftMonthRows(emptyDays: string[], recent: Iterable<string>): DayLookRow[] {
+  const used = new Set(recent)
+  const n = PORTAL_ROTATION.length
+  return [...emptyDays].sort().map((day) => {
+    const start = PORTAL_ROTATION.indexOf(photoOfTheDay(day))
+    let pick = PORTAL_ROTATION[start]
+    for (let i = 0; i < n; i += 1) {
+      const p = PORTAL_ROTATION[(start + i) % n]
+      if (!used.has(p.id)) { pick = p; break }
+    }
+    used.add(pick.id)
+    return { ...draftRowFor(day), photo_id: pick.id }
+  })
+}
+
 /** The wide band's background: a shade from the words' side, the photograph framed where it was approved. */
 export function bandBackground(look: DayLook, width = 3200, underlay = true): string {
   const a = look.shade

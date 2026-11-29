@@ -4,7 +4,7 @@ import { useAuth } from '../store/AuthContext'
 import { supabase } from '../lib/supabase'
 import { clockNow } from '../lib/clock'
 import {
-  PORTAL_PHOTOS, bandBackground, draftRowFor, johannesburgToday, lookFromRow, signinBackground, type DayLookRow,
+  PORTAL_PHOTOS, bandBackground, draftMonthRows, draftRowFor, johannesburgToday, lookFromRow, signinBackground, type DayLookRow,
 } from '../lib/portalPhotos'
 
 /**
@@ -67,7 +67,19 @@ export default function PortalLooksPage() {
   }
 
   async function fillMonth() {
-    const empty = days.filter((d) => !rows[d]).map((d) => ({ ...draftRowFor(d), updated_by: currentUser?.id ?? null }))
+    setError(null)
+    /* Last month's photographs, read now rather than kept: so a fill never repeats what clients saw a month ago. */
+    const prev = new Date(Date.UTC(ym.y, ym.m, 0))
+    const prevStart = `${prev.getUTCFullYear()}-${String(prev.getUTCMonth() + 1).padStart(2, '0')}-01`
+    const { data: before, error: e0 } = await supabase.from('portal_day_looks').select('photo_id')
+      .gte('day', prevStart).lt('day', days[0])
+    if (e0) { setError(e0.message); return }
+    const recent = [
+      ...((before ?? []) as { photo_id: string }[]).map((r) => r.photo_id),
+      ...Object.values(rows).map((r) => r.photo_id),
+    ]
+    const empty = draftMonthRows(days.filter((d) => !rows[d]), recent)
+      .map((r) => ({ ...r, updated_by: currentUser?.id ?? null }))
     if (empty.length === 0) return
     const { error: e } = await supabase.from('portal_day_looks').upsert(empty, { onConflict: 'day' })
     if (e) { setError(e.message); return }
