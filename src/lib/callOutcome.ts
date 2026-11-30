@@ -1,6 +1,7 @@
 import type { ClientPosition } from './clientPosition.ts'
 import type { DiaryKind } from './diaryPriority.ts'
 import { classificationMissing, explanationMissing } from './disputeCategories.ts'
+import { readRand } from './money.ts'
 
 /**
  * What came of working an account.
@@ -205,7 +206,9 @@ export function outcomeReady(c: OutcomeChoice, hasLivePromise = false): boolean 
   if (!c.outcome) return true
   /* A promise already on the account is the amount and the date — see OutcomePicker. */
   if (needsPromise(c.outcome) && hasLivePromise && !c.repromise) return true
-  if (needsPromise(c.outcome)) return c.amount.trim() !== '' && c.dueOn !== ''
+  /* AN AMOUNT THAT CAN BE READ, not merely something typed: "abc" used to be a promise of nought and
+     "1500,50" a promise of R150 050 (readRand, money.ts). */
+  if (needsPromise(c.outcome)) return (readRand(c.amount) ?? 0) > 0 && c.dueOn !== ''
   if (needsWords(c.outcome) && c.words.trim().length < 3) return false
   /* A DISPUTE SAYS WHAT IT IS ABOUT, here as everywhere. Asked through the same two functions the
      Escalate box asks, so the diary and the box cannot come to different answers. */

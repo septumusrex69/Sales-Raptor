@@ -11,6 +11,7 @@
  */
 import fs from 'node:fs'
 import { readRand } from '../../src/lib/money.ts'
+import { outcomeReady } from '../../src/lib/callOutcome.ts'
 
 let failed = 0
 let passed = 0
@@ -48,6 +49,11 @@ const boxes = [
   'src/pages/people/PersonPay.tsx',
   'src/components/leads/SendMandateModal.tsx',
   'src/lib/commissionTiers.ts',
+  'src/components/diary/DiaryWorkBar.tsx',
+  'src/components/diary/CompleteDiaryModal.tsx',
+  'src/pages/accounts/CallButton.tsx',
+  'src/components/collections/RepaymentCalculator.tsx',
+  'src/pages/finance/SplitReceiptModal.tsx',
 ]
 const strips = /Number\([a-zA-Z.]+\.replace\(\/\[[^\]]*\]\/g, ''\)\)/
 for (const f of boxes) {
@@ -55,6 +61,12 @@ for (const f of boxes) {
   check(`${f} reads its amount with readRand`, /readRand\(/.test(src), true)
   check(`...and does not strip separators itself`, strips.test(src), false)
 }
+
+/* A promise needs an amount that can be read, not merely something typed. */
+const promised = { outcome: 'promised', dueOn: '2026-12-15', words: '', category: '' }
+check('a promise of 1500,50 can be saved', outcomeReady({ ...promised, amount: '1500,50' }), true)
+check('a promise of "abc" cannot', outcomeReady({ ...promised, amount: 'abc' }), false)
+check('nor a promise of nought', outcomeReady({ ...promised, amount: '0' }), false)
 
 console.log(`\n${passed} passed, ${failed} failed`)
 process.exit(failed ? 1 : 0)

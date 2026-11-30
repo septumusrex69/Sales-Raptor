@@ -30,6 +30,7 @@ import {
 } from '../../lib/callOutcome.ts'
 import { recordOutcome } from '../../lib/recordOutcome.ts'
 import { clockToday } from '../../lib/clock.ts'
+import { readRand } from '../../lib/money'
 
 /**
  * The accounts finished in this run of the diary.
@@ -466,7 +467,7 @@ function FinishModal({ entry, account, today, remaining, onClose, onDone }: {
            * cannot say which arrangement is the arrangement.
            */
           promise: came.outcome === 'promised' && (!livePromise || came.repromise)
-            ? { amount: Number(came.amount.replace(/[^\d.]/g, '')), dueOn: came.dueOn }
+            ? { amount: (readRand(came.amount) ?? 0), dueOn: came.dueOn }
             : null,
           words: came.words,
           /* Only 'disputed' collects one; raiseQuery ignores it on everything else. */
@@ -620,7 +621,7 @@ function FinishModal({ entry, account, today, remaining, onClose, onDone }: {
           account={entry.account}
           chosen={came.outcome}
           promise={livePromise ?? (came.outcome === 'promised' && came.amount && came.dueOn
-            ? { amount: Number(came.amount.replace(/[^\d.]/g, '')), dueOn: came.dueOn }
+            ? { amount: (readRand(came.amount) ?? 0), dueOn: came.dueOn }
             : null)}
           next={plan.comesBack ? { kind: plan.kind, dueOn: plan.dueOn } : null} />
 
