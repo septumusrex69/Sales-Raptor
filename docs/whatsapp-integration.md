@@ -1,7 +1,97 @@
-# WhatsApp on the Cloud API — specification
+# WhatsApp in Raptor
 
-Status: **specification only.** Nothing here is built. It is written so that the moment one
-utility template is approved, the work is a known quantity rather than a discovery exercise.
+**Raptor · Handover 22 (S24, 30 Nov).** Two halves, and only the first is built.
+
+| | Status |
+|---|---|
+| **Keeping the conversation** -- every WhatsApp either way on the account, a debtor's reply told to the clerk, "WhatsApp Message Sent / Received" on the timeline | **Built.** Sent messages work today. Received messages start the day a clerk's number is connected (section 0.2). |
+| **Sending through Meta's API** -- Raptor sends the message itself, with the PDF attached | **Not built.** Meta charges per message; it is the firm's decision (section 0.4). Sections 1-10 are the specification for it. |
+
+## 0. What is built
+
+### 0.1 How it works
+
+A clerk still sends from their own WhatsApp: Raptor writes the message, opens the chat by link
+(`wa.me`), and the clerk presses send there. Nothing is paid per message.
+
+- **The message is written in Raptor** (`AccountWhatsApp`): the opening line, a short message from
+  the Library (Use a template -- the SMS wording), or a letter's covering line. What is in the box
+  at the press is typed into WhatsApp and kept in `whatsapp_messages` with the clerk's count and
+  the letter's name. Each message is still charged R25 under item 1(a), on the clerk's count.
+- **A letter is drawn as its PDF when it is chosen and downloads on the same press** that opens the
+  chat. The clerk attaches it in WhatsApp (+ then Document). A link cannot carry a file; see 0.4.
+- **A debtor's message reaches Raptor through Meta's webhook** (`/api/whatsapp/webhook`). It is
+  matched to an account by the number (`whatsapp_match_account`: the conversation that clerk already
+  has on that number, else the contacts on file -- the clerk's own account first, then an open one,
+  then the one worked last; a retired number is never matched). A number no account knows is kept
+  with no account, and shows on the account the day the number is captured.
+- **The clerk is told in the Messages menu** (the envelope, top right): "WhatsApp Message Received",
+  the debtor, the case number, the number and the words. The clerk is whoever's WhatsApp number
+  (`profiles.whatsapp`, set under Settings, Users) the message arrived on; where that is nobody's, the
+  person the account is allocated to. One click opens WhatsApp on that chat and takes Raptor to the
+  account's WhatsApp tab.
+- **The account's timeline** shows "WhatsApp Message Sent" and "WhatsApp Message Received"; a click
+  drops the full message down. **The WhatsApp tab** is the whole conversation, one heading per
+  number, each with a button back into that chat.
+- **A message the clerk types straight into WhatsApp** (not from Raptor) is also kept once their
+  number is connected: Meta echoes it (`smb_message_echoes`). An echo of a message Raptor opened
+  replaces that row's words with what actually went, rather than adding a second row.
+
+### 0.2 What the firm has to do before a debtor's reply can be seen
+
+Raptor cannot read a message out of the WhatsApp app; Meta has to deliver it. Meta's arrangement for
+a number that stays on a phone and is also connected to the API is called **coexistence**.
+
+1. Each clerk's number must be on the **WhatsApp Business app** (free; not ordinary WhatsApp),
+   version 2.24.17 or later.
+2. The numbers are connected to a WhatsApp Business Account by **Embedded Signup with "WhatsApp
+   Business app onboarding"**. Meta allows this only through a **Solution Partner or Tech
+   Provider** (360dialog, Twilio and others; they charge a monthly fee per number -- get the quote
+   before choosing). Meta Business verification of the firm is part of it.
+3. The webhook is pointed at `https://<raptor>/api/whatsapp/webhook`, subscribed to **`messages`**
+   and **`smb_message_echoes`**.
+4. In Vercel (Production and Preview): `WHATSAPP_VERIFY_TOKEN` (any random value, the same one typed
+   into Meta) and `WHATSAPP_APP_SECRET` (the Meta app's secret). Without the secret every delivery
+   is refused.
+5. Each clerk's WhatsApp number is on their profile in Raptor (Settings, Users). That is how Raptor
+   knows whose message it is.
+
+A partner that forwards deliveries signs them with the Meta app's secret, as Meta does. If the
+chosen partner signs differently, the check in `api/_lib/whatsapp/webhook.ts` is the one place to
+change.
+
+**Costs, as Meta's pricing page read on 30 Nov 2026 -- verify before budgeting:** receiving is
+free; messages a clerk sends from the WhatsApp Business app are free; only messages sent through the
+API are charged.
+
+### 0.3 What is not decided
+
+- **Is a message typed straight into WhatsApp charged?** Today R25 under 1(a) is raised on the
+  clerk's count when they send from Raptor. Once numbers are connected Raptor will also see messages
+  typed directly in WhatsApp. Nothing is charged for those until the firm says so.
+- **WhatsApp in a collector's figures.** `collector_performance` counts calls, emails, SMS and notes.
+  WhatsApp messages are now countable; adding them changes the score, so it waits for the firm.
+- **An unmatched number with no clerk** (the number is on no account and the firm's number is on no
+  profile) is kept and nobody is told. A triage list for these is not built.
+
+### 0.4 Putting the document into the message automatically
+
+Asked 30 Nov: can the document be added to the message without the clerk attaching it?
+
+- **Through the clerk's own WhatsApp: no.** A `wa.me` link carries text only. The closest is what is
+  built: the PDF downloads on the press and the clerk attaches it.
+- **Through Meta's API: yes.** Raptor uploads the PDF and sends it with the message as its caption;
+  with coexistence it appears in the clerk's own chat as well. Meta charges for every message sent
+  this way, and a message to a debtor who has not written in the last 24 hours must be a template
+  Meta has approved, one template per letter. Sections 1-10 specify it.
+
+## The specification for sending through the API
+
+Written before Handover 22. The data model in section 4 was not followed as written: messages are in
+`whatsapp_messages`, not `activities`, because a debtor's history is account-side
+(see `account_emails`' own reasoning in `schema.sql`). **Section 2's pricing is out of date:** Meta
+moved to per-message pricing and, per its pricing page on 30 Nov 2026, charges for free-form replies
+inside the 24-hour window too.
 
 ## 1. Why the Cloud API and not the free app
 

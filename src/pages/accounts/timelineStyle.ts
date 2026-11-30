@@ -57,6 +57,7 @@ const CHANNEL: Record<string, { icon: LucideIcon; ring: string; fg: string }> = 
   whatsapp: { icon: MessagesSquare, ring: 'bg-brand-50', fg: 'text-brand-500' },
   email_out: { icon: Mail, ring: 'bg-brand-50', fg: 'text-brand-500' },
   // From them, not from us. Green, like a payment: the debtor made contact.
+  whatsapp_in: { icon: MessagesSquare, ring: 'bg-positive-50', fg: 'text-positive' },
   email_in: { icon: MailOpen, ring: 'bg-positive-50', fg: 'text-positive' },
   // Paper that carries legal weight, and the paper they signed. Gold.
   letter: { icon: ScrollText, ring: 'bg-gold-50', fg: 'text-gold-600' },

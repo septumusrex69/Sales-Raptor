@@ -279,14 +279,15 @@ export function CollectorProfile() {
                 parts={dayRing({ calls: stats.calls, emails: stats.emailsSent, sms: stats.smsSent, notes: stats.notesWritten })} />
             </div>
             {/*
-              SAID, NOT LEFT BLANK. The firm asked for WhatsApp beside the calls and SMS, and
-              Raptor does not send or record one — there is no table, no integration, nothing.
-              A tile reading "WhatsApp 0" would be a lie that looks like a quiet month.
+              SAID, NOT LEFT BLANK. The firm asked for WhatsApp beside the calls and SMS. Since
+              Raptor H22 the messages are kept on each account (whatsapp_messages), but they are
+              not in collector_performance, which feeds the score -- adding a channel to a score is the
+              firm's decision, and it has not been asked. Until it is, a tile reading
+              "WhatsApp 0" would be a lie that looks like a quiet month.
             */}
             <p className="px-4 pb-3 text-[11px] text-slate-400">
-              WhatsApp is not counted here: Raptor does not send or store WhatsApp messages, so
-              there is nothing to count. (A promise can be noted as having come in over WhatsApp;
-              that is a note on one promise, not a channel.) These are the channels Raptor carries.
+              WhatsApp is not counted here yet. The messages are kept on each account, under its
+              WhatsApp tab and on its timeline, but they are not part of these figures.
             </p>
           </Card>
 

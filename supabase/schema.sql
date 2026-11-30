@@ -65646,3 +65646,317 @@ begin
   capital_after := b.capital - s.to_capital;
   return next;
 end $$;
+
+-- ---------- Raptor H22 (S24, 30 Nov): WhatsApp messages, kept on the account ----------
+--
+-- THE FIRM (Stephan, 30 Nov): "keep history of the whatsapps from a debtor, by checking the phone
+-- numbers ... should a debtor send a whatsapp to the clerk, raptor will auto magically see it, and
+-- then notify the clerk in their messages tab" -- and on the timeline, "Whatsapp Message Sent" and
+-- "Whatsapp Message Received", each opening to the full message.
+--
+-- Until now a WhatsApp was a line in account_notes ("WhatsApp to 082... · 1 message"): the press was
+-- recorded and the words were not, and nothing a debtor answered ever reached Raptor. This is the
+-- message itself, both ways, the way sms_messages holds an SMS.
+--
+-- THREE SOURCES, and the column says which, because they are three different kinds of evidence:
+--   raptor   written in Raptor and handed to the clerk's own WhatsApp by link. The words are what
+--            Raptor typed into the chat; the clerk says on the way back how many went.
+--   app      seen leaving the clerk's WhatsApp (Meta's echo of a message sent from the WhatsApp
+--            Business app on a number connected to the Cloud API). The words are what went.
+--   debtor   what the debtor wrote, delivered by Meta's webhook.
+-- The last two exist only once a clerk's number is connected (docs/whatsapp-integration.md);
+-- receiving and echoes cost nothing per message.
+create table if not exists public.whatsapp_messages (
+  id uuid primary key default gen_random_uuid(),
+  -- NULL IS AN ANSWER: a number no account knows. Kept, as an unmatched SMS reply is, because
+  -- "somebody wrote to this clerk" is worth more than silence -- and the day the number is put on
+  -- an account, account_whatsapp() finds the message by the number.
+  account_id uuid references public.debtor_accounts (id) on delete cascade,
+  direction text not null check (direction in ('outbound', 'inbound')),
+  -- The debtor's number: digits only, country code first, as WhatsApp addresses it.
+  msisdn text not null,
+  body text not null default '',
+  kind text not null default 'text' check (kind in ('text', 'document', 'image', 'audio', 'video', 'other')),
+  -- The letter or file that went with it, by the name the firm knows it.
+  document_name text,
+  -- The library template the words came from, where they came from one.
+  template_name text,
+  source text not null check (source in ('raptor', 'app', 'debtor')),
+  -- How many messages the clerk said went on that press (source 'raptor'); one otherwise.
+  message_count integer not null default 1 check (message_count >= 1),
+  -- Meta's id. Unique, which is what makes a webhook delivered twice one message.
+  wa_message_id text unique,
+  -- The firm's number it arrived on or left from, digits only.
+  business_number text,
+  -- WHOSE WHATSAPP IT IS: the clerk who sent it, or the one it was sent to. This is who the
+  -- Messages menu tells, and it is the person, not the account's current desk -- the debtor wrote
+  -- to a cellphone, and that cellphone belongs to somebody.
+  clerk_id uuid references public.profiles (id) on delete set null,
+  clerk_name text,
+  status text not null default 'sent' check (status in ('sent', 'delivered', 'read', 'failed', 'received')),
+  -- Inbound only: when somebody opened it in Raptor. Null is what the Messages menu counts.
+  read_at timestamptz,
+  read_by uuid references public.profiles (id) on delete set null,
+  occurred_at timestamptz not null default now(),
+  created_at timestamptz not null default now(),
+  constraint whatsapp_messages_direction_source check (
+    (direction = 'inbound' and source = 'debtor') or (direction = 'outbound' and source in ('raptor', 'app'))
+  )
+);
+
+create index if not exists whatsapp_messages_account_idx on public.whatsapp_messages (account_id, occurred_at desc);
+-- The last nine digits are the part of a South African number that does not change with how it
+-- was typed (082..., 2782..., +27 82...), so that is what a number is matched on everywhere here.
+create index if not exists whatsapp_messages_number_idx on public.whatsapp_messages (right(msisdn, 9), occurred_at desc);
+create index if not exists whatsapp_messages_unread_idx on public.whatsapp_messages (clerk_id, occurred_at desc)
+  where direction = 'inbound' and read_at is null;
+
+/* A number as it is matched: its last nine digits, whatever was typed around them. */
+create or replace function public.wa_number_key(p_number text)
+returns text language sql immutable parallel safe
+set search_path to 'public'
+as $$ select nullif(right(regexp_replace(coalesce(p_number, ''), '\D', '', 'g'), 9), '') $$;
+
+-- The book is hundreds of thousands of accounts: an inbound message finds its account by this
+-- index, not by reading every contact.
+create index if not exists account_contacts_number_key_idx on public.account_contacts (public.wa_number_key(value))
+  where kind in ('mobile', 'phone', 'work', 'other');
+
+alter table public.whatsapp_messages enable row level security;
+
+-- Readable by anyone signed in, as an SMS and an email are: what was said to a debtor is the account.
+drop policy if exists whatsapp_messages_read on public.whatsapp_messages;
+create policy whatsapp_messages_read on public.whatsapp_messages for select to authenticated using (true);
+
+-- THE BROWSER MAY RECORD ONE THING: its own clerk's press. A message "from the debtor" or one "seen
+-- in WhatsApp" can only be written by the webhook, with the service key -- otherwise anybody
+-- signed in could put words in a debtor's mouth on the record a dispute is later read from.
+drop policy if exists whatsapp_messages_log_own on public.whatsapp_messages;
+create policy whatsapp_messages_log_own on public.whatsapp_messages for insert to authenticated
+  with check (direction = 'outbound' and source = 'raptor' and clerk_id = auth.uid()
+    and wa_message_id is null and read_at is null);
+
+-- ...and may mark a message read, and nothing else about it: the grant is on two columns.
+drop policy if exists whatsapp_messages_mark_read on public.whatsapp_messages;
+create policy whatsapp_messages_mark_read on public.whatsapp_messages for update to authenticated
+  using (direction = 'inbound') with check (direction = 'inbound');
+revoke all on public.whatsapp_messages from anon;
+revoke update, delete, truncate on public.whatsapp_messages from authenticated;
+grant update (read_at, read_by) on public.whatsapp_messages to authenticated;
+
+/*
+ * WHICH ACCOUNT A NUMBER IS. "By checking the phone numbers" (Stephan, 30 Nov).
+ *
+ * The conversation first: the account this clerk last wrote to on this number is what the debtor
+ * is answering, as mo.ts reasons for an SMS. Then the contacts on file -- never a retired one, a
+ * number the firm stopped using because it was somebody else's. A debtor with several accounts
+ * has one number on all of them, so: the account on this clerk's own desk, then one still open,
+ * then the one worked most recently. Null where no account knows the number.
+ */
+create or replace function public.whatsapp_match_account(p_msisdn text, p_clerk uuid)
+returns uuid language sql stable
+set search_path to 'public'
+as $$
+  select coalesce(
+    (select m.account_id from public.whatsapp_messages m
+      where right(m.msisdn, 9) = public.wa_number_key(p_msisdn) and m.account_id is not null
+        and m.direction = 'outbound'
+      order by (m.clerk_id is not distinct from p_clerk) desc, m.occurred_at desc limit 1),
+    (select a.id from public.account_contacts c
+       join public.debtor_accounts a on a.id = c.account_id
+      where c.kind in ('mobile', 'phone', 'work', 'other') and c.retired_at is null
+        and public.wa_number_key(c.value) = public.wa_number_key(p_msisdn)
+      order by (a.assigned_to is not distinct from p_clerk and p_clerk is not null) desc,
+               (a.book = 'closed') asc, a.last_action_at desc nulls last, a.created_at desc limit 1)
+  )
+$$;
+
+/*
+ * ONE MESSAGE FROM META'S WEBHOOK, WRITTEN ONCE. Called by api/_lib/whatsapp/webhook with the
+ * service key and by nothing else (execute is revoked from the browser's roles below).
+ *
+ * THE CLERK is whoever's WhatsApp number (profiles.whatsapp) the message arrived on or left from;
+ * where the firm's number is nobody's, the person the account is allocated to.
+ *
+ * AN ECHO OF WHAT RAPTOR ITSELF OPENED IS THE SAME MESSAGE, NOT A SECOND ONE. The clerk presses
+ * Send on WhatsApp in Raptor (a 'raptor' row, no Meta id), sends it in WhatsApp, and Meta echoes
+ * it back. The echo takes over that row -- the id, and the words as they actually went, because
+ * the clerk may have changed them in the chat -- rather than putting the message on the timeline
+ * twice. Only the newest unclaimed press to that number inside fifteen minutes; anything else the
+ * clerk sends is a message of its own, source 'app'.
+ *
+ * NOTHING IS CHARGED HERE. A message Raptor opened is charged on the clerk's count, as before
+ * (accountWhatsApp.ts). Whether a message typed straight into WhatsApp is charged is the firm's
+ * decision and has not been made.
+ */
+create or replace function public.whatsapp_record_message(
+  p_wa_message_id text, p_direction text, p_msisdn text, p_business_number text,
+  p_body text, p_kind text, p_document_name text, p_at timestamptz
+) returns jsonb language plpgsql
+set search_path to 'public'
+as $$
+declare
+  v_msisdn text := regexp_replace(coalesce(p_msisdn, ''), '\D', '', 'g');
+  v_business text := nullif(regexp_replace(coalesce(p_business_number, ''), '\D', '', 'g'), '');
+  v_clerk uuid;
+  v_clerk_name text;
+  v_account uuid;
+  v_id uuid;
+begin
+  if p_wa_message_id is null or p_wa_message_id = '' or v_msisdn = '' then
+    raise exception 'A WhatsApp message needs its id and a number.' using errcode = '22023';
+  end if;
+  select id into v_id from public.whatsapp_messages where wa_message_id = p_wa_message_id;
+  if found then
+    return jsonb_build_object('id', v_id, 'duplicate', true);
+  end if;
+
+  if v_business is not null then
+    select p.id, p.name into v_clerk, v_clerk_name from public.profiles p
+     where public.wa_number_key(p.whatsapp) = public.wa_number_key(v_business)
+     order by (p.status = 'Active') desc, p.created_at limit 1;
+  end if;
+  v_account := public.whatsapp_match_account(v_msisdn, v_clerk);
+  if v_clerk is null and v_account is not null then
+    select p.id, p.name into v_clerk, v_clerk_name from public.debtor_accounts a
+      join public.profiles p on p.id = a.assigned_to where a.id = v_account;
+  end if;
+
+  if p_direction = 'outbound' then
+    update public.whatsapp_messages m
+       set wa_message_id = p_wa_message_id, body = coalesce(nullif(p_body, ''), m.body),
+           business_number = coalesce(v_business, m.business_number)
+     where m.id = (
+       select r.id from public.whatsapp_messages r
+        where r.source = 'raptor' and r.wa_message_id is null
+          and right(r.msisdn, 9) = public.wa_number_key(v_msisdn)
+          and (v_clerk is null or r.clerk_id = v_clerk)
+          and r.occurred_at between p_at - interval '15 minutes' and p_at + interval '2 minutes'
+        order by r.occurred_at desc limit 1 for update skip locked)
+     returning m.id, m.account_id into v_id, v_account;
+    if found then
+      return jsonb_build_object('id', v_id, 'account_id', v_account, 'clerk_id', v_clerk, 'adopted', true);
+    end if;
+  end if;
+
+  insert into public.whatsapp_messages (account_id, direction, msisdn, body, kind, document_name, source,
+    wa_message_id, business_number, clerk_id, clerk_name, status, occurred_at)
+  values (v_account, p_direction, v_msisdn, coalesce(p_body, ''),
+    case when p_kind in ('text', 'document', 'image', 'audio', 'video') then p_kind else 'other' end,
+    p_document_name, case when p_direction = 'inbound' then 'debtor' else 'app' end,
+    p_wa_message_id, v_business, v_clerk, v_clerk_name,
+    case when p_direction = 'inbound' then 'received' else 'sent' end, coalesce(p_at, now()))
+  on conflict (wa_message_id) do nothing
+  returning id into v_id;
+  if v_id is null then
+    /* Meta delivered it twice at once and the other delivery won. */
+    select id into v_id from public.whatsapp_messages where wa_message_id = p_wa_message_id;
+    return jsonb_build_object('id', v_id, 'duplicate', true);
+  end if;
+  return jsonb_build_object('id', v_id, 'account_id', v_account, 'clerk_id', v_clerk);
+end $$;
+revoke all on function public.whatsapp_record_message(text, text, text, text, text, text, text, timestamptz) from public, anon, authenticated;
+grant execute on function public.whatsapp_record_message(text, text, text, text, text, text, text, timestamptz) to service_role;
+
+/*
+ * Delivered, read, failed -- Meta's report on a message that left. Forward only: a "delivered"
+ * arriving after "read" (they are not ordered) must not walk it back. Failed is always taken.
+ */
+create or replace function public.whatsapp_record_status(p_wa_message_id text, p_status text)
+returns boolean language plpgsql
+set search_path to 'public'
+as $$
+declare
+  v_rank constant jsonb := '{"sent": 1, "delivered": 2, "read": 3}';
+begin
+  if p_status not in ('sent', 'delivered', 'read', 'failed') then return false; end if;
+  update public.whatsapp_messages m set status = p_status
+   where m.wa_message_id = p_wa_message_id and m.direction = 'outbound'
+     and (p_status = 'failed' or coalesce((v_rank ->> p_status)::int, 0) > coalesce((v_rank ->> m.status)::int, 0));
+  return found;
+end $$;
+revoke all on function public.whatsapp_record_status(text, text) from public, anon, authenticated;
+grant execute on function public.whatsapp_record_status(text, text) to service_role;
+
+/*
+ * EVERY WHATSAPP ON AN ACCOUNT -- its own, and any on a number the account has on file. The second
+ * half is "by checking the phone numbers": a message that arrived before the number was captured,
+ * or that was filed on the debtor's other account, is still this debtor's conversation. A retired
+ * number is left out; its messages were somebody else's.
+ */
+create or replace function public.account_whatsapp(p_account uuid)
+returns setof public.whatsapp_messages language sql stable
+set search_path to 'public'
+as $$
+  select m.* from public.whatsapp_messages m
+   where m.account_id = p_account
+      or right(m.msisdn, 9) in (
+        select public.wa_number_key(c.value) from public.account_contacts c
+         where c.account_id = p_account and c.kind in ('mobile', 'phone', 'work', 'other') and c.retired_at is null)
+   order by m.occurred_at desc
+$$;
+revoke all on function public.account_whatsapp(uuid) from public, anon;
+grant execute on function public.account_whatsapp(uuid) to authenticated, service_role;
+
+-- Clear staging truncates every table that hangs off an account in one statement, and Postgres
+-- refuses a truncate that leaves a referencing table out: whatsapp_messages joins the list.
+-- Staging's own body (pg_get_functiondef, 30 Nov) with that one name added.
+create or replace function public.clear_staging(p_start date, p_confirm text)
+returns jsonb language plpgsql security definer
+set search_path to 'public'
+as $function$
+declare
+  v_old date := public.raptor_today();
+  v_accounts integer;
+begin
+  perform public.staging_clock_guard();
+  if p_confirm is distinct from 'CLEAR STAGING' then
+    raise exception 'Type CLEAR STAGING to clear it.' using errcode = '22023';
+  end if;
+  if p_start is null then
+    raise exception 'Say which date the clock starts on.' using errcode = '22023';
+  end if;
+
+  select count(*) into v_accounts from public.debtor_accounts;
+
+  execute 'trunc' || 'ate table public.client_payment_applications, public.client_payment_arrangements, '
+    || 'public.client_business_receipts, public.payover_run_sends, public.payover_run_lines, public.payover_runs, '
+    || 'public.payment_restatement_events, public.payment_restatements, '
+    || 'public.payment_allocations, public.trust_creditor_entries, public.trust_payments_out, '
+    || 'public.bank_statement_lines, public.client_charges, public.account_payments, '
+    || 'public.account_documents, public.account_trace_items, public.account_traces, '
+    || 'public.diary_entries, public.promises_to_pay, '
+    || 'public.workflow_run_holds, public.workflow_run_steps, public.workflow_runs, '
+    || 'public.sms_messages, public.signing_requests, public.account_fees, public.account_interest_accruals, '
+    || 'public.account_settlements, public.account_reminders, public.account_calls, public.account_emails, '
+    || 'public.account_queries, public.account_judgments, public.account_notes, public.account_status_events, '
+    || 'public.account_desk_history, public.account_director_companies, public.account_directors, '
+    || 'public.account_authorised_contacts, public.account_contacts, public.account_balances, '
+    || 'public.notifications, public.activities, public.tasks, public.proposals, public.business_expenses, '
+    || 'public.handover_draft_rows, public.handover_drafts, public.client_documents, public.swordfish_holding, ' || 'public.marketing_workflow_steps, public.marketing_workflows, public.marketing_send_events, public.marketing_sends, public.marketing_campaigns, ' || 'public.campaign_messages, public.campaigns, ' || 'public.clerk_commission_carried, ' || 'public.leave_applications, public.leave_records, ' || 'public.whatsapp_messages';
+
+  execute 'de' || 'lete from public.debtor_accounts';
+  execute 'de' || 'lete from public.handovers';
+  execute 'de' || 'lete from public.deals';
+  execute 'de' || 'lete from public.contacts';
+  execute 'de' || 'lete from public.leads';
+  execute 'de' || 'lete from public.marketing_lists';
+  execute 'de' || 'lete from public.companies';
+
+  perform set_config('raptor.trust_opening', 'on', true);
+  update public.firm_settings
+     set trust_opening_balance = null, trust_opening_date = null
+   where id = true;
+  perform set_config('raptor.trust_opening', '', true);
+
+  update public.staging_clock set business_date = p_start, set_at = now(), set_by = auth.uid() where id;
+  if not found then
+    insert into public.staging_clock (id, business_date, set_at, set_by) values (true, p_start, now(), auth.uid());
+  end if;
+
+  insert into public.finance_setting_changes (setting, old_value, new_value, reason, changed_by)
+  values ('staging_clock', to_char(v_old, 'YYYY-MM-DD'), to_char(p_start, 'YYYY-MM-DD'),
+          'Staging cleared (' || v_accounts || ' accounts) and the clock started again', auth.uid());
+
+  return jsonb_build_object('accounts', v_accounts, 'clock', p_start);
+end $function$;

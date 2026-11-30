@@ -135,6 +135,10 @@ check('only the named audit and real-world functions read the real clock', still
      a cache, deleted after 30 REAL days by a cron on the real clock. Staging's clock moved a month on
      must not make every stored logo look abandoned. */
   'step_staging_clock', 'touch_mail_pictures', 'touch_message_template', 'trace_campaign_funnel', 'trusted_device_seen',
+  /* whatsapp_record_message (Raptor H22): when a debtor's WhatsApp arrived is the real world's, and
+     Meta gives it. now() is only the fallback for a delivery with no time on it -- and the rows
+     beside it on the timeline (account_notes, sms_messages, account_emails) default to now() too. */
+  'whatsapp_record_message',
   'workflow_publish',
 ])
 ok('...and set_trust_opening_balance only for its updated_at',
@@ -265,6 +269,9 @@ const ALLOWED = new Set([
   /* S14, 27 Oct: a REAL-WORLD STAMP. A notification is stamped by the database on the real clock, so
      "Today 07:39" is told on the real clock too; aged against staging's day every one read "just now". */
   'src/components/layout/NotificationsMenu.tsx',
+  /* Raptor H22: REAL-WORLD STAMPS, as accountEmails' are. When a debtor's WhatsApp was opened
+     (read_at), and the fallback time of a delivery Meta did not date. */
+  'src/lib/whatsappHistory.ts', 'src/lib/whatsappWebhook.ts',
 ])
 const walk = (dir) => readdirSync(new URL(dir, root)).flatMap((n) => {
   const p = join(dir, n)
@@ -286,7 +293,9 @@ check('no other file reads the machine\'s clock', offenders, [])
    clock while markMailRead is on its way -- the same stamp toggleTo gives any message it opens. */
 const realReads = [...ALLOWED].filter((f) => f !== 'src/lib/clock.ts')
   .reduce((n, f) => n + (stripTs(read(f)).match(/new Date\(\)|Date\.now\(\)/g) ?? []).length, 0)
-check('...and the allowed files keep exactly their real-world reads', realReads, 58)
+/* 61 since 30 Nov (Raptor H22): a debtor's WhatsApp marked read -- whatsappHistory's stamp and the
+   account page's own row while the write is on its way -- and whatsappWebhook's fallback time. */
+check('...and the allowed files keep exactly their real-world reads', realReads, 61)
 
 /* ---------- 7. the arithmetic ---------- */
 

@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Loader2, Mail, MailOpen } from 'lucide-react'
+import { Loader2, Mail, MailOpen, MessageCircle } from 'lucide-react'
 import { timeAgo } from '../../data/mockData'
 import { useAppStore } from '../../store/AppStore'
 import { useAuth } from '../../store/AuthContext'
 import { parseEmailActivity } from '../../lib/emailActivity'
 import { fetchUnreadReplies, markRepliesRead, type DebtorReply } from '../../lib/accountEmails'
+import { fetchUnreadWhatsApp, markWhatsAppRead, type UnreadWhatsApp } from '../../lib/whatsappHistory'
+import { localNumber, WHATSAPP_RECEIVED_TITLE, whatsAppFullText } from '../../lib/whatsappMessages'
+import { whatsAppLink } from '../../lib/whatsapp'
 import type { Activity } from '../../types'
 
 /**
@@ -49,6 +52,11 @@ interface InboxItem {
    * reply, which lands unread on the account for somebody to open — see the note where it is set.
    */
   readOnFollow: boolean
+  /**
+   * A WhatsApp, and the chat it opens (Raptor H22). Set, the click also opens WhatsApp itself on
+   * that number -- inside the click, which is the only moment a browser lets a page open one.
+   */
+  chat?: string
 }
 
 /**
@@ -69,6 +77,7 @@ export function MessagesMenu() {
   const [open, setOpen] = useState(false)
   const [stranded, setStranded] = useState<string | null>(null)
   const [replies, setReplies] = useState<DebtorReply[]>([])
+  const [whatsapps, setWhatsapps] = useState<UnreadWhatsApp[]>([])
   const [syncing, setSyncing] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
   const navigate = useNavigate()
@@ -108,6 +117,26 @@ export function MessagesMenu() {
       await loadReplies()
     }
   }, [session, loadReplies])
+
+  /*
+   * A DEBTOR'S WHATSAPP, WITHOUT ANYBODY ASKING (Raptor H22; Stephan, 30 Nov: "raptor will auto
+   * magically see it, and then notify the clerk in their messages tab").
+   *
+   * Nothing is fetched from anywhere: Meta delivers the message to /api/whatsapp/webhook the moment
+   * it is sent, so it is already in the database and this only has to look. Once a minute, and
+   * only while the tab is in front of somebody -- a count that climbs on a screen nobody is
+   * watching is forty people's browsers asking the same question all night.
+   */
+  const loadWhatsApps = useCallback(async () => {
+    if (!currentUser) return
+    try { setWhatsapps(await fetchUnreadWhatsApp(currentUser.id)) } catch { /* as loadReplies: not worth an error on every page */ }
+  }, [currentUser])
+  useEffect(() => {
+    void loadWhatsApps()
+    const tick = window.setInterval(() => { if (document.visibilityState === 'visible') void loadWhatsApps() }, 60_000)
+    return () => window.clearInterval(tick)
+  }, [loadWhatsApps])
+  useEffect(() => { if (open) void loadWhatsApps() }, [open, loadWhatsApps])
 
   useEffect(() => { void syncMine() }, [syncMine])
   useEffect(() => { if (open) void syncMine() }, [open, syncMine])
@@ -183,8 +212,27 @@ export function MessagesMenu() {
       readOnFollow: r.fromClient,
     }))
 
-    return [...crm, ...debtor].sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime())
-  }, [activities, currentUser, replies, updateActivity])
+    const wa: InboxItem[] = whatsapps.map((m) => ({
+      id: `wa:${m.id}`,
+      subject: WHATSAPP_RECEIVED_TITLE,
+      preview: whatsAppFullText(m).replace(/\s+/g, ' ').trim(),
+      at: m.at,
+      about: [m.debtorName, m.caseNumber, localNumber(m.msisdn)].filter(Boolean).join(' · '),
+      /* The account, on its WhatsApp tab. A number no account knows has nowhere to go but the
+         chat itself, which still opens -- see handleSelect. */
+      to: m.accountId ? `/accounts/${m.accountId}?whatsapp=${encodeURIComponent(m.id)}` : null,
+      markRead: () => {
+        setWhatsapps((list) => list.filter((x) => x.id !== m.id))
+        void markWhatsAppRead([m.id], currentUser.id).catch(() => {})
+      },
+      /* READ ON FOLLOW, unlike a debtor's email: the click opens the chat itself, with the
+         message in it. There is nothing left to go and open. */
+      readOnFollow: true,
+      chat: whatsAppLink(m.msisdn),
+    }))
+
+    return [...crm, ...debtor, ...wa].sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime())
+  }, [activities, currentUser, replies, whatsapps, updateActivity])
 
   useEffect(() => {
     function onClick(e: MouseEvent) {
@@ -195,6 +243,13 @@ export function MessagesMenu() {
   }, [])
 
   function handleSelect(item: InboxItem) {
+    /* THE CHAT FIRST, AND SYNCHRONOUSLY (Stephan, 30 Nov: "redirect the clerk to the account and
+       also open their whatsapp on the correct chats"). A new tab opened from the click itself is
+       the click's doing; opened a moment later, after the navigation, it is a pop-up and blocked. */
+    if (item.chat) {
+      window.open(item.chat, '_blank', 'noopener,noreferrer')
+      if (!item.to) { setOpen(false); item.markRead(); return }
+    }
     if (!item.to) {
       // No client, lead, deal or contact on the record — nowhere to send anyone. Say so rather
       // than closing the menu and appearing to have done nothing.
@@ -249,7 +304,9 @@ export function MessagesMenu() {
           ) : (
             unread.map((item) => (
               <button key={item.id} onClick={() => handleSelect(item)} className="w-full text-left px-4 py-2.5 hover:bg-slate-50 flex gap-2 items-start">
-                <span className="w-1.5 h-1.5 rounded-full mt-1.5 shrink-0 bg-brand-500" />
+                {item.chat
+                  ? <MessageCircle size={13} className="mt-0.5 shrink-0 text-emerald-600" data-testid="message-whatsapp" />
+                  : <span className="w-1.5 h-1.5 rounded-full mt-1.5 shrink-0 bg-brand-500" />}
                 <span className="min-w-0 flex-1">
                   <span className="block text-[13px] font-medium text-slate-800 leading-snug truncate">{item.subject}</span>
                   {/* Who it is about, before the preview. On a debtor's reply the subject line is

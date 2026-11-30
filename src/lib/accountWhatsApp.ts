@@ -27,11 +27,20 @@
  *
  * THE CHARGE IS NOT IN THE NOTE: the firm asked that charges stay off the timeline ("still showing
  * the charges on the notes is not necessary").
+ *
+ * WHAT WENT IS A MESSAGE, NOT A NOTE (Raptor H22, S24, 30 Nov). The firm: "in the actions log, we
+ * want to be able to see: Whatsapp Message Sent ... if we click on the Message sent ... we can see
+ * the full message." So a press that sent something writes whatsapp_messages -- the words Raptor
+ * typed into the chat, the count, the letter -- and the timeline draws it from there. The old line
+ * in account_notes ("WhatsApp to 082... · 1 message") is no longer written beside it, or every
+ * message would be on the timeline twice. A press that sent NOTHING is still a note: there is no
+ * message to keep, and "opened it, sent nothing" is worth knowing.
  */
 import { addNote } from './accountWorkspace'
 import { chargeAcknowledgementOfDebt, chargeItem, type ChargeResult } from './accountCharges'
 import { whatsAppNote } from './whatsapp'
 import { letterKindOf } from './whatsappLetters'
+import { logWhatsAppSent } from './whatsappHistory'
 
 export const WHATSAPP_ITEM = '1a'
 /* The action code Swordfish already used for this, so imported history and new presses read alike. */
@@ -43,6 +52,8 @@ export async function recordWhatsApp(input: {
   count: number
   /** The letter sent with it, where one was (S9: "send a section 129 via WhatsApp"). */
   letter?: { name: string; seedKey: string | null } | null
+  /** The words handed to WhatsApp, and the library template they came from. */
+  message?: { text: string; templateName: string | null } | null
   /** The balance, for item 4(a)'s band when the letter is an acknowledgement of debt. */
   claimAmount?: number | null
   actor: { id: string | null; name: string | null }
@@ -59,12 +70,20 @@ export async function recordWhatsApp(input: {
   const aod = input.count > 0 && letterKindOf(input.letter?.seedKey) === 'aod' && input.claimAmount != null
     ? await chargeAcknowledgementOfDebt({ accountId: input.accountId, claimAmount: input.claimAmount, createdBy: input.actor.id })
     : null
-  await addNote({
-    accountId: input.accountId,
-    body: about && input.count > 0 ? `${whatsAppNote(input.number, input.count)} · ${about}` : whatsAppNote(input.number, input.count),
-    authorName: input.actor.name,
-    createdBy: input.actor.id,
-    source: 'system',
-  })
+  if (input.count > 0) {
+    await logWhatsAppSent({
+      accountId: input.accountId, number: input.number, count: input.count,
+      body: input.message?.text ?? '', templateName: input.message?.templateName ?? null,
+      documentName: about, actor: input.actor,
+    })
+  } else {
+    await addNote({
+      accountId: input.accountId,
+      body: whatsAppNote(input.number, 0),
+      authorName: input.actor.name,
+      createdBy: input.actor.id,
+      source: 'system',
+    })
+  }
   return [charge, aod]
 }

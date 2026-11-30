@@ -65,7 +65,8 @@ ok('on an account each message is correspondence, item 1(a) -- not 1(c)\'s R3.50
 ok('...as Swordfish’s own action code', /WHATSAPP_ACTION_CODE = 'whatsapp'/.test(read('src/lib/accountWhatsApp.ts')))
 ok('...one per message sent, as the person says on the way back (the firm, 19 Oct)', /quantity: input\.count/.test(acct))
 ok('...nought sent charges nothing', /input\.count > 0 \? await chargeItem\(/.test(acct))
-ok('...and noted on the timeline, without the charge in the note', /body: about && input\.count > 0 \? .* : whatsAppNote\(input\.number, input\.count\)/.test(acct) && !/R3|item|charge/i.test(acct.slice(acct.indexOf('body:'), acct.indexOf('authorName'))))
+ok('...a press that sent nothing is noted on the timeline, without a charge in the note', /body: whatsAppNote\(input\.number, 0\)/.test(acct) && !/R3|item|charge/i.test(acct.slice(acct.indexOf('await addNote('), acct.indexOf('return [charge, aod]'))))
+ok('...and one that sent something is kept as the message itself (Raptor H22), which the timeline draws', /if \(input\.count > 0\) \{\s*await logWhatsAppSent\(/.test(acct))
 check('the note says how many', whatsAppNote('082 456 7890', 2), 'WhatsApp to 082 456 7890 · 2 messages')
 check('...and says so when nothing went', whatsAppNote('082 456 7890', 0), 'WhatsApp opened to 082 456 7890, nothing sent')
 ok('the question is put up the moment WhatsApp opens, so it is waiting on the way back',
@@ -78,11 +79,12 @@ const box = strip(read('src/pages/accounts/AccountWhatsApp.tsx'))
 ok('the account offers every library letter written for this debtor', /r\.kind === 'letter' && r\.format === 'document' && r\.active/.test(box) && /r\.audience === null \|\| r\.audience === audience/.test(box))
 ok('...drawn as the same PDF the email attaches, refused the same way', /letterPdfBytes\(\{ doc, scope: 'collections', values, filled: true/.test(box))
 ok('...then ONE press (the firm: "automatically ... copy the message and then open the person on WhatsApp ... download the PDF"): the download and the copy run inside the tap, before the link navigates',
-  /openWhatsApp\(ready\.text, \{ name: chosen\.name, seedKey: chosen\.seedKey \?\? null \}, 'Send on WhatsApp', \(\) => \{\s*downloadBlob\(ready\.blob, ready\.filename, \{ sameTab: true \}\)\s*void navigator\.clipboard\?\.writeText\(ready\.text\)/.test(box)
-  && /onClick=\{\(\) => \{ before\?\.\(\); close\(\)/.test(box))
+  /onClick=\{\(\) => \{\s*if \(ready\) \{\s*downloadBlob\(ready\.blob, ready\.filename, \{ sameTab: true \}\)\s*void navigator\.clipboard\?\.writeText\(message\)/.test(box)
+  && /<a href=\{whatsAppLink\(number\.wa, message\)\} target="_blank" rel="noopener noreferrer" data-testid="whatsapp-link"/.test(box))
+ok('...and no press at all while a chosen letter is not drawn (the final notice sent bare)', /\{chosen && !ready \? \(\s*<span className="inline-flex cursor-not-allowed/.test(box))
 ok('...the download in this tab, so the tap\'s one new tab is WhatsApp\'s', /if \(!opts\.sameTab\) a\.target = '_blank'/.test(read('src/lib/fileSave.ts')))
 ok('...and a Save button underneath for the device that still does not keep it', /<FileActions name=\{ready\.filename\}/.test(box))
-ok('...and the letter is named on the timeline with the count', /about && input\.count > 0 \? `\$\{whatsAppNote\(input\.number, input\.count\)\} · \$\{about\}`/.test(strip(read('src/lib/accountWhatsApp.ts'))))
+ok('...and the letter is named on the message with the count', /documentName: about, actor: input\.actor/.test(acct) && /count: input\.count/.test(acct))
 ok('a letter by WhatsApp is in the message count, named on the charge, and not charged a second time',
   /description: about \? `WhatsApp correspondence: \$\{about\}` : 'WhatsApp correspondence'/.test(acct) && (acct.match(/await chargeItem\(/g) ?? []).length === 1)
 ok('an acknowledgement of debt sent by WhatsApp also raises item 4(a), banded on the balance (the firm, 19 Oct)',

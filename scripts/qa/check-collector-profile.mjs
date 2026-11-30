@@ -254,22 +254,23 @@ for (const [what, needle] of [
 ok('promises not yet due are shown as their own figure', /Still to come/.test(profile))
 
 /*
- * WHATSAPP IS SAID, NOT LEFT BLANK. The firm asked for it beside the calls and SMS, and Raptor
- * does not send or record one — there is no table and no integration. A tile reading "WhatsApp 0"
- * would be a lie that looks like a quiet month.
+ * WHATSAPP IS SAID, NOT LEFT BLANK. The firm asked for it beside the calls and SMS. Since Raptor
+ * H22 the messages are kept (whatsapp_messages) but collector_performance does not count them, so a tile
+ * reading "WhatsApp 0" would still be a lie that looks like a quiet month.
  */
 ok('WhatsApp is named as not counted', /WhatsApp is not counted here/.test(profile))
 ok('...and no WhatsApp figure is drawn', !/label="WhatsApp"/.test(profile))
 /*
- * PRECISELY: there is no WhatsApp MESSAGE anywhere to count. The word does appear once in the
- * schema, in a comment on promises_to_pay.origin — somebody may type that a promise was obtained
- * over WhatsApp — but that is a note on one promise, not a channel Raptor sends or stores. A
- * blanket "the word never appears" was the first version of this check and it failed on correct
- * code, which is how a check gets deleted rather than understood.
+ * PRECISELY: the figures come from collector_performance, and it reads no WhatsApp. This used to assert
+ * that no WhatsApp table existed at all; Raptor H22 added one (the messages on an account), and the
+ * sentence on the page was changed with it so that it stays true. The day collector_performance counts
+ * them, the sentence and these two go together.
  */
-ok('...because there is no WhatsApp message table to draw one from',
-  !/create table[^;]*whats\s?app/i.test(sql))
-ok('...and no WhatsApp column on any of them', !/whatsapp_\w+/i.test(sql))
+const perfAt = sql.lastIndexOf('create or replace function public.collector_performance(')
+/* Presence before absence: lastIndexOf is -1 where the function is gone, and a slice from -1 holds no "whatsapp" either. */
+ok('the figures come from collector_performance', perfAt > 0 && /sms_messages/.test(sql.slice(perfAt, perfAt + 12000)))
+ok('...which does not read the WhatsApp messages', perfAt > 0 && !/whatsapp/i.test(sql.slice(perfAt, perfAt + 12000)))
+ok('...and the page says where they are instead', /The messages are kept on each account/.test(profile))
 
 /*
  * THE GRADE IS ON THE PAGE ABOVE EVERY PLACE ON IT. This is the firm's own answer to their own

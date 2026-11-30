@@ -215,7 +215,7 @@ ok('who and when are the database\'s to write', /new\.created_by := auth\.uid\(\
 ok('an overlap is refused', /r\.starts_on <= new\.ends_on and new\.starts_on <= r\.ends_on/.test(stamp))
 ok('an update is a cancellation: any other change is refused', /is distinct from[\s\S]*Leave is not edited/.test(stamp))
 ok('...with a reason, once', /Say why the leave is cancelled/.test(stamp) && /already cancelled/.test(stamp))
-ok('clear_staging empties the leave records', /public\.leave_records'/.test(liveFn('clear_staging')))
+ok('clear_staging empties the leave records', /public\.leave_records[,']/.test(liveFn('clear_staging')))
 ok('people.leave is in the database\'s Administrator template', /when 'Administrator' then array\[[^\]]*'people\.leave'/.test(liveFn('role_capabilities')))
 ok('the employee number is written to the pay history', /'employee_number'\]/.test(liveFn('employee_profile_stamp')))
 

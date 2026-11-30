@@ -22,6 +22,7 @@ import { feeLabel } from './feeLabel.ts'
 import { firmDay } from './dateLabels.ts'
 import { describeArrangement } from './arrangements.ts'
 import { PROMISE_ENDED, promiseCancelWords } from './promiseRules.ts'
+import { whatsAppDetail, whatsAppFullText, whatsAppTitle, type WhatsAppMessage } from './whatsappMessages.ts'
 
 export type TimelineKind = 'action' | 'payment' | 'note' | 'promise' | 'query' | 'main_comment' | 'status'
 
@@ -61,6 +62,11 @@ export interface TimelineEntry {
   /** Who did it. Free text: imported history was made by people without Raptor logins. */
   by?: string | null
   amount?: number | null
+  /**
+   * The full text behind the title, where the entry is a message: the row opens to it on a click
+   * (Stephan, 30 Nov: "the box does drop down and we can see the full message").
+   */
+  body?: string | null
   /** True where the event cost the debtor nothing — work past the Annexure B ceiling. */
   free?: boolean
   /** Set on promises, so the timeline can show kept/broken/overdue without re-deriving it. */
@@ -119,6 +125,10 @@ function displayDay(iso: string): string {
  * did we actually tell them" is looking for envelopes, and inbound and outbound are different
  * events wearing different colours. See timelineStyle.ts.
  */
+/** A WhatsApp either way. Its own two codes, because sent and received wear different colours. */
+export const WHATSAPP_OUT = 'whatsapp'
+export const WHATSAPP_IN = 'whatsapp_in'
+
 const NOTE_ACTION: Record<string, string> = {
   call: 'phone_call',
   email_out: 'email_out',
@@ -183,8 +193,38 @@ export function buildTimeline(
    */
   contacts: AccountContact[] = [],
   statusChanges: StatusChange[] = [],
+  /**
+   * Every WhatsApp either way (Raptor H22). The firm, 30 Nov: "Whatsapp Message Sent (for messages
+   * sent from Raptor), Whatsapp Message Received (for messages sent from the debtor)".
+   */
+  whatsapp: WhatsAppMessage[] = [],
 ): TimelineEntry[] {
   const entries: TimelineEntry[] = []
+
+  /*
+   * ---- WHATSAPP, SENT AND RECEIVED ----
+   *
+   * THE TITLE IS THE EVENT AND THE WORDS ARE BEHIND IT. A conversation is twenty short lines, and
+   * twenty lines of chat between two telephone calls is the wall the one-line rows were built to
+   * avoid -- so the row says which way it went and on which number, and opens to the message.
+   *
+   * NOT AUTOMATED: a person wrote every one of these, on one side or the other, and "just what
+   * people wrote" is exactly the filter a collector uses to find what the debtor said.
+   */
+  for (const m of whatsapp) {
+    entries.push({
+      id: `wa:${m.id}`,
+      kind: 'action',
+      date: dayOf(m.at),
+      at: m.at,
+      title: whatsAppTitle(m),
+      detail: whatsAppDetail(m),
+      body: whatsAppFullText(m),
+      by: m.direction === 'outbound' ? m.clerkName : null,
+      actionCode: m.direction === 'inbound' ? WHATSAPP_IN : WHATSAPP_OUT,
+      automated: false,
+    })
+  }
 
   for (const c of statusChanges) {
     const title = c.toBook === 'closed'

@@ -102,6 +102,9 @@ import {
 import { EmailsPanel } from './EmailsPanel'
 import { SmsPanel } from './SmsPanel'
 import { fetchAccountSms } from '../../lib/smsHistory'
+import { fetchAccountWhatsApp, markWhatsAppRead } from '../../lib/whatsappHistory'
+import type { WhatsAppMessage } from '../../lib/whatsappMessages'
+import { WhatsAppPanel } from './WhatsAppPanel'
 import type { AccountSms } from '../../lib/smsView'
 import { clockNow, clockToday } from '../../lib/clock.ts'
 /* The same four helpers the mailbox answers its own mail with. Written once, so a reply-all from
@@ -160,7 +163,7 @@ import { recordWhatsApp } from '../../lib/accountWhatsApp'
 import { mayHandOutFor } from '../../lib/handoverUpload'
 import { canCloseAccount, deskLabel } from '../../lib/firmDesk'
 
-type Tab = 'Overview' | 'Workflow' | 'Transactions' | 'Emails' | 'SMS' | 'Documents'
+type Tab = 'Overview' | 'Workflow' | 'Transactions' | 'Emails' | 'SMS' | 'WhatsApp' | 'Documents'
 
 /**
  * How the Overview arranges its six panels.
@@ -224,6 +227,8 @@ function AccountPage() {
   const [settlementTick, setSettlementTick] = useState(0)
   const [emails, setEmails] = useState<AccountEmail[]>([])
   const [smsList, setSmsList] = useState<AccountSms[]>([])
+  /* Every WhatsApp either way on this debtor's numbers (Raptor H22). */
+  const [waList, setWaList] = useState<WhatsAppMessage[]>([])
   const [standing, setStanding] = useState<AccountStanding>({ directors: [], judgments: [] })
   const [traces, setTraces] = useState<FiledTrace[]>([])
   /** The same debtor's accounts elsewhere on the book. Derived from the identity number. */
@@ -251,7 +256,9 @@ function AccountPage() {
    */
   const [params] = useSearchParams()
   const cameForEmail = params.get('email') !== null
-  const [tab, setTab] = useState<Tab>(cameForEmail ? 'Emails' : 'Overview')
+  /* ...and from a debtor's WhatsApp in the same menu (Raptor H22): the conversation, already open. */
+  const cameForWhatsApp = params.get('whatsapp') !== null
+  const [tab, setTab] = useState<Tab>(cameForEmail ? 'Emails' : cameForWhatsApp ? 'WhatsApp' : 'Overview')
   const [layout, chooseLayout] = useRecordLayout(LAYOUT_KEY)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -492,13 +499,15 @@ function AccountPage() {
          * information gained. From Paris that is a round trip of about 200ms, spent to learn
          * something we knew before the page rendered.
          */
-        const [a, l, w, d, q, e, st, tr, sm] = await Promise.all([
+        const [a, l, w, d, q, e, st, tr, sm, wa] = await Promise.all([
           fetchAccount(id), fetchLedgers(id), fetchWorkspace(id), fetchDocuments(id), fetchQueries(id),
           fetchAccountEmails(id), fetchStanding(id), fetchTraces(id), fetchAccountSms(id),
+          /* A WhatsApp history that cannot be read must not take the account down with it. */
+          fetchAccountWhatsApp(id).catch(() => [] as WhatsAppMessage[]),
         ])
         if (cancelled) return
         setAccount(a)
-        if (a) { setLedgers(l); setWorkspace(w); setDocuments(d); setQueries(q); setEmails(e); setStanding(st); setTraces(tr); setSmsList(sm) }
+        if (a) { setLedgers(l); setWorkspace(w); setDocuments(d); setQueries(q); setEmails(e); setStanding(st); setTraces(tr); setSmsList(sm); setWaList(wa) }
       } catch (e) {
         if (!cancelled) setError(e instanceof Error ? e.message : String(e))
       } finally {
@@ -637,10 +646,11 @@ function AccountPage() {
    */
   const reload = useCallback(async () => {
     if (!account) return
-    const [a, l, w, d, q, e, st, tr, sm] = await Promise.all([
+    const [a, l, w, d, q, e, st, tr, sm, wa] = await Promise.all([
       fetchAccount(account.id), fetchLedgers(account.id), fetchWorkspace(account.id),
       fetchDocuments(account.id), fetchQueries(account.id), fetchAccountEmails(account.id),
       fetchStanding(account.id), fetchTraces(account.id), fetchAccountSms(account.id),
+      fetchAccountWhatsApp(account.id).catch(() => [] as WhatsAppMessage[]),
       loadRuns(),
     ])
     if (a) setAccount(a)
@@ -651,6 +661,7 @@ function AccountPage() {
     setQueries(q)
     setEmails(e)
     setSmsList(sm)
+    setWaList(wa)
     setStanding(st)
     setTraces(tr)
     /*
@@ -747,8 +758,8 @@ function AccountPage() {
       handoverDate: account.handoverDate,
       defaultDate: account.defaultDate,
       importedAt: account.createdAt,
-    }, workspace?.contacts ?? [], statusChanges),
-    [ledgers, workspace, account, statusChanges],
+    }, workspace?.contacts ?? [], statusChanges, waList),
+    [ledgers, workspace, account, statusChanges, waList],
   )
 
   const ceiling = useMemo(() => {
@@ -1976,10 +1987,10 @@ function AccountPage() {
         whatsAppMessage={whatsAppOpening({ firstName: account.debtorFirstName, senderName: currentUser?.name, caseNumber: account.caseNumber })}
         letterValues={letterContext.values as Record<string, string>}
         letterReference={letterContext.reference}
-        onWhatsApp={(number, count, letter) => {
+        onWhatsApp={(number, count, letter, message) => {
           /* A charge that will not save is said on the page rather than lost. The balance is the
              ledger's, as SigningPanel's 4(a) band is, for an acknowledgement of debt. */
-          void recordWhatsApp({ accountId: account.id, number, count, letter, claimAmount: statement?.breakdown?.balance ?? null, actor: { id: currentUser?.id ?? null, name: currentUser?.name ?? null } })
+          void recordWhatsApp({ accountId: account.id, number, count, letter, message, claimAmount: statement?.breakdown?.balance ?? null, actor: { id: currentUser?.id ?? null, name: currentUser?.name ?? null } })
             .then(() => reload())
             .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)))
         }}
@@ -2046,6 +2057,8 @@ function AccountPage() {
           { id: 'Emails', label: 'Emails', count: emails.length },
           /* R-10: the words of every SMS and the time it went, beside the emails they travel with. */
           { id: 'SMS', label: 'SMS', count: smsList.length },
+          /* Raptor H22: the conversation with the debtor, both ways, on every number on file. */
+          { id: 'WhatsApp', label: 'WhatsApp', count: waList.length },
           { id: 'Documents', label: 'Documents', count: documents.length },
           /*
             THE FIRM: "we should make like a separate little tab there for the workflow. Then we
@@ -2137,6 +2150,17 @@ function AccountPage() {
       )}
 
       {tab === 'SMS' && <SmsPanel messages={smsList} />}
+
+      {tab === 'WhatsApp' && (
+        <WhatsAppPanel messages={waList}
+          /* OPENING THE TAB IS READING IT: the conversation is drawn whole, so every message from
+             the debtor is in front of the clerk. Anybody's unread is cleared, as an email opened
+             on the account is -- the count in the Messages menu is "nobody has seen this". */
+          onSeen={(ids) => {
+            setWaList((list) => list.map((m) => (ids.includes(m.id) ? { ...m, readAt: new Date().toISOString() } : m)))
+            void markWhatsAppRead(ids, currentUser?.id ?? null).catch(() => {})
+          }} />
+      )}
 
       {tab === 'Emails' && (
         <EmailsPanel
@@ -2825,7 +2849,8 @@ function ActionBar({ callNumber, callNumbers, whatsAppMessage, onWhatsApp, lette
   /** The opening line WhatsApp opens with (S9), and what is recorded once it is opened. */
   whatsAppMessage: string
   /** How many went, said on the way back from WhatsApp, and the letter if one went. */
-  onWhatsApp: (number: string, count: number, letter: { name: string; seedKey: string | null } | null) => void
+  onWhatsApp: (number: string, count: number, letter: { name: string; seedKey: string | null } | null,
+    message: { text: string; templateName: string | null }) => void
   /** What a letter sent by WhatsApp is filled with, and its filename (S9). */
   letterValues: Record<string, string>
   letterReference: string | null
@@ -3255,40 +3280,52 @@ function TimelineRow({ entry }: { entry: TimelineEntry }) {
   const Icon = style.icon
   const reversed = entry.status === 'reversed'
   const [open, setOpen] = useState(false)
-  const long = entry.title.length > CLAMP_AT || entry.title.includes('\n')
+  /* A MESSAGE OPENS TO ITS WORDS (Raptor H22; Stephan, 30 Nov: "if we click on the Message sent or
+     Received, then the box does drop down and we can see the full message"). Always openable,
+     however short: the title is the event, and the words are never in it. */
+  const message = entry.body != null
+  const long = message || entry.title.length > CLAMP_AT || entry.title.includes('\n')
   const wraps = entry.kind === 'note' || entry.kind === 'query' || entry.kind === 'main_comment'
   const aside = [entry.detail, entry.by].filter(Boolean).join(' · ')
   return (
-    <div className={`flex gap-2 text-[12.5px] ${open ? 'items-start' : 'items-center'}`}>
-      <div className={`w-5 h-5 rounded-full grid place-items-center shrink-0 ${style.ring}`}>
-        <Icon size={11} className={style.fg} />
+    <div data-testid={message ? 'timeline-message' : undefined}>
+      <div className={`flex gap-2 text-[12.5px] ${open && !message ? 'items-start' : 'items-center'}`}>
+        <div className={`w-5 h-5 rounded-full grid place-items-center shrink-0 ${style.ring}`}>
+          <Icon size={11} className={style.fg} />
+        </div>
+        <p
+          onClick={long ? () => setOpen((v) => !v) : undefined}
+          title={open ? undefined : [entry.title, aside].filter(Boolean).join(' · ')}
+          className={`min-w-0 flex-1 ${open && !message ? `wrap-anywhere ${wraps ? 'whitespace-pre-wrap' : ''}` : 'truncate'} ${
+            long ? 'cursor-pointer' : ''} ${
+            reversed ? 'line-through text-slate-400' : 'text-slate-700'}`}
+        >
+          {message ? <span className="font-medium">{entry.title}</span> : entry.title}
+          {entry.status && entry.kind === 'promise' && <PromiseChip status={entry.status} />}
+          {aside && <span className="text-slate-400"> · {aside}</span>}
+        </p>
+        {long && (
+          <button onClick={() => setOpen((v) => !v)} aria-expanded={open}
+            className="shrink-0 text-[11px] text-brand-600 hover:underline">
+            {message ? (open ? 'Hide message' : 'Show message') : (open ? 'Show less' : 'Show more')}
+          </button>
+        )}
+        <span className="tabular-nums whitespace-nowrap text-right shrink-0">
+          {entry.amount != null
+            ? <span className={entry.kind === 'payment' && !reversed ? 'text-positive-700 font-medium' : 'text-slate-600'}>
+                {formatMoney(entry.amount)}
+              </span>
+            : entry.free
+              ? <span className="text-slate-300 text-[11px]" title="Work done past the Annexure B ceiling. Real history, no money.">not charged</span>
+              : null}
+        </span>
       </div>
-      <p
-        onClick={long ? () => setOpen((v) => !v) : undefined}
-        title={open ? undefined : [entry.title, aside].filter(Boolean).join(' · ')}
-        className={`min-w-0 flex-1 ${open ? `wrap-anywhere ${wraps ? 'whitespace-pre-wrap' : ''}` : 'truncate'} ${
-          long ? 'cursor-pointer' : ''} ${
-          reversed ? 'line-through text-slate-400' : 'text-slate-700'}`}
-      >
-        {entry.title}
-        {entry.status && entry.kind === 'promise' && <PromiseChip status={entry.status} />}
-        {aside && <span className="text-slate-400"> · {aside}</span>}
-      </p>
-      {long && (
-        <button onClick={() => setOpen((v) => !v)}
-          className="shrink-0 text-[11px] text-brand-600 hover:underline">
-          {open ? 'Show less' : 'Show more'}
-        </button>
+      {message && open && (
+        <p data-testid="timeline-message-body"
+          className="ml-7 mt-1 mb-1 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-[13px] text-slate-800 whitespace-pre-wrap wrap-anywhere">
+          {entry.body}
+        </p>
       )}
-      <span className="tabular-nums whitespace-nowrap text-right shrink-0">
-        {entry.amount != null
-          ? <span className={entry.kind === 'payment' && !reversed ? 'text-positive-700 font-medium' : 'text-slate-600'}>
-              {formatMoney(entry.amount)}
-            </span>
-          : entry.free
-            ? <span className="text-slate-300 text-[11px]" title="Work done past the Annexure B ceiling. Real history, no money.">not charged</span>
-            : null}
-      </span>
     </div>
   )
 }

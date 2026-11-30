@@ -9,7 +9,8 @@ import { fetchLibrary, type LibraryTemplate } from '../../lib/templateLibrary.ts
 import { parseLetter } from '../../lib/letterDocument.ts'
 import { letterPdfBytes } from '../../lib/letterAttachment.ts'
 import { letterFilename } from '../../lib/letterPdf.ts'
-import { renderTemplate } from '../../lib/messageTemplates'
+import { missingFieldsNote, renderTemplate } from '../../lib/messageTemplates'
+import { UseTemplate } from '../../components/library/UseTemplate'
 import { whatsAppLink, whatsAppNumber } from '../../lib/whatsapp'
 import { letterKindOf, letterNameForDebtor, whatsAppLetterTemplate } from '../../lib/whatsappLetters'
 
@@ -37,18 +38,34 @@ import { letterKindOf, letterNameForDebtor, whatsAppLetterTemplate } from '../..
  *
  * And on the way back, how many messages went -- the same question as a plain WhatsApp, charged the
  * same way by the page (recordWhatsApp), with the letter named on the timeline.
+ *
+ * THE MESSAGE IS WRITTEN HERE, NOT IN WHATSAPP (Raptor H22, S24, 30 Nov). The firm asked for the
+ * timeline to show "Whatsapp Message Sent" opening to "the full message that was sent" -- and
+ * Raptor can only keep words it has seen. So the box holds the message: the opening line, or any
+ * of the library's short messages through Use a template (WhatsApp takes the SMS wording, as
+ * kindForChannel says), or a letter's covering line, each editable before the press. What is in
+ * the box at the press is what is typed into WhatsApp and what is recorded. A clerk can still
+ * change it in the chat; where their number is connected (docs/whatsapp-integration.md) the
+ * record is then corrected to what actually went.
+ *
+ * A TEMPLATE THAT NEEDS A DOCUMENT BRINGS IT (Stephan, 30 Nov: "when a template is selected and a
+ * document is needed to be sent along with the message, then the document is auto downloaded").
+ * Choosing a letter draws its PDF there and then, and the one press downloads it. It cannot be
+ * put INTO the chat from here: a wa.me link carries words only, and the one way to attach a file
+ * without a hand is to send through Meta's API, which Meta charges for per message.
  */
 export function AccountWhatsApp({ numbers, opening, values, audience, reference, onSent, className }: {
   numbers: { label: string; value: string }[]
   /** The opening line for a plain message. */
   opening: string
-  /** The account's merge values, which fill both the letter and its covering line. */
+  /** The account's merge values, which fill a template, the letter and its covering line. */
   values: Record<string, string>
   audience: 'individual' | 'company'
   /** For the PDF's filename. */
   reference: string | null
-  /** How many went, said on the way back, and which letter if one did. */
-  onSent: (number: string, count: number, letter: { name: string; seedKey: string | null } | null) => void
+  /** How many went, said on the way back; which letter if one did; and the words handed to WhatsApp. */
+  onSent: (number: string, count: number, letter: { name: string; seedKey: string | null } | null,
+    message: { text: string; templateName: string | null }) => void
   className: string
 }) {
   const reachable = useMemo(() => numbers
@@ -58,12 +75,16 @@ export function AccountWhatsApp({ numbers, opening, values, audience, reference,
   const [open, setOpen] = useState(false)
   const [to, setTo] = useState(0)
   const [letters, setLetters] = useState<LibraryTemplate[] | null>(null)
-  /* The letter chosen and, once drawn, the PDF and its covering line. */
+  /* The message as it will be typed into WhatsApp, and the library template it came from. */
+  const [text, setText] = useState(opening)
+  const [templateName, setTemplateName] = useState<string | null>(null)
+  const [missing, setMissing] = useState<string[]>([])
+  /* The letter chosen and, once drawn, the PDF. */
   const [chosen, setChosen] = useState<LibraryTemplate | null>(null)
-  const [ready, setReady] = useState<{ blob: Blob; filename: string; text: string } | null>(null)
+  const [ready, setReady] = useState<{ blob: Blob; filename: string } | null>(null)
   const [drawing, setDrawing] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [asking, setAsking] = useState<{ number: string; letter: { name: string; seedKey: string | null } | null } | null>(null)
+  const [asking, setAsking] = useState<{ number: string; letter: { name: string; seedKey: string | null } | null; text: string; templateName: string | null } | null>(null)
 
   useEffect(() => {
     if (!open || letters) return
@@ -87,8 +108,13 @@ export function AccountWhatsApp({ numbers, opening, values, audience, reference,
       /* THE SAME PDF THE EMAIL WOULD ATTACH, refused the same way where a field cannot be filled. */
       const bytes = await letterPdfBytes({ doc, scope: 'collections', values, filled: true, name: t.name })
       const name = letterNameForDebtor(t.name)
-      const line = renderTemplate(whatsAppLetterTemplate(t.seedKey), { ...values, letter_name: name }).text
-      setReady({ blob: new Blob([bytes as BlobPart], { type: 'application/pdf' }), filename: letterFilename(t.name, reference), text: line })
+      /* The letter's covering line replaces what was in the box: the PDF is the notice and this is
+         what introduces it. Still editable, like any other message here. */
+      const line = renderTemplate(whatsAppLetterTemplate(t.seedKey), { ...values, letter_name: name })
+      setText(line.text)
+      /* A field the line could not fill is named under the box, as a template's is. */
+      setTemplateName(null); setMissing(line.missing)
+      setReady({ blob: new Blob([bytes as BlobPart], { type: 'application/pdf' }), filename: letterFilename(t.name, reference) })
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
     } finally {
@@ -96,24 +122,18 @@ export function AccountWhatsApp({ numbers, opening, values, audience, reference,
     }
   }
 
-  const close = () => { setOpen(false); setChosen(null); setReady(null); setError(null) }
-  /* `before` runs inside the tap, ahead of the link's own navigation: whatever it starts is still a
-     tap's doing. */
-  const openWhatsApp = (text: string, letter: { name: string; seedKey: string | null } | null, label: string, before?: () => void) => (
-    <a href={whatsAppLink(number.wa, text)} target="_blank" rel="noopener noreferrer" data-testid="whatsapp-link" data-number={number.wa}
-      onClick={() => { before?.(); close(); setAsking({ number: number.value, letter }) }}
-      className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-2 text-sm font-medium text-white hover:bg-emerald-700">
-      <MessageCircle size={14} /> {label}
-    </a>
-  )
+  const reset = () => { setChosen(null); setReady(null); setError(null); setText(opening); setTemplateName(null); setMissing([]) }
+  const close = () => { setOpen(false); reset() }
+  const letter = chosen && ready ? { name: chosen.name, seedKey: chosen.seedKey ?? null } : null
+  const message = text.trim()
 
   return (
     <>
-      <button type="button" onClick={() => setOpen(true)} className={className} data-testid="account-whatsapp">
+      <button type="button" onClick={() => { setText(opening); setOpen(true) }} className={className} data-testid="account-whatsapp">
         <MessageCircle size={14} /> WhatsApp
       </button>
       {open && (
-        <Modal title="WhatsApp the debtor" onClose={close} width={460}>
+        <Modal title="WhatsApp the debtor" onClose={close} width={480}>
           <div className="space-y-4" data-testid="account-whatsapp-box">
             {reachable.length > 1 && (
               <div>
@@ -130,57 +150,81 @@ export function AccountWhatsApp({ numbers, opening, values, audience, reference,
               </div>
             )}
 
+            <div>
+              <div className="mb-1.5 flex items-center justify-between gap-2">
+                <p className="text-xs font-medium text-slate-500">The message</p>
+                {/* THE LIBRARY'S SHORT MESSAGES, filled in against this account. The SMS wording,
+                    because it is the only short-text kind the firm writes -- see kindForChannel. */}
+                <UseTemplate scope="collections" kind="sms" audience={audience} values={values}
+                  onPick={(p) => { setText(p.body); setTemplateName(p.template.name); setMissing(p.missing) }} />
+              </div>
+              <textarea rows={5} value={text} data-testid="whatsapp-text" aria-label="The WhatsApp message"
+                onChange={(e) => setText(e.target.value)}
+                className="w-full rounded-lg border border-slate-200 p-2.5 text-[13px] text-slate-800 focus:border-emerald-600 focus:outline-none" />
+              {missing.length > 0 && <p className="mt-1 text-xs text-negative-700">{missingFieldsNote(missing)}</p>}
+            </div>
+
             {!chosen ? (
-              <>
-                <div>
-                  <p className="mb-1.5 text-xs font-medium text-slate-500">A message</p>
-                  {openWhatsApp(opening, null, 'Open WhatsApp')}
-                </div>
-                <div>
-                  <p className="mb-1.5 text-xs font-medium text-slate-500">Or send a letter</p>
-                  {letters === null ? <Loader2 size={16} className="animate-spin text-slate-400" /> : letters.length === 0 ? (
-                    <p className="text-sm text-slate-400">No letters in the library for this debtor.</p>
-                  ) : (
-                    <div className="max-h-64 space-y-1 overflow-y-auto" data-testid="whatsapp-letters">
-                      {letters.map((t) => (
-                        <button key={t.id} type="button" onClick={() => void draw(t)}
-                          className="flex w-full items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-left text-sm text-slate-700 hover:bg-slate-50">
-                          <FileText size={14} className="shrink-0 text-slate-400" /> {t.name}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </>
+              <div>
+                <p className="mb-1.5 text-xs font-medium text-slate-500">Send a letter with it</p>
+                {letters === null ? <Loader2 size={16} className="animate-spin text-slate-400" /> : letters.length === 0 ? (
+                  <p className="text-sm text-slate-400">No letters in the library for this debtor.</p>
+                ) : (
+                  <div className="max-h-44 space-y-1 overflow-y-auto" data-testid="whatsapp-letters">
+                    {letters.map((t) => (
+                      <button key={t.id} type="button" onClick={() => void draw(t)}
+                        className="flex w-full items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-left text-sm text-slate-700 hover:bg-slate-50">
+                        <FileText size={14} className="shrink-0 text-slate-400" /> {t.name}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
             ) : (
-              <div className="space-y-3" data-testid="whatsapp-letter-ready">
-                <p className="text-sm font-medium text-slate-800">{chosen.name}</p>
+              <div className="space-y-2 rounded-lg border border-slate-200 p-3" data-testid="whatsapp-letter-ready">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-800"><FileText size={14} className="text-slate-400" /> {chosen.name}</p>
+                  <button type="button" onClick={reset} className="text-xs text-slate-500 hover:text-slate-700">Take the letter off</button>
+                </div>
                 {drawing && <p className="inline-flex items-center gap-2 text-sm text-slate-500"><Loader2 size={14} className="animate-spin" /> Drawing the PDF…</p>}
                 {error && <p className="text-sm text-negative-700">{error}</p>}
                 {ready && (
-                  <>
-                    <div>
-                      <p className="mb-2 rounded-lg bg-slate-50 p-2.5 text-[13px] text-slate-700" data-testid="whatsapp-letter-text">{ready.text}</p>
-                      {openWhatsApp(ready.text, { name: chosen.name, seedKey: chosen.seedKey ?? null }, 'Send on WhatsApp', () => {
-                        /* IN THIS ORDER, all before the link navigates: the file, then the line. */
-                        downloadBlob(ready.blob, ready.filename, { sameTab: true })
-                        void navigator.clipboard?.writeText(ready.text).catch(() => {})
-                      })}
-                      <p className="mt-2 text-xs text-slate-500">
-                        Downloads the PDF, copies this message and opens WhatsApp on {number.value}. In the chat, attach the
-                        PDF with + then Document (on an iPad it is in Files, under Downloads).
-                      </p>
-                    </div>
-                    <div>
-                      <p className="mb-1.5 text-xs font-medium text-slate-500">The PDF did not download? Save it here</p>
-                      <FileActions name={ready.filename} fetchFile={async () => ready.blob} testId="whatsapp-letter-pdf" />
-                    </div>
-                  </>
+                  <div>
+                    <p className="mb-1.5 text-xs text-slate-500">The PDF did not download? Save it here</p>
+                    <FileActions name={ready.filename} fetchFile={async () => ready.blob} testId="whatsapp-letter-pdf" />
+                  </div>
                 )}
-                <button type="button" onClick={() => { setChosen(null); setReady(null); setError(null) }}
-                  className="text-xs text-slate-500 hover:text-slate-700">Choose something else</button>
               </div>
             )}
+
+            <div>
+              {/* A letter still being drawn, or one that could not be: no press until it is settled,
+                  because the press with nothing to download is the final notice sent bare. */}
+              {chosen && !ready ? (
+                <span className="inline-flex cursor-not-allowed items-center gap-1.5 rounded-lg bg-slate-200 px-3.5 py-2 text-sm font-medium text-slate-500">
+                  <MessageCircle size={14} /> Send on WhatsApp
+                </span>
+              ) : (
+                <a href={whatsAppLink(number.wa, message)} target="_blank" rel="noopener noreferrer" data-testid="whatsapp-link" data-number={number.wa}
+                  onClick={() => {
+                    if (ready) {
+                      /* IN THIS ORDER, all inside the tap and before the link navigates: the file, then the line. */
+                      downloadBlob(ready.blob, ready.filename, { sameTab: true })
+                      void navigator.clipboard?.writeText(message).catch(() => {})
+                    }
+                    setAsking({ number: number.value, letter, text: message, templateName })
+                    close()
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-2 text-sm font-medium text-white hover:bg-emerald-700">
+                  <MessageCircle size={14} /> {ready ? 'Send on WhatsApp' : 'Open WhatsApp'}
+                </a>
+              )}
+              <p className="mt-2 text-xs text-slate-500">
+                {ready
+                  ? `Downloads the PDF, copies this message and opens WhatsApp on ${number.value}. In the chat, attach the PDF with + then Document (on an iPad it is in Files, under Downloads).`
+                  : `Opens WhatsApp on ${number.value} with this message typed in. It goes on the account as written here.`}
+              </p>
+            </div>
           </div>
         </Modal>
       )}
@@ -188,7 +232,7 @@ export function AccountWhatsApp({ numbers, opening, values, audience, reference,
         <WhatsAppSentModal number={asking.number}
           charged={`Each message is charged R25 under Annexure B item 1(a), as correspondence${asking.letter ? `, the ${asking.letter.name} with it` : ''}.${
             letterKindOf(asking.letter?.seedKey) === 'aod' ? ' The acknowledgement of debt is also charged under item 4(a).' : ''}`}
-          onDone={(count) => { onSent(asking.number, count, asking.letter); setAsking(null) }}
+          onDone={(count) => { onSent(asking.number, count, asking.letter, { text: asking.text, templateName: asking.templateName }); setAsking(null) }}
           onClose={() => setAsking(null)} />
       )}
     </>

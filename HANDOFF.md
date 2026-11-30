@@ -38,10 +38,46 @@
    mirrored engine functions into `schema.sql` from its own stale copy while staging had the other's edits. Before
    changing a function, take its body from staging (`pg_get_functiondef`), not from the file; merge the preview branch
    in before finishing; add a dated section rather than renumbering the handover.
-6. **Still open from Handover 21** (S23 list below): the 20 TB data plan (waiting on Stephan's answers); settlements
+6. **WhatsApp (S24, 30 Nov)** -- built on `claude/clever-euler-9lnvdr`, not on preview; four answers wanted from Stephan.
+   See the S24 section below.
+7. **Still open from Handover 21** (S23 list below): the 20 TB data plan (waiting on Stephan's answers); settlements
    for Camille/Rinda to test and S22's four open questions; mail like Outlook for Stephan to try; Swordfish suspense
    import; one wording for a payment's status across Trust; item 6 fees on accounts closed paid up (R-35); and what
    Handover 20 carried from 19.
+
+## S24 · WhatsApp kept on the account (30 Nov, branch `claude/clever-euler-9lnvdr`, from S23's tip `c5d165a9`; NOT on preview)
+
+Stephan, 30 Nov: keep a debtor's WhatsApp history by phone number; when a debtor writes, Raptor sees it and tells the
+clerk in the Messages menu; a click goes to the account and opens the chat; the timeline shows "WhatsApp Message Sent"
+and "WhatsApp Message Received", each opening to the full message; and a template that needs a document brings it.
+`docs/whatsapp-integration.md` section 0 is the full account; in short:
+
+- **Built and live on staging** (migration `raptor_h22_whatsapp_messages`, mirrored into `schema.sql`): table
+  `whatsapp_messages` (source `raptor` / `app` / `debtor`); `whatsapp_match_account` (by the number's last nine digits);
+  `whatsapp_record_message` / `whatsapp_record_status` (service role only, idempotent on Meta's id); `account_whatsapp`
+  (an account's messages plus any on its numbers); `clear_staging` truncates the new table (body taken from staging).
+- **`/api/whatsapp/webhook`** (11 functions now): Meta's signature checked before the body is read; inbound messages,
+  `smb_message_echoes` (what a clerk sends from the WhatsApp Business app) and statuses. Env: `WHATSAPP_VERIFY_TOKEN`,
+  `WHATSAPP_APP_SECRET` -- **neither is set in Vercel yet.**
+- **The account:** the WhatsApp box holds the message (opening line, Use a template = the Library's SMS wording, or a
+  letter's covering line; editable); a press that sent something writes `whatsapp_messages` instead of the old
+  `account_notes` line; the timeline rows open to the words; a WhatsApp tab; the Messages menu polls each minute and
+  one click opens the chat and the account. Charging is unchanged (R25, item 1(a), on the clerk's count).
+- **NOT WORKING UNTIL THE FIRM CONNECTS A NUMBER:** nothing a debtor sends can arrive before a clerk's number is on the
+  WhatsApp Business app and connected through a Solution Partner / Tech Provider (coexistence), the webhook is
+  subscribed and the two env vars are set. **The webhook has only ever been fed test deliveries** (the database
+  function on staging in a rolled-back transaction; the parser and signature in `check-whatsapp-messages`). The first
+  real delivery may show a shape the parser does not expect -- look at the runtime log line `[whatsapp] delivery: ...`.
+- **Waiting on Stephan:** (a) choosing the partner and connecting the numbers; (b) whether a message typed straight
+  into WhatsApp is charged R25 -- nothing is charged for those; (c) whether WhatsApp counts in `collector_performance`
+  (the profile now says "not counted here yet"); (d) whether to build sending through Meta's API so the PDF is attached
+  without a hand -- Meta charges per message and each letter needs an approved template.
+- **Not built:** a list of messages from numbers no account and no clerk owns (kept in the table, nobody told).
+- Checks: new `check-whatsapp-messages` (68; six guards broken in turn and each seen failing), `check-whatsapp` follows
+  (65), `e2e/account-whatsapp` 34 (box, kept message, timeline rows opening, Messages menu, click-through). Four
+  existing checks followed the new table: check-staging-clock (real-world stamps, 61 reads), check-file-actions,
+  check-leave, check-collector-profile. `npm run qa -- --fast`: 400 of 400 files pass. The full browser run was not
+  repeated; S23's seven known failures are untouched.
 
 ## What S23 built (24-30 Nov, branch `claude/pensive-clarke-2pmrho`, from the preview branch at e45cfb8)
 
