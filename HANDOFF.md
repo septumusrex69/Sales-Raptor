@@ -11,11 +11,12 @@
 
 ## WHERE THE CODE IS (30 Nov)
 
-- **The preview branch `claude/sales-raptor-review-p1pzx2` is at `2999cd2a`** (pushed 27 Nov at Stephan's "yes push it
-  to preview"): S22b merged, the mirror fix, the three test fixes, the mail sync, the invite buttons, the promise date.
-- **S23's branch is ahead of it** by the photographs (`d547eb7e`, `7a41291f`, `d3ba6ef5`) and this handover. Pushing
-  them to preview was refused by the permission system because Stephan's yes covered the earlier fixes; **he has to
-  say so for these** ("push the photos to preview"). It fast-forwards -- nothing else has landed on preview since.
+- **The preview branch `claude/sales-raptor-review-p1pzx2` is at S23's tip** (`c5d165a9` plus this note): everything
+  S23 built, the photographs included (pushed 30 Nov at Stephan's "push the photos to preview"; Vercel READY).
+- **Staging's March 2027 photographs were swapped** the same day: all 31 days had been filled and approved (12 Mar,
+  default framing, no lines) from the old 24, i.e. November again. Each now has a photograph never shown before --
+  31 distinct, none shared with Nov/Dec 2026, approval kept (only `photo_id` changed, and only on rows nobody had
+  framed or worded). Code went first: the old code knows only the old 24 and would have shown Llandudno.
 - `Main` (the live site) and production's database: untouched. Staging: no schema change in S23.
 
 ## START HERE (S24) -- what is open (Raptor · Handover 22, 30 Nov)
@@ -26,8 +27,8 @@
    `api.supabase.com`, or the rebuild is driven through the Supabase connector. And build it from a branch that has
    S23's merge: `schema.sql` on the old preview branch lacked the settlement split in `allocate_payment` /
    `preview_allocation` (fixed in S23, md5-verified against staging).
-2. **The photographs to preview** -- on Stephan's word (above). Then he fills December's 23 empty days on
-   /portal-looks and looks at them: S23 could not load the images from its container.
+2. **The photographs are on preview and staging's March is new** (above). S23 could not load the images from its
+   container, so ask Stephan whether any of them look wrong; December 2026's 23 empty days fill from the new set.
 3. **Watch the mail sync on the real mailbox.** The fix is live on preview but untried after a real absence. If a big
    catch-up still crawls, the runtime logs show it: `[emailSync] stopped at the time budget` per round, and the marks
    (`last_seen_uid`, `last_seen_uid_sent`, `folder_uids`) on `email_connections` should move each round.
