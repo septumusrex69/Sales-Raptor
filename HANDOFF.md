@@ -1,20 +1,52 @@
-# Raptor · Handover 21 — where Raptor stands
+# Raptor · Handover 22 — where Raptor stands
 
-> **Every session, commit, handover, brief and reply says "Raptor · Handover N"** (CLAUDE.md, top).
-> **Raptor Handover 21** was written TWICE, by two sessions both called S22 that ran side by side from Handover 20:
-> **S22a** ("Rinda Test 1", branch `claude/affectionate-brahmagupta-bvhts3`, 18 Nov; its work was fast-forwarded onto
-> the preview branch, followed by "Rinda Test 5"'s receipt-fee change of 23 Nov) and **S22b** (branch
-> `claude/loving-rubin-rbyjsn`, 17-24 Nov: settlements and mail like Outlook). S23 (branch
-> `claude/pensive-clarke-2pmrho`, 24 Nov) merged S22b onto the preview branch; both lists are kept below -- S22b's
-> START HERE first, as it is the later one. The next handover is **Handover 22**; commits start **`Raptor H21: ...`**.
-> **"Handover", not "handoff"** (Stephan, 28 Oct); the file keeps its name `HANDOFF.md` because checks and Ryno's
-> brief open it by that name.
+> **Every session, commit, handover, brief and reply says "Raptor · Handover N"** (CLAUDE.md, top). This file is
+> **Raptor Handover 22**, written by **S23** (branch `claude/pensive-clarke-2pmrho`, 24-30 Nov), which started from
+> Handover 21 -- of which there were TWO, written side by side by two sessions both called S22: **S22a** ("Rinda Test"
+> sessions, branch `claude/affectionate-brahmagupta-bvhts3`, already on the preview branch) and **S22b** (branch
+> `claude/loving-rubin-rbyjsn`: settlements, mail like Outlook). S23 merged S22b, so everything is now in one line.
+> The next session is **S24**; it starts from Handover 22, writes Handover 23, and its commits start
+> **`Raptor H22: ...`**. **"Handover", not "handoff"** (Stephan, 28 Oct); the file keeps its name `HANDOFF.md`
+> because checks and Ryno's brief open it by that name.
 
+## WHERE THE CODE IS (30 Nov)
 
-## S23 so far (24 Nov, branch `claude/pensive-clarke-2pmrho`, from the preview branch at e45cfb8)
+- **The preview branch `claude/sales-raptor-review-p1pzx2` is at `2999cd2a`** (pushed 27 Nov at Stephan's "yes push it
+  to preview"): S22b merged, the mirror fix, the three test fixes, the mail sync, the invite buttons, the promise date.
+- **S23's branch is ahead of it** by the photographs (`d547eb7e`, `7a41291f`, `d3ba6ef5`) and this handover. Pushing
+  them to preview was refused by the permission system because Stephan's yes covered the earlier fixes; **he has to
+  say so for these** ("push the photos to preview"). It fast-forwards -- nothing else has landed on preview since.
+- `Main` (the live site) and production's database: untouched. Staging: no schema change in S23.
 
-- **S22b merged.** `claude/loving-rubin-rbyjsn` is merged onto the preview branch's tip (on S23's branch; the preview
-  branch itself not moved -- nobody said to). `schema.sql`: both sides only appended; stacked in staging's migration
+## START HERE (S24) -- what is open (Raptor · Handover 22, 30 Nov)
+
+1. **PRODUCTION REBUILD, THEN `Main` -- still waiting for "go ahead with the production rebuild".** As item 1 of the
+   S23 list below, plus: **the Supabase Management API token is dead** (401 "Invalid access token"), so
+   `scripts/production-rebuild/q.sh` cannot run until Stephan saves a fresh one as the network secret for
+   `api.supabase.com`, or the rebuild is driven through the Supabase connector. And build it from a branch that has
+   S23's merge: `schema.sql` on the old preview branch lacked the settlement split in `allocate_payment` /
+   `preview_allocation` (fixed in S23, md5-verified against staging).
+2. **The photographs to preview** -- on Stephan's word (above). Then he fills December's 23 empty days on
+   /portal-looks and looks at them: S23 could not load the images from its container.
+3. **Watch the mail sync on the real mailbox.** The fix is live on preview but untried after a real absence. If a big
+   catch-up still crawls, the runtime logs show it: `[emailSync] stopped at the time budget` per round, and the marks
+   (`last_seen_uid`, `last_seen_uid_sent`, `folder_uids`) on `email_connections` should move each round.
+4. **Seven browser tests fail in the full run** (bank-line-allocation, excess-credit, leave, payments-out, people,
+   upload-a-batch, debtor-portal) -- none in mail or settlements; two known since Handover 19 / R-30. Check each on the
+   preview branch before blaming a change; several are probably date-dependent like repayment-calculator was.
+5. **Working in parallel bit S22/S23** (Stephan asked, 24 Nov): two sessions wrote the same handover number, and one
+   mirrored engine functions into `schema.sql` from its own stale copy while staging had the other's edits. Before
+   changing a function, take its body from staging (`pg_get_functiondef`), not from the file; merge the preview branch
+   in before finishing; add a dated section rather than renumbering the handover.
+6. **Still open from Handover 21** (S23 list below): the 20 TB data plan (waiting on Stephan's answers); settlements
+   for Camille/Rinda to test and S22's four open questions; mail like Outlook for Stephan to try; Swordfish suspense
+   import; one wording for a payment's status across Trust; item 6 fees on accounts closed paid up (R-35); and what
+   Handover 20 carried from 19.
+
+## What S23 built (24-30 Nov, branch `claude/pensive-clarke-2pmrho`, from the preview branch at e45cfb8)
+
+- **S22b merged.** `claude/loving-rubin-rbyjsn` is merged onto the preview branch's tip (and the preview branch moved
+  to it on 27 Nov at Stephan's word). `schema.sql`: both sides only appended; stacked in staging's migration
   order (S22b's four settlement migrations, then `raptor_h20_all_payments`, then `s23_receipt_fee_takes_in_duplum_room`).
 - **A mirror bug found and fixed.** The 23 Nov receipt-fee migration had copied `allocate_payment` and
   `preview_allocation` into `schema.sql` from a file without S22b's edits -- so the file lost `payment_split`,
@@ -22,7 +54,7 @@
   staging's bodies verbatim (raw prosrc md5 `f8106d89...`, `dbdf9e35...`); every function the two merged blocks define
   matches staging with comments stripped. **For the production rebuild this matters:** the statements are read from
   `schema.sql`, so a rebuild from the unmerged preview branch would have shipped an engine with no settlement split.
-- **Item 6's three stale tests fixed (the app was right each time):** e2e/query-ticket (the case number is the
+- **Handover 21 item 6's three stale tests fixed (the app was right each time):** e2e/query-ticket (the case number is the
   database trigger's, so the browser sends no account_number); e2e/record-email (Cc is chips since S21 -- the copied
   person is read off the chip and its X); e2e/change-requests (the "Parked" shelf; and the Big Boss may tick an answer,
   S18/R-26).
@@ -33,7 +65,7 @@
   folder is done, a call reads for `SYNC_BUDGET_MS` (45 s, inside the claim) and returns `more`, and the mail
   screen calls again until caught up (max 20 rounds), redrawing the list each round. `last_synced_at` is written
   only when everything is read. Checks: check-mail-folders +4 (budget and per-folder marks, each break caught),
-  check-mail-seen follows. Not yet seen on the live preview -- deploys with this branch.
+  check-mail-seen follows. On preview since 27 Nov; not yet watched through a real catch-up.
 - **A meeting invitation looked accepted when nobody had answered.** The card's buttons read "Accepted / Tentative /
   Declined" -- the words sent to the organiser -- so the gold "Accepted" read as a state. Stephan's ThriftGen invite
   had `invite_response` null on every copy: nothing was sent. Buttons now say Accept / Tentative / Decline; only the
@@ -42,6 +74,8 @@
   excess-credit (both time out waiting for a locator), leave, payments-out, people (date-dependent, known since
   Handover 19), upload-a-batch, debtor-portal (needs `--import ./scripts/qa/tsresolve.mjs`, known since R-30). Not
   looked into yet -- check each against the preview branch before blaming a change.
+- **Safari's refused-date bubble stayed on every page** (27 Nov): drawn by the browser over the page, so it outlived
+  the form. The promise form is `noValidate` now; every field is checked in the app.
 - **A promise to pay could not be recorded on staging (Stephan, 27 Nov, TMS on 12 Mar 2027: "It didn't want me to").**
   The due-date box's `min` is Raptor's clock, the iPad's picker opens on the device's date (Nov 2026), so every date
   near "now" was refused by Safari's bubble while the simulation drew a schedule for it. The box now starts on Raptor's
@@ -68,7 +102,7 @@ grant itself permissions (the classifier refused it), and the committed `.claude
 Ryno's sessions, so do not widen it there. **`Main` is the live site: do not push app code to it until production's
 database has been rebuilt (item 1 below)** -- code before database breaks the live site. He knows this and was told.
 
-## START HERE (S23) -- what is open (Raptor · Handover 21, 24 Nov)
+## START HERE (S23) -- what was open (Raptor · Handover 21, 24 Nov; superseded by the S24 list above)
 
 1. **PRODUCTION REBUILD, THEN `Main` -- still waiting for the words "go ahead with the production rebuild".** Nothing
    changed on production in S22. The rebuild and its rehearsal are as Handover 20 item 1 says (below), **but
