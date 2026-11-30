@@ -61,6 +61,30 @@
    import; one wording for a payment's status across Trust; item 6 fees on accounts closed paid up (R-35); and what
    Handover 20 carried from 19.
 
+## FINANCE REVIEW (Raptor · Handover 22, 30 Nov; branch `claude/inspiring-fermat-n9dlew` from `claude/pensive-clarke-2pmrho` at 5aa1d4b3; NOT yet on the preview branch)
+
+Stephan asked for a review of the finance section only, fixes where clear, recommendations otherwise. No migration, nothing
+applied to any database, nothing deployed.
+
+- **FIXED -- a typed amount is read one way (`readRand`, `money.ts`).** The payment capture box kept only digits and points,
+  and the other boxes deleted every comma as a thousands separator, so "1500,50" was R150 050.00. Now on `readRand`:
+  RecordPaymentModal, SettlementPanel, SplitReceiptModal, BusinessExpenses, BusinessDrawings, FinanceSettings (trust
+  opening balance, twice), CarriedOver, PersonPay, SendMandateModal, the five promise boxes (DiaryWorkBar, CompleteDiaryModal,
+  CallButton), RepaymentCalculator, and the commission tier editor ("25 000,00" was saved as R2 500 000; "100k" became
+  "and above" mid-scale). `outcomeReady` wants a promise amount that can be read. Checks: check-read-rand (47),
+  check-commission-tiers (14), each break seen failing; qa --fast green (24 286); 11 e2e files run and pass.
+- **OPEN, Stephan's decision (money rule, needs a migration):**
+  1. The "To settle" figure rounds the receipt fee once (`receiptFeeInclVat`) and the engine rounds it twice
+     (`finance_split`): 29% of balances differ by a cent. A debtor paying the quoted figure leaves R0.01 owed, or a R0.01
+     credit that holds the client's payover run on needs_review.
+  2. A re-split does not reproduce the original split on an account that has since closed: `allocate_payment` treats a
+     payment received on or after `ended_on` as the debtor's credit, and reversing any payment replays the rest. Read from
+     the code, not reproduced on staging -- reproduce it there first.
+  3. The item 9 tariff is looked up on `received_at::date` (the UTC day -- the day BEFORE for a hand-captured payment).
+     Wrong only on the day a tariff changes.
+- **Not read:** buildStatement, the remittance advice and PDF, restatements, the trust views, import_bank_lines,
+  dispose_excess_credit, approve_payment(s), client charges, the debtor portal's payments.
+
 ## What S23 built (24-30 Nov, branch `claude/pensive-clarke-2pmrho`, from the preview branch at e45cfb8)
 
 - **S22b merged.** `claude/loving-rubin-rbyjsn` is merged onto the preview branch's tip (and the preview branch moved
