@@ -6,7 +6,7 @@ import { credentialsKeyProblem, hashPassword, keyedHash, passwordMatches, sameHe
 import { sendAsUser } from './email/sendAsUser.js'
 import { EMAIL_IN_KIND, receivedEmailNote } from '../../src/lib/emailRules.js'
 import { can } from '../../src/lib/capabilities.js'
-import { johannesburgToday, lookFromRow, portalPhotoProbe, type DayLook, type DayLookRow } from '../../src/lib/portalPhotos.js'
+import { draftMonthRows, johannesburgToday, lookFromRow, monthDays, portalPhotoProbe, type DayLook, type DayLookRow } from '../../src/lib/portalPhotos.js'
 import { codeSenderOrder, deviceLabel, normaliseCode, resendDecision } from '../../src/lib/loginCode.js'
 import {
   CODE_SENT_MESSAGE, PORTAL_CODE_MESSAGE, PORTAL_PASSWORD_FAILURES, PORTAL_PASSWORD_LOCK_MINUTES, PORTAL_PASSWORD_WRONG,
@@ -340,10 +340,47 @@ const photoFailed: Handler = async (_req, res, admin) => {
   res.status(200).json({ ok: true, down: await photoAlarm(admin) })
 }
 
+/*
+ * NEXT MONTH'S PHOTOGRAPHS, DRAFTED BY THEMSELVES AND WAITING FOR APPROVAL (S23 · Raptor H21, 30 Nov). Stephan: "is it
+ * going to look for new photos every month? Or ... do I have to like do this all the time? It should look for new photos
+ * every single month for approval." So from the 15th the morning check drafts next month's empty days -- none of this
+ * month's photographs, none twice (draftMonthRows) -- and tells every active Administrator once, linking to the month.
+ * DRAFTS ONLY: an unapproved day still shows Llandudno (lookFromRow), so nothing reaches a client unapproved. A day
+ * somebody already set is left alone. On the real date, never the staging clock: this runs from Vercel's cron.
+ */
+const MONTH_READY = 'portal_photo_month'
+export const DRAFT_FROM_DAY = 15
+
+async function draftNextMonth(admin: SupabaseClient, today = johannesburgToday(new Date())): Promise<{ month: string; drafted: number }> {
+  const [y, m, d] = today.split('-').map(Number)
+  const next = new Date(Date.UTC(y, m, 1)).toISOString().slice(0, 7)
+  if (d < DRAFT_FROM_DAY) return { month: next, drafted: 0 }
+  const days = monthDays(next)
+  const thisMonth = monthDays(today.slice(0, 7))
+  const { data, error } = await admin.from('portal_day_looks').select('day, photo_id')
+    .gte('day', thisMonth[0]).lte('day', days[days.length - 1])
+  if (error) throw new Error(`Could not read the photographs: ${error.message}`)
+  const rows = (data ?? []) as { day: string; photo_id: string }[]
+  const taken = new Set(rows.map((r) => r.day))
+  const drafts = draftMonthRows(days.filter((x) => !taken.has(x)), rows.map((r) => r.photo_id))
+  if (drafts.length === 0) return { month: next, drafted: 0 }
+  /* ignoreDuplicates: a day an Administrator saved between the read and this write keeps what they saved. */
+  const { error: e2 } = await admin.from('portal_day_looks').upsert(drafts, { onConflict: 'day', ignoreDuplicates: true })
+  if (e2) throw new Error(`Could not draft the photographs: ${e2.message}`)
+  const label = new Date(`${next}-01T12:00:00Z`).toLocaleDateString('en-ZA', { month: 'long', year: 'numeric', timeZone: 'UTC' })
+  const { data: admins } = await admin.from('profiles').select('id').eq('role', 'Administrator').eq('status', 'Active')
+  await ring(admin, (admins ?? []).map((p) => p.id as string), MONTH_READY,
+    `${label}'s client portal photographs are ready: ${drafts.length} new day${drafts.length === 1 ? '' : 's'} to approve. Clients see Llandudno on any day not approved.`,
+    `/portal-looks?month=${next}`)
+  return { month: next, drafted: drafts.length }
+}
+
 const photoCheck: Handler = async (req, res, admin) => {
   const cronSecret = process.env.CRON_SECRET
   if (!(cronSecret && req.headers.authorization === `Bearer ${cronSecret}`)) { res.status(401).json({ error: 'Unauthorized' }); return }
-  res.status(200).json({ ok: true, down: await photoAlarm(admin) })
+  let nextMonth: { month: string; drafted: number } | { error: string }
+  try { nextMonth = await draftNextMonth(admin) } catch (e) { nextMonth = { error: e instanceof Error ? e.message : String(e) } }
+  res.status(200).json({ ok: true, down: await photoAlarm(admin), nextMonth })
 }
 
 /** The ticket behind a number, if -- and only if -- it is this client's and of a kind they may see. */

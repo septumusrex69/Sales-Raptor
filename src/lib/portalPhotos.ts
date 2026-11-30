@@ -266,6 +266,13 @@ export function draftRowFor(day: string): DayLookRow {
  * `recent` (last month's days, and this month's own approved or drafted days) and not given to an earlier day of this
  * fill. Only when every photograph is spent does a repeat come back, and then the rotation's own choice.
  */
+/** Every day of a month (yyyy-mm), as yyyy-mm-dd. */
+export function monthDays(month: string): string[] {
+  const [y, m] = month.split('-').map(Number)
+  const n = new Date(Date.UTC(y, m, 0)).getUTCDate()
+  return Array.from({ length: n }, (_, i) => `${month}-${String(i + 1).padStart(2, '0')}`)
+}
+
 export function draftMonthRows(emptyDays: string[], recent: Iterable<string>): DayLookRow[] {
   const used = new Set(recent)
   const n = PORTAL_ROTATION.length
