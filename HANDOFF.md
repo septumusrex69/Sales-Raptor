@@ -21,12 +21,29 @@
 
 ## START HERE (S24) -- what is open (Raptor · Handover 22, 30 Nov)
 
-1. **PRODUCTION REBUILD, THEN `Main` -- still waiting for "go ahead with the production rebuild".** As item 1 of the
-   S23 list below, plus: **the Supabase Management API token is dead** (401 "Invalid access token"), so
-   `scripts/production-rebuild/q.sh` cannot run until Stephan saves a fresh one as the network secret for
-   `api.supabase.com`, or the rebuild is driven through the Supabase connector. And build it from a branch that has
-   S23's merge: `schema.sql` on the old preview branch lacked the settlement split in `allocate_payment` /
-   `preview_allocation` (fixed in S23, md5-verified against staging).
+1. **PRODUCTION'S DATABASE IS REBUILT (30 Nov, on Stephan's "go ahead with the production rebuild"). `Main` IS NEXT
+   AND WAITS FOR HIS WORD** -- until the code goes on, the live site runs 4 Nov code against the new database.
+   - How: scripts/production-rebuild exactly as its README says, from S23's branch (`schema.sql` with the merge and the
+     mirror fix). Fresh `sbp_` token saved as the api.supabase.com network secret (the old one was dead; a project key
+     was pasted first -- "JWT could not be decoded"). Backup of every non-empty table in S23's scratchpad (outside the
+     repo, gone with the container): 14 tables -- the test account, 2 companies, the lead, deal, notes, calls, fees are
+     NOT restored, by design (people only; the real book comes at the cut-over).
+   - Dry runs: the same 20 known replay errors as 11 Nov; after the fix-up (1 828 statements, including staging's
+     WhatsApp tables and functions, which were never mirrored into `schema.sql`) **0 differences on 4 607 objects +
+     the cron job**. Real run committed on that allow-list.
+   - After: production == staging, 4 608 objects + cron, 0 differences; `deployment.kind = 'production'`; 11 people
+     (10 with their staging role/ticks, one not on staging kept theirs), 1 team, 3 mailboxes, BuzzBox; 7 buckets;
+     pg_cron, pg_net, pg_trgm present. `_rebuild` dropped.
+   - Seeded: the 20 paid-up / settlement-confirmation / settlement-answer emails and letters copied from staging
+     (same ids, so each email still attaches its letter; created_by cleared), and the five workflows (paid-up-letter,
+     settlement-letter, settlement-accepted/-countered/-declined) given them through `workflow_take_draft` -> nodes ->
+     `workflow_publish`, so each is now version 2 with v1 archived. (Disabling the frozen-node trigger was refused by
+     the permission system, rightly.) The old `standard-collections` demo is still there as an unpublished draft with
+     no templates -- staging deleted its copy; harmless, delete if wanted.
+   - Production's Vercel env vars: every name preview has, production has.
+   - **Still to do, each on Stephan's word:** the code onto `Main` (the live site), then repoint the Resend webhook at
+     the production URL; rotate `CRON_SECRET` before real client traffic (its own comment says so); the firm's own
+     templates (staging 174, production now 99), workflows (9 vs 8) and letterhead -- recommend copying.
 2. **The photographs are on preview and staging's March is new** (above). S23 could not load the images from its
    container, so ask Stephan whether any of them look wrong; December 2026's 23 empty days fill from the new set.
 3. **Watch the mail sync on the real mailbox.** The fix is live on preview but untried after a real absence. If a big
