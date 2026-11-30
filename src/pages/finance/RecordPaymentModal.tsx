@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { AlertTriangle, Check, FileUp, Loader2, Paperclip, Search } from 'lucide-react'
 import { Modal, inputClass } from '../../components/ui/Modal'
-import { rand } from '../../lib/money'
+import { rand, readRand } from '../../lib/money'
 import { fetchAccounts, type DebtorAccount } from '../../lib/accountBook'
 import { uploadDocument } from '../../lib/accountWorkspace'
 import {
@@ -93,7 +93,9 @@ export function RecordPaymentModal({ onClose, onDone, fixedAccount }: {
     return () => { cancelled = true; clearTimeout(t) }
   }, [term])
 
-  const value = Number(amount.replace(/[^\d.]/g, ''))
+  /* readRand, not a strip of everything but digits and points: that read "1500,50" as R150 050.00, and
+     a payment cannot be deleted once it is recorded. */
+  const value = readRand(amount) ?? NaN
   /*
    * A PTC is not ready until its confirmation is attached, and NOTHING is ready without a
    * reference. The database refuses both -- this only stops the button offering to do something

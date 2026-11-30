@@ -13,7 +13,7 @@ import {
 } from '../../lib/peopleApi'
 import { parseCsv } from '../../lib/csv'
 import { readXlsx } from '../../lib/xlsx'
-import { rand } from '../../lib/money'
+import { rand, readRand } from '../../lib/money'
 
 /**
  * THE CLEAN CUT, AND WHAT THE OLD SYSTEM STILL OWED THE CLERKS (the firm, 23 Oct).
@@ -162,7 +162,7 @@ function AddByHand({ people, clients, onSaved }: { people: PersonOption[]; clien
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<string | null>(null)
-  const value = Number(amount.replace(/[\s,]/g, ''))
+  const value = readRand(amount) ?? NaN
   const ready = !!userId && !!companyId && Number.isFinite(value) && value > 0
   async function save() {
     setBusy(true); setMsg(null)

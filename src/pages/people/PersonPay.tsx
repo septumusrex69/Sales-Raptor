@@ -20,7 +20,7 @@ import {
 import { fetchCollectorPerformance } from '../../lib/collectorStats.ts'
 import type { CollectorStats } from '../../lib/collectorScore.ts'
 import { clockToday } from '../../lib/clock.ts'
-import { rand } from '../../lib/money'
+import { rand, readRand } from '../../lib/money'
 
 const FIELD_LABEL: Record<string, string> = {
   employee_number: 'Employee number', job_title: 'Job title', start_date: 'Start date', started_on: 'Start date', ended_on: 'End date', pay_basis: 'Pay basis', basic_salary: 'Basic salary', notes: 'Notes',
@@ -205,7 +205,7 @@ function ProfileForm({ userId, profile, startDate, defaultBasis, onSaved }: {
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<string | null>(null)
 
-  const basicValue = basic.trim() === '' ? null : Number(basic.replace(/[\s,]/g, ''))
+  const basicValue = basic.trim() === '' ? null : (readRand(basic) ?? NaN)
   const bad = basicValue !== null && (!Number.isFinite(basicValue) || basicValue < 0)
   const dirty = useMemo(() => (
     jobTitle !== (profile?.jobTitle ?? '') || endedOn !== (profile?.endedOn ?? '')

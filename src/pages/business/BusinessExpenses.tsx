@@ -3,7 +3,7 @@ import { Loader2, Plus } from 'lucide-react'
 import clsx from 'clsx'
 import { Card } from '../../components/ui/Card'
 import { Modal, FormField, inputClass, controlClass } from '../../components/ui/Modal'
-import { rand } from '../../lib/money'
+import { rand, readRand } from '../../lib/money'
 import {
   EXPENSE_CATEGORIES, expenseTotal, monthBounds, monthLabel, splitExpense, thisMonth,
   type BusinessExpense, type ExpenseCategory,
@@ -221,7 +221,7 @@ function RecordExpenseModal({ onClose, onDone }: { onClose: () => void; onDone: 
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  const totalNum = Number(total.replace(/[\s,]/g, ''))
+  const totalNum = readRand(total) ?? NaN
   const split = splitExpense(Number.isFinite(totalNum) ? totalNum : 0, vatRate, includesVat)
   const valid = description.trim() !== '' && Number.isFinite(totalNum) && totalNum > 0
 

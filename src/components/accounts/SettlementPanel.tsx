@@ -4,7 +4,7 @@ import { blobFromUrl } from '../../lib/fileSave'
 import { FileText, Loader2, Mail, Paperclip } from 'lucide-react'
 import { Card } from '../ui/Card'
 import { Modal, FormField, inputClass } from '../ui/Modal'
-import { rand } from '../../lib/money'
+import { rand, readRand } from '../../lib/money'
 import { formatDate } from '../../data/mockData'
 import { firmToday } from '../../lib/dateLabels'
 import {
@@ -278,10 +278,8 @@ function useCall(onDone: () => void) {
   return { busy, error, run }
 }
 
-const parseAmount = (text: string) => {
-  const n = Number(text.replace(/[\s,R]/g, ''))
-  return Number.isFinite(n) ? n : NaN
-}
+/* A decimal comma is the cents (readRand): "1 500,00" used to be offered as R150 000. */
+const parseAmount = (text: string) => readRand(text) ?? NaN
 
 /**
  * PUT AN OFFER UP -- AS A FIGURE, OR AS A DISCOUNT (Stephan, 18 Nov: "Settlement should also be able to be proposed,

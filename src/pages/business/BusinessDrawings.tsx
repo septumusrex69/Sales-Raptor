@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Loader2, ArrowRightLeft } from 'lucide-react'
 import { Card } from '../../components/ui/Card'
 import { Modal, FormField, inputClass, controlClass } from '../../components/ui/Modal'
-import { rand } from '../../lib/money'
+import { rand, readRand } from '../../lib/money'
 import { formatDateTime } from '../../data/mockData'
 import { monthBounds, monthLabel, thisMonth, type BusinessMonth } from '../../lib/businessMonth'
 import { drawFromTrust, fetchBusinessMonth, fetchDrawings, type Drawing } from '../../lib/businessApi'
@@ -152,7 +152,7 @@ function DrawModal({ held, onClose, onDone }: { held: number; onClose: () => voi
   const [reference, setReference] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const n = Number(amount.replace(/[\s,R]/g, ''))
+  const n = readRand(amount) ?? NaN
   const over = Number.isFinite(n) && n > held
   const ready = Number.isFinite(n) && n > 0 && !over && reference.trim().length > 0
 

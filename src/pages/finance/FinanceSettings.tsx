@@ -7,7 +7,7 @@ import { Modal, inputClass } from '../../components/ui/Modal'
 import { CommissionModal, type CommissionModalClient } from '../../components/companies/CommissionModal'
 import { bandWords, ruleKind, tierWords } from '../../lib/commissionRule'
 import { supabase } from '../../lib/supabase'
-import { rand, ratePercent } from '../../lib/money'
+import { rand, ratePercent, readRand } from '../../lib/money'
 import { fetchSettingChanges, logSettingChange, type SettingChange } from '../../lib/payover'
 import { fetchSwordfishHolding, fetchTrustOpening, setSwordfishHolding, setTrustOpening, type TrustOpening } from '../../lib/trust'
 import type { SwordfishHolding } from '../../lib/swordfishHolding'
@@ -638,8 +638,8 @@ function OpeningModal({ current, onClose, onSave }: {
   const [reason, setReason] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  /* A space or a comma is how a South African types a thousand; neither is part of the number. */
-  const value = Number(amount.replace(/[\s,]/g, ''))
+  /* A space groups thousands; a comma before one or two last digits is the cents (readRand). */
+  const value = readRand(amount) ?? NaN
   const valid = amount.trim() !== '' && Number.isFinite(value) && /^\d{4}-\d{2}-\d{2}$/.test(asAt)
     && asAt <= today && reason.trim().length >= 10
 
@@ -714,7 +714,7 @@ function SwordfishModal({ current, opening, onClose, onSave }: {
   const [reason, setReason] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const value = Number(amount.replace(/[\s,]/g, ''))
+  const value = readRand(amount) ?? NaN
   const ceiling = opening.amount ?? 0
   const floor = current?.paidOut ?? 0
   const valid = amount.trim() !== '' && Number.isFinite(value) && value >= 0 && value <= ceiling && value >= floor
