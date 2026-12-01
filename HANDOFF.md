@@ -61,29 +61,70 @@
    import; one wording for a payment's status across Trust; item 6 fees on accounts closed paid up (R-35); and what
    Handover 20 carried from 19.
 
-## FINANCE REVIEW (Raptor · Handover 22, 30 Nov; branch `claude/inspiring-fermat-n9dlew` from `claude/pensive-clarke-2pmrho` at 5aa1d4b3; NOT yet on the preview branch)
+## FINANCE REVIEW AND ITS FIXES (Raptor · Handover 22, 30 Nov - 1 Dec; branch `claude/inspiring-fermat-n9dlew` from `claude/pensive-clarke-2pmrho` at 5aa1d4b3; NOT yet on the preview branch)
 
-Stephan asked for a review of the finance section only, fixes where clear, recommendations otherwise. No migration, nothing
-applied to any database, nothing deployed.
+Stephan asked for a review of the finance section, then (1 Dec): *"fix everything you mentioned ... round it up like
+Swordfish ... Reversing a payment, yeah, figure that out. And the receipt fee, figure that out."* Two migrations are on
+**staging** and mirrored; **nothing was written to production**, nothing deployed.
 
-- **FIXED -- a typed amount is read one way (`readRand`, `money.ts`).** The payment capture box kept only digits and points,
-  and the other boxes deleted every comma as a thousands separator, so "1500,50" was R150 050.00. Now on `readRand`:
-  RecordPaymentModal, SettlementPanel, SplitReceiptModal, BusinessExpenses, BusinessDrawings, FinanceSettings (trust
-  opening balance, twice), CarriedOver, PersonPay, SendMandateModal, the five promise boxes (DiaryWorkBar, CompleteDiaryModal,
-  CallButton), RepaymentCalculator, and the commission tier editor ("25 000,00" was saved as R2 500 000; "100k" became
-  "and above" mid-scale). `outcomeReady` wants a promise amount that can be read. Checks: check-read-rand (47),
-  check-commission-tiers (14), each break seen failing; qa --fast green (24 286); 11 e2e files run and pass.
-- **OPEN, Stephan's decision (money rule, needs a migration):**
-  1. The "To settle" figure rounds the receipt fee once (`receiptFeeInclVat`) and the engine rounds it twice
-     (`finance_split`): 29% of balances differ by a cent. A debtor paying the quoted figure leaves R0.01 owed, or a R0.01
-     credit that holds the client's payover run on needs_review.
-  2. A re-split does not reproduce the original split on an account that has since closed: `allocate_payment` treats a
-     payment received on or after `ended_on` as the debtor's credit, and reversing any payment replays the rest. Read from
-     the code, not reproduced on staging -- reproduce it there first.
-  3. The item 9 tariff is looked up on `received_at::date` (the UTC day -- the day BEFORE for a hand-captured payment).
-     Wrong only on the day a tariff changes.
-- **Not read:** buildStatement, the remittance advice and PDF, restatements, the trust views, import_bank_lines,
-  dispose_excess_credit, approve_payment(s), client charges, the debtor portal's payments.
+**PRODUCTION NEEDS BOTH MIGRATIONS BEFORE OR WITH THIS CODE** (they are at the end of `schema.sql`):
+`h22_finance_review_engine` and `h22_fee_is_written_once`. The code runs without the second (chargeEngine falls back to
+the plain insert where the basis has no `fee_count`); the first is database-only.
+
+- **A typed amount is read one way (`readRand`, `money.ts`) and one box says what it read (`AmountInput`).** The payment
+  capture box kept only digits and points and eight others deleted every comma, so "1500,50" was R150 050.00. Every
+  money box now reads with `readRand`; twelve screens use `AmountInput`, which shows "= R 1 500.50" under itself or
+  says the text is not an amount. `outcomeReady` wants a promise amount that can be read. Sheet readers use
+  `sheetNumber` (a cell's decimal comma is the cents). **The Swordfish reader (`csv.ts`) was left alone.** The inline
+  promise boxes in the diary bar read with `readRand` and have no read-back line (no room in the row).
+- **The receipt fee rounds once, like Swordfish** (`finance_split`, `settlement_split`): the quoted "To settle" and the
+  engine were a cent apart on 29% of balances. 20 620 balances on staging: 1 825 differed, now 0.
+- **A replay splits a payment the way it was split** (`reallocate_account` notes how each was split before it removes
+  them; `allocate_payment` and `settlement_for_payment` honour it through the transaction-local settings
+  `raptor.replay_open` / `raptor.replay_settlement`). Reproduced on staging first: reversing another payment on a
+  closed account turned the R200 that paid it up into R200 of debtor's credit; a paid settlement did the same.
+  **Not decided: whether a reversal on a closed account should reopen it** -- today it stays closed while owing again.
+- **The item 9 tariff is read on the Johannesburg day**, not `received_at::date` (UTC, the day before for a
+  hand-captured payment).
+- **A fee is measured and written as one step** (`account_charge_basis` returns the billed-fee count and the VAT rate;
+  `raise_account_fee` locks the account, counts again, writes or answers 'stale'). The Annexure B arithmetic stays in
+  `annexureB.ts`. VAT is no longer typed in as 15%; the month and day allowances are the Johannesburg month and day.
+- **`supabase/current/`**: the 428 live functions, one file each, from staging (`scripts/db-snapshot/snapshot.sh`, reads
+  only). `check-function-snapshot` holds the last definition of each in `schema.sql` against it. **Run the snapshot
+  after every migration** (CLAUDE.md, Migrations). The six functions it lists as known are the WhatsApp branch's
+  (`claude/clever-euler-9lnvdr`), on staging and not merged here: merge that branch and empty the list.
+- Checks: check-read-rand (79), check-commission-tiers (14), check-function-snapshot (7), check-finance-engine +11,
+  check-charge-engine 41 -> 83; qa --fast green (24 379). e2e run and passing: settlement, send-mandate, commission-scale,
+  payments-in, payments-in-tidy, business-income (+3), client-payments, workspace-split, brought-forward, payover-sends,
+  overpayments, call-outcome, repayment-calculator, account-whatsapp, debtor-proposal-staff. **The full browser run was
+  not done.**
+
+**OPEN -- STEPHAN'S DECISION, AND IT MATTERS BEFORE THE CUT-OVER: THE ENGINE DOES NOT COUNT SWORDFISH'S PAYMENTS.**
+Found measuring the app's "To settle" against the engine's. On **DCR2181** the account page says **R2 986,74**
+(capital + interest + fees - R10 000 paid in Swordfish). `engine_balances` nets only `payment_allocations`, and a
+payment marked `paid_over_in_swordfish` has none, so the engine holds **R12 986,74** owing (interest 5 707,19, costs
+786,18, capital 6 493,37 -- `capital_outstanding` never came down). `preview_allocation` of the R2 986,74 the debtor
+would be quoted: R1 493,37 to interest, R1 493,37 to capital, **R10 000 still owing afterwards**. Every imported account
+with Swordfish payments would split its first Raptor payment this way. It needs a rule for what Swordfish's payments
+paid (interest, costs, capital) -- the import carries only the amounts. Options to put to him: (a) replay each Swordfish
+payment through the 50/50 split as the engine would have split it, unposted, to arrive at what is left of each;
+(b) import Swordfish's own closing capital / interest / fees per account as the opening position
+(docs/debt-collection-model.md says three figures) and let the engine start from those; (c) leave it and never take a
+Raptor payment on an account with Swordfish payments until (a) or (b). Recommend (b) where Swordfish can export the three
+figures, (a) otherwise. Nothing was changed.
+
+**"ONE CALCULATION OF WHAT AN ACCOUNT OWES" WAS NOT BUILT, and should not be until the item above is decided:** pointing
+the account page at the engine's figure today would show R12 986,74 on DCR2181. What was done: the rounding now agrees.
+What staging shows after it (28 accounts with a current stored balance): 24 agree, 3 are a cent apart (the open
+interest period -- the browser adds floats, the database numerics), 1 is DCR2181.
+
+**Smaller, not done:** `fee_split` / `payment_split` still order fees on `date(incurred_at)` (UTC); `fee_split` is
+granted to every signed-in user with no capability check; the dead marginal-band path in `allocate_payment` /
+`finance_commission`; `account_commission_rate` and `ruleRateFor` answer differently for a banded client's account with no
+capital handed over.
+
+**Not read in the review:** buildStatement, the remittance advice and PDF, restatements, the trust views,
+import_bank_lines, dispose_excess_credit, approve_payment(s), client charges, the debtor portal's payments.
 
 ## What S23 built (24-30 Nov, branch `claude/pensive-clarke-2pmrho`, from the preview branch at e45cfb8)
 
