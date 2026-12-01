@@ -21,8 +21,12 @@
 
 ## START HERE (S24) -- what is open (Raptor · Handover 22, 30 Nov)
 
-1. **PRODUCTION'S DATABASE IS REBUILT (30 Nov, on Stephan's "go ahead with the production rebuild"). `Main` IS NEXT
-   AND WAITS FOR HIS WORD** -- until the code goes on, the live site runs 4 Nov code against the new database.
+1. **PRODUCTION IS REBUILT AND THE CODE IS ON `Main` (30 Nov - 1 Dec, on Stephan's "go ahead with the production
+   rebuild" and "Yeah, do it").** `Main` = `984bbb85`, a fast-forward: S23 MERGED `Main` first, because it carried the
+   4 Nov bug-alert work the preview line never had (api/report-error.ts, errorAlert.ts, ErrorBoundary, errorReporter,
+   the smoke test, check-error-alert, `.github/workflows/checks.yml`) -- overwriting it would have deleted the alerts.
+   The preview branch is at the same commit. Rollback, if ever needed: Vercel's previous production deployment of
+   041b58c is marked as a rollback candidate (it expects the OLD database, so only with a database restore).
    - How: scripts/production-rebuild exactly as its README says, from S23's branch (`schema.sql` with the merge and the
      mirror fix). Fresh `sbp_` token saved as the api.supabase.com network secret (the old one was dead; a project key
      was pasted first -- "JWT could not be decoded"). Backup of every non-empty table in S23's scratchpad (outside the
@@ -41,8 +45,9 @@
      the permission system, rightly.) The old `standard-collections` demo is still there as an unpublished draft with
      no templates -- staging deleted its copy; harmless, delete if wanted.
    - Production's Vercel env vars: every name preview has, production has.
-   - **Still to do, each on Stephan's word:** the code onto `Main` (the live site), then repoint the Resend webhook at
-     the production URL; rotate `CRON_SECRET` before real client traffic (its own comment says so); the firm's own
+   - **Still to do, each on Stephan's word:** the Resend webhook still points at the PREVIEW URL (one webhook, one
+     signing secret shared by both) -- recommended: repoint at the cut-over (10 Dec), not before, or staging loses its
+     delivery reports while everyone tests there; rotate `CRON_SECRET` before real client traffic (its own comment says so); the firm's own
      templates (staging 174, production now 99), workflows (9 vs 8) and letterhead -- recommend copying.
 2. **The photographs are on preview and staging's March is new** (above). S23 could not load the images from its
    container, so ask Stephan whether any of them look wrong; December 2026's 23 empty days fill from the new set.
