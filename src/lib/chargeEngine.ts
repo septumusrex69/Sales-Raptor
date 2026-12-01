@@ -132,7 +132,32 @@ export interface ChargeDb {
   from: (table: string) => any
 }
 
-const VAT_RATE = 0.15
+/* ONLY WHERE THE DATABASE DOES NOT SAY. The rate is firm_settings.vat_rate, read with the basis -- the payment
+   engine has always read it there, and the action fees had 15% typed in here instead (finance review, H22). */
+const DEFAULT_VAT_RATE = 0.15
+
+/* HOW MANY TIMES A CHARGE IS MEASURED AGAIN when another fee landed on the account while it was being worked out.
+   Three is two more than has ever been needed: the lock is per account and held for one insert. */
+const MAX_ATTEMPTS = 3
+
+/*
+ * THE FIRM'S DAY AND MONTH, WHEREVER THIS RUNS. The allowances are counted per calendar month and per day, and the
+ * engine runs in two places: a browser in Johannesburg and a serverless function whose clock is UTC. The month was
+ * cut on UTC month boundaries and the day on the runtime's local midnight, so on the server anything between
+ * midnight and two in the morning fell in the day -- and on the 1st, the month -- before. South Africa keeps no
+ * daylight saving, so the offset is a constant.
+ */
+const SAST_MS = 2 * 60 * 60 * 1000
+function firmMonth(at: Date): { from: string; to: string } {
+  const local = new Date(at.getTime() + SAST_MS)
+  const y = local.getUTCFullYear(), m = local.getUTCMonth()
+  return { from: new Date(Date.UTC(y, m, 1) - SAST_MS).toISOString(), to: new Date(Date.UTC(y, m + 1, 1) - SAST_MS).toISOString() }
+}
+function firmDay(at: Date): { from: string; to: string } {
+  const local = new Date(at.getTime() + SAST_MS)
+  const y = local.getUTCFullYear(), m = local.getUTCMonth(), d = local.getUTCDate()
+  return { from: new Date(Date.UTC(y, m, d) - SAST_MS).toISOString(), to: new Date(Date.UTC(y, m, d + 1) - SAST_MS).toISOString() }
+}
 
 /** The two columns that say whether a debt has prescribed, as imported or recorded. */
 export interface PrescriptionFacts { prescribed?: boolean | null; prescription_date?: string | null }
@@ -147,15 +172,8 @@ export function hasPrescribed(a: PrescriptionFacts | null | undefined, day: stri
   return !!a.prescription_date && a.prescription_date < day
 }
 
-/**
- * Charge an Annexure B item to an account, respecting every cap.
- *
- * Reads the fee ledger first: the item's own spend and the account's total towards the ceiling
- * are both facts about what has already happened, and computing them from anything other than
- * the ledger would be guessing.
- */
-export async function chargeItemWith(db: ChargeDb, input: ChargeInput): Promise<ChargeResult> {
-  const at = input.at ?? clockNow()
+/** One measurement of the fee and one attempt to write it. 'stale' where another fee was billed in between. */
+async function measureAndWrite(db: ChargeDb, input: ChargeInput, at: Date): Promise<ChargeResult | 'stale'> {
   const schedule = scheduleFor(at)
 
   /*
@@ -167,12 +185,13 @@ export async function chargeItemWith(db: ChargeDb, input: ChargeInput): Promise<
    */
   const { data, error: basisError } = await db
     .rpc('account_charge_basis', { p_account_id: input.accountId, p_item: input.itemId })
-    .single<{ capital: number; spent_on_item: number; towards_ceiling: number }>()
+    .single<{ capital: number; spent_on_item: number; towards_ceiling: number; fee_count?: number | null; vat_rate?: number | null }>()
   if (basisError) throw new Error(basisError.message)
 
   const capital = Number(data?.capital ?? 0)
   const spentOnItem = Number(data?.spent_on_item ?? 0)
   const towardsCeiling = Number(data?.towards_ceiling ?? 0)
+  const vatRate = data?.vat_rate === null || data?.vat_rate === undefined ? DEFAULT_VAT_RATE : Number(data.vat_rate)
 
   /*
    * A PRESCRIBED DEBT EARNS NOTHING MORE; A WRITTEN-OFF ONE IS CHARGED LIKE ANY OTHER.
@@ -207,16 +226,15 @@ export async function chargeItemWith(db: ChargeDb, input: ChargeInput): Promise<
   const limit = monthlyLimit(input.itemId, schedule)
   let room = Infinity
   if (limit !== null) {
-    const monthStart = new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), 1))
-    const nextMonth = new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth() + 1, 1))
+    const month = firmMonth(at)
     const { count, error: countError } = await db
       .from('account_fees')
       .select('id', { count: 'exact', head: true })
       .eq('account_id', input.accountId)
       .eq('annexure_item', input.itemId)
       .eq('billed', true)
-      .gte('incurred_at', monthStart.toISOString())
-      .lt('incurred_at', nextMonth.toISOString())
+      .gte('incurred_at', month.from)
+      .lt('incurred_at', month.to)
     if (countError) throw new Error(countError.message)
     room = monthlyRoom(limit, count ?? 0)
   }
@@ -237,10 +255,9 @@ export async function chargeItemWith(db: ChargeDb, input: ChargeInput): Promise<
    * recorded at nought took nothing from the debtor, so it cannot be the reason the next one goes
    * unrecovered.
    *
-   * THE DAY IS THE ONE THE CALLER IS IN. The window runs from local midnight to local midnight,
-   * which in the browser is Johannesburg. Built from the same clock the rest of the app calls
-   * `today`, rather than from a timezone written out here, so the two cannot disagree about which
-   * day a fee belongs to. A boundary read in the wrong zone is a second charge.
+   * THE DAY IS THE FIRM'S, midnight to midnight in Johannesburg (firmDay). It used to be the runtime's
+   * local day, which in the browser is the same thing and in a serverless function is UTC -- a
+   * boundary read in the wrong zone is a second charge.
    */
   /*
    * AND THE FIRM'S OWN MONTHLY CAP ON TRACING, WHICH IS NOT THE GAZETTE'S.
@@ -264,16 +281,15 @@ export async function chargeItemWith(db: ChargeDb, input: ChargeInput): Promise<
   const perMonth = MONTHLY_LIMIT[input.actionCode]
   let actionMonthRoom = Infinity
   if (perMonth !== undefined) {
-    const monthStart = new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), 1))
-    const nextMonth = new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth() + 1, 1))
+    const month = firmMonth(at)
     const { count, error: monthError } = await db
       .from('account_fees')
       .select('id', { count: 'exact', head: true })
       .eq('account_id', input.accountId)
       .eq('action_code', input.actionCode)
       .eq('billed', true)
-      .gte('incurred_at', monthStart.toISOString())
-      .lt('incurred_at', nextMonth.toISOString())
+      .gte('incurred_at', month.from)
+      .lt('incurred_at', month.to)
     if (monthError) throw new Error(monthError.message)
     actionMonthRoom = Math.max(0, perMonth - (count ?? 0))
   }
@@ -281,18 +297,15 @@ export async function chargeItemWith(db: ChargeDb, input: ChargeInput): Promise<
   const perDay = DAILY_LIMIT[input.actionCode as ActionCode]
   let dayRoom = Infinity
   if (perDay !== undefined) {
-    const dayStart = new Date(at)
-    dayStart.setHours(0, 0, 0, 0)
-    const dayEnd = new Date(dayStart)
-    dayEnd.setDate(dayEnd.getDate() + 1)
+    const day = firmDay(at)
     const { count, error: dayError } = await db
       .from('account_fees')
       .select('id', { count: 'exact', head: true })
       .eq('account_id', input.accountId)
       .eq('action_code', input.actionCode)
       .eq('billed', true)
-      .gte('incurred_at', dayStart.toISOString())
-      .lt('incurred_at', dayEnd.toISOString())
+      .gte('incurred_at', day.from)
+      .lt('incurred_at', day.to)
     if (dayError) throw new Error(dayError.message)
     dayRoom = Math.max(0, perDay - (count ?? 0))
   }
@@ -301,7 +314,7 @@ export async function chargeItemWith(db: ChargeDb, input: ChargeInput): Promise<
     ? recoverableFee(asked, towardsCeiling, capital, schedule) : 0
 
   const exclVat = roundToCents(recoverable)
-  const vat = roundToCents(exclVat * VAT_RATE)
+  const vat = roundToCents(exclVat * vatRate)
   const reason: ChargeResult['reason'] =
     exclVat > 0 ? 'charged'
       : closed ? 'prescribed'
@@ -311,14 +324,14 @@ export async function chargeItemWith(db: ChargeDb, input: ChargeInput): Promise<
             : remainingOnItem <= 0 ? 'item-total-spent'
               : 'at-ceiling'
 
-  const { error } = await db.from('account_fees').insert({
+  const row = {
     account_id: input.accountId,
     annexure_item: input.itemId,
     tariff_effective_from: schedule.effectiveFrom,
     action_code: input.actionCode,
     description: input.description,
     amount_excl_vat: exclVat,
-    vat_rate: VAT_RATE * 100,
+    vat_rate: Math.round(vatRate * 10000) / 100,
     vat_amount: vat,
     // The unit count this row stands for. Named for SMS, which needed it first; it means the
     // same thing here — how many of the item one line covers.
@@ -330,8 +343,51 @@ export async function chargeItemWith(db: ChargeDb, input: ChargeInput): Promise<
     incurred_at: at.toISOString(),
     source: input.source ?? 'raptor',
     created_by: input.createdBy ?? null,
-  })
-  if (error) throw new Error(error.message)
+  }
+  /*
+   * WRITTEN BY THE DATABASE, WHICH HOLDS THE ACCOUNT WHILE IT DOES. `fee_count` is how many billed fees the account
+   * carried when the basis was read; raise_account_fee writes the row only if that is still true.
+   *
+   * A DATABASE THAT DOES NOT YET SAY (the basis has no fee_count: production before migration
+   * h22_fee_is_written_once) is written to the way it always was, so this code may go out ahead of that migration.
+   */
+  if (data?.fee_count === null || data?.fee_count === undefined) {
+    const { error } = await db.from('account_fees').insert(row)
+    if (error) throw new Error(error.message)
+  } else {
+    const { data: wrote, error } = await db
+      .rpc('raise_account_fee', { p_row: row, p_fee_count: Number(data.fee_count) })
+      .single<string>()
+    if (error) throw new Error(error.message)
+    if (wrote === 'stale') return 'stale'
+  }
+
+  return { exclVat, vat, reason }
+}
+
+/**
+ * Charge an Annexure B item to an account, respecting every cap.
+ *
+ * Reads the fee ledger first: the item's own spend and the account's total towards the ceiling
+ * are both facts about what has already happened, and computing them from anything other than
+ * the ledger would be guessing.
+ */
+export async function chargeItemWith(db: ChargeDb, input: ChargeInput): Promise<ChargeResult> {
+  const at = input.at ?? clockNow()
+  /*
+   * MEASURED AND WRITTEN AS ONE STEP, OR MEASURED AGAIN (finance review, H22). The fee is worked out here against
+   * what the account has been charged, and written by raise_account_fee -- which holds the account, counts its
+   * billed fees again, and refuses ('stale') if one landed in between. Two charges at the same moment used to
+   * measure the same room and both bill, past the items 1-7 ceiling.
+   */
+  let result: ChargeResult | 'stale' = 'stale'
+  for (let attempt = 0; attempt < MAX_ATTEMPTS && result === 'stale'; attempt += 1) {
+    result = await measureAndWrite(db, input, at)
+  }
+  if (result === 'stale') {
+    throw new Error('Other fees were being raised on this account at the same moment. Nothing was charged; try again.')
+  }
+  const { exclVat, vat, reason } = result
 
   /*
    * AND THE ACCOUNT COUNTS AS WORKED.

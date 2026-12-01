@@ -66107,3 +66107,91 @@ begin
 
   return v_count;
 end $$;
+
+
+-- ============================================================================================
+-- Raptor H22 (migration h22_fee_is_written_once, staging 1 Dec) -- A FEE IS MEASURED AND WRITTEN AS ONE STEP.
+-- Finance review, structural item 3 (Stephan, 1 Dec: "fix everything you mentioned").
+--
+-- chargeEngine read what the account had been charged, worked the fee out against the items 1-7 ceiling and the
+-- month's and day's allowances, and then inserted the row -- three or four requests with nothing holding the account
+-- between them. Two charges at the same moment (the workflow runner and a collector, a double click) both measured
+-- the same room and both billed, and the account went over the ceiling.
+--
+-- THE ARITHMETIC STAYS WHERE IT IS, and that is deliberate: the Annexure B schedules live in annexureB.ts and
+-- check-charges / check-charge-engine RUN them. What moves here is the one thing the browser could not do --
+-- holding the account still. account_charge_basis now also says how many billed fees the account carries;
+-- raise_account_fee takes a per-account lock, counts again, and writes the row only if nothing was billed in
+-- between. If something was, it answers 'stale' and the engine measures again. A compare-and-write, not a second
+-- copy of the tariff.
+--
+-- AND THE VAT RATE COMES FROM firm_settings, where the payment engine already reads it: the action fees had 15%
+-- typed into the code.
+--
+-- security invoker, like the insert it replaces: the same account_fees policy answers it.
+-- ============================================================================================
+drop function if exists public.account_charge_basis(uuid, text);
+
+create function public.account_charge_basis(p_account_id uuid, p_item text)
+returns table(capital numeric, spent_on_item numeric, towards_ceiling numeric, fee_count integer, vat_rate numeric)
+language sql
+stable
+set search_path to 'public'
+as $$
+  select
+    coalesce(a.capital_handed_over, 0)::numeric,
+    coalesce((
+      select sum(f.amount_excl_vat) from public.account_fees f
+      where f.account_id = p_account_id and f.annexure_item = p_item and f.billed
+    ), 0)::numeric,
+    coalesce((
+      select sum(f.amount_excl_vat) from public.account_fees f
+      where f.account_id = p_account_id and f.counts_toward_fee_cap and f.billed
+    ), 0)::numeric,
+    /* What raise_account_fee compares: any fee billed since this was read changes it. */
+    (select count(*) from public.account_fees f where f.account_id = p_account_id and f.billed)::integer,
+    coalesce((select s.vat_rate from public.firm_settings s limit 1), 0.15)::numeric
+  from public.debtor_accounts a
+  where a.id = p_account_id;
+$$;
+
+revoke execute on function public.account_charge_basis(uuid, text) from public, anon;
+grant execute on function public.account_charge_basis(uuid, text) to authenticated, service_role;
+
+create or replace function public.raise_account_fee(p_row jsonb, p_fee_count integer)
+returns text
+language plpgsql
+security invoker
+set search_path to 'public'
+as $$
+declare
+  v_account uuid := (p_row->>'account_id')::uuid;
+  v_now integer;
+begin
+  if v_account is null then
+    raise exception 'A fee is raised on an account.' using errcode = '22023';
+  end if;
+  /* ONE CHARGE AT A TIME PER ACCOUNT, for the length of this transaction. An advisory lock rather than a row lock on
+     debtor_accounts: this runs as the caller, and a lock that needed UPDATE on the account would refuse people who
+     may raise a fee and may not edit the account. */
+  perform pg_advisory_xact_lock(hashtextextended('account_fee:' || v_account::text, 0));
+  select count(*) into v_now from public.account_fees f where f.account_id = v_account and f.billed;
+  if v_now is distinct from p_fee_count then
+    return 'stale';
+  end if;
+  insert into public.account_fees (
+    account_id, annexure_item, tariff_effective_from, action_code, description,
+    amount_excl_vat, vat_rate, vat_amount, segments, counts_toward_fee_cap, billed,
+    incurred_at, source, created_by)
+  values (
+    v_account, p_row->>'annexure_item', (p_row->>'tariff_effective_from')::date, p_row->>'action_code',
+    p_row->>'description',
+    (p_row->>'amount_excl_vat')::numeric, (p_row->>'vat_rate')::numeric, (p_row->>'vat_amount')::numeric,
+    coalesce((p_row->>'segments')::integer, 1), coalesce((p_row->>'counts_toward_fee_cap')::boolean, true),
+    coalesce((p_row->>'billed')::boolean, false),
+    (p_row->>'incurred_at')::timestamptz, coalesce(p_row->>'source', 'raptor'), (p_row->>'created_by')::uuid);
+  return 'inserted';
+end $$;
+
+revoke execute on function public.raise_account_fee(jsonb, integer) from public, anon;
+grant execute on function public.raise_account_fee(jsonb, integer) to authenticated, service_role;

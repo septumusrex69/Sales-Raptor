@@ -463,8 +463,9 @@ check('...and it is the only monthly cap', Object.keys(MONTHLY_LIMIT), [TRACING_
 
 const engine = readFileSync(new URL('../../src/lib/chargeEngine.ts', import.meta.url), 'utf8')
 ok('the engine counts the month on the action code',
-  /\.eq\('action_code', input\.actionCode\)[\s\S]{0,300}monthStart/.test(engine)
-  || /monthStart[\s\S]{0,400}\.eq\('action_code', input\.actionCode\)/.test(engine))
+  /* `month` is firmMonth(at) since Raptor H22 -- the Johannesburg month, wherever the engine runs. */
+  /\.eq\('action_code', input\.actionCode\)[\s\S]{0,300}month\.from/.test(engine)
+  || /firmMonth\(at\)[\s\S]{0,400}\.eq\('action_code', input\.actionCode\)/.test(engine))
 /* BILLED ROWS ONLY, like both allowances beside it: a search recorded at nought took nothing from
    the debtor, so it cannot be the reason the next one goes unrecovered. */
 ok('...counting only what earned something',
