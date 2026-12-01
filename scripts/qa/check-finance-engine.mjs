@@ -235,7 +235,43 @@ check('...and never the accrued figure', (balances.match(/amount_accrued/g) ?? [
 /* THE TARIFF IN FORCE ON THE DAY OF THE PAYMENT, never today's -- CLAUDE.md's rule that a fee is
    priced on the schedule in force on the day of the ACTION. */
 ok('the receipt fee is priced on the payment’s own date',
-  /v_pay\.received_at::date >= effective_from/.test(allocate))
+  /v_day >= effective_from/.test(allocate))
+/* THE FIRM'S DAY, NOT THE SERVER'S (Raptor H22, finance review). A hand-captured payment is stored at midnight in
+   Johannesburg -- 22:00 the day before in UTC -- so `received_at::date` priced the first day of a new tariff on the
+   old one. */
+ok('...and that date is the Johannesburg day, set before the tariff is read',
+  allocate.indexOf("v_day := (v_pay.received_at at time zone 'Africa/Johannesburg')::date") > 0
+  && allocate.indexOf("v_day := (v_pay.received_at at time zone 'Africa/Johannesburg')::date") < allocate.indexOf("where item = '9'"))
+check('...never the UTC cast', (allocate.match(/received_at::date/g) ?? []), [])
+
+/* ROUNDED ONCE, ON THE INCLUSIVE FIGURE (Raptor H22; Stephan: "round it up like Swordfish"). The quote a debtor is
+   given (receiptFeeInclVat) rounds 10% x 1.15 once; rounding the fee and then its VAT was a cent out on 29% of
+   balances. */
+ok('the receipt fee and its VAT are one rounding of the inclusive figure',
+  /fee_vat\s*:=\s*round\(least\(v_base \* p_fee_rate, p_fee_cap_excl\) \* \(1 \+ coalesce\(p_vat, 0\)\), 2\) - fee_excl;/.test(split))
+check('...not VAT on the rounded fee', /round\(fee_excl \* p_vat, 2\)/.test(split), false)
+{
+  const settle = lastFn('settlement_split')
+  ok('a settlement rounds its fee the same way',
+    settle.length > 300 && /\* \(1 \+ coalesce\(p_vat, 0\)\), 2\) - fee_excl;/.test(settle) && !/round\(fee_excl \* p_vat, 2\)/.test(settle))
+}
+
+/* A REPLAY SPLITS A PAYMENT THE WAY IT WAS SPLIT (Raptor H22). The payment that paid an account up is "received on
+   the day it closed"; replayed after another payment was reversed, it came back as the debtor's credit. */
+ok('the replay notes which payments were split as open, before it removes them',
+  replay.indexOf("set_config('raptor.replay_open', v_open, true)") > 0
+  && replay.indexOf("set_config('raptor.replay_open', v_open, true)") < replay.indexOf('delete from public.payment_allocations'))
+ok('...and which as a settlement', /set_config\('raptor\.replay_settlement', v_settled, true\)/.test(replay))
+ok('...and clears both when it is done', /set_config\('raptor\.replay_open', '', true\)/.test(replay))
+ok('a payment being replayed as open is not held as a closed account’s credit',
+  /if not v_replay_open and \(\(v_acct\.ended_as is not null/.test(allocate))
+{
+  const offer = lastFn('settlement_for_payment')
+  ok('a replayed settlement finds the offer it already paid',
+    offer.length > 300 && /s\.status = 'approved' or \(me\.was and s\.status = 'paid'\)/.test(offer))
+  ok('...and only an earlier receipt counts as something else received towards it',
+    /me\.made is null or p\.created_at < me\.made/.test(offer))
+}
 /*
  * AND IT IS OUTSIDE THE ITEM 1-7 CAP. Items 1 to 7 share a cap of min(capital, R1 225); item 9 is
  * not one of them. Counted in, every receipt fee would crowd out the letters the firm still has to
@@ -308,8 +344,9 @@ ok('a payment can only be split once',
  */
 check('a replay leaves an invoiced allocation alone',
   /* Three since 8 Oct: the count-back, the removal, and the opposite trust entries written for
-     exactly the allocations the removal takes -- all three scoped alike. */
-  (replay.match(/not public\.allocation_is_invoiced\(a\.payover_run_id\)/g) ?? []).length, 3)
+     exactly the allocations the removal takes -- all three scoped alike. FOUR since Raptor H22: the note of how
+     each of those allocations was split, taken before they are removed and scoped the same way. */
+  (replay.match(/not public\.allocation_is_invoiced\(a\.payover_run_id\)/g) ?? []).length, 4)
 /* AND LEAVES ITS PAYMENT ALONE WITH IT -- the fee delete and the replay loop. Calling
    allocate_payment on a payment whose allocation survived is refused by the one-per-payment index,
    which would take the reversal that triggered the replay down with it. */

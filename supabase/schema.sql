@@ -65646,3 +65646,464 @@ begin
   capital_after := b.capital - s.to_capital;
   return next;
 end $$;
+
+
+-- ============================================================================================
+-- Raptor H22 (migration h22_finance_review_engine, staging 1 Dec) -- THE FINANCE REVIEW'S THREE ENGINE FIXES.
+-- Stephan, 1 Dec: "round it up like Swordfish ... Reversing a payment, yeah, figure that out. And the receipt fee,
+-- figure that out." Bodies taken from staging (pg_get_functiondef), not from this file (Handover 22, item 5).
+--
+-- 1. THE RECEIPT FEE IS ROUNDED ONCE, ON THE VAT-INCLUSIVE FIGURE (finance_split, settlement_split). The "To settle"
+--    figure a debtor is quoted (receiptFeeInclVat, and receipt_fee_incl_vat here) rounds 10% x 1.15 once; the engine
+--    rounded the fee and then the VAT on the rounded fee. On 29% of balances the two were a cent apart: a debtor
+--    paying the quote exactly was left owing R0,01, or holding a R0,01 credit that put the client's payover run on
+--    needs_review. R1 490,83 is now R171,45 in both, as Swordfish's statements have it. 20 620 balances compared on
+--    staging: 1 825 differed before, none after.
+-- 2. A REPLAY SPLITS A PAYMENT THE WAY IT WAS SPLIT (allocate_payment, settlement_for_payment, reallocate_account).
+--    settle_account dates the close today, and allocate_payment holds whatever is "received on or after the close"
+--    as the debtor's credit -- which on a replay is the very payment that paid the account up. Reversing any other
+--    payment on the account replays the rest, so a R200 that had gone R100 to capital came back as R200 of credit:
+--    nothing to the client, no commission (reproduced on staging, rolled back). A paid settlement did the same.
+--    reallocate_account now notes, before it removes them, which payments were split as open and which as a
+--    settlement (transaction-local settings raptor.replay_open / raptor.replay_settlement), and the two readers
+--    honour that. No clock is compared: staging's clock is not the server's. Not decided here: whether a reversal on
+--    a closed account should reopen it.
+-- 3. THE ITEM 9 TARIFF IS LOOKED UP ON THE FIRM'S DAY (allocate_payment). `received_at::date` is the UTC day, and a
+--    payment captured by hand is stored at midnight in Johannesburg -- 22:00 the day before -- so a payment dated on
+--    the first day of a new tariff was priced on the old one.
+-- ============================================================================================
+
+create or replace function public.finance_split(p_payment numeric, p_interest numeric, p_costs numeric, p_capital numeric, p_vat numeric, p_fee_rate numeric, p_fee_cap_excl numeric)
+returns table(fee_excl numeric, fee_vat numeric, half_a numeric, half_b numeric, to_interest numeric, to_costs numeric, to_capital numeric, rolled numeric, excess numeric)
+language plpgsql
+immutable
+as $$
+declare
+  v_costs numeric;
+  v_rem numeric;
+  v_pot numeric;
+  v_over numeric;
+  v_i numeric;
+  v_c numeric;
+  v_i2 numeric;
+  v_c2 numeric;
+  v_base numeric;
+begin
+  /* 1. THE RECEIPT FEE, CHARGED IMMEDIATELY BEFORE THE PAYMENT -- so the payment can pay it.
+        Annexure B item 9: 10 per cent of the payment, capped, plus VAT. It joins costs.
+        THE BASE IS NEVER MORE THAN WHAT WAS OWED (S18, Stephan 5 Nov): an overpayment is charged
+        on what it took to settle, not on money that was never a payment towards the debt. */
+  v_base   := least(greatest(p_payment, 0),
+                    greatest(coalesce(p_interest, 0), 0) + greatest(coalesce(p_costs, 0), 0)
+                    + greatest(coalesce(p_capital, 0), 0));
+  /* ROUNDED ONCE, ON THE VAT-INCLUSIVE FIGURE (finance review, 30 Nov; Stephan: "round it up like Swordfish").
+     The "To settle" figure a debtor is quoted (receiptFeeInclVat) rounds 10% x 1.15 once; this rounded the fee and
+     then the VAT on the rounded fee, and on 29% of balances the two were a cent apart -- a debtor paying the quote
+     exactly was left owing R0,01 or holding a R0,01 credit. The VAT is what is left of the inclusive figure, so the
+     two parts still add to it. */
+  fee_excl := round(least(v_base * p_fee_rate, p_fee_cap_excl), 2);
+  fee_vat  := round(least(v_base * p_fee_rate, p_fee_cap_excl) * (1 + coalesce(p_vat, 0)), 2) - fee_excl;
+  v_costs  := greatest(coalesce(p_costs, 0), 0) + fee_excl + fee_vat;
+
+  /* 2. FIFTY-FIFTY. half_b takes the odd cent, so the two halves always add back to the payment. */
+  half_a := round(greatest(p_payment, 0) / 2, 2);
+  half_b := greatest(p_payment, 0) - half_a;
+
+  /* 3. HALF A: INTEREST FIRST, THEN COSTS (VAT-inclusive). */
+  v_i   := least(half_a, greatest(coalesce(p_interest, 0), 0));
+  v_rem := half_a - v_i;
+  v_c   := least(v_rem, v_costs);
+  v_rem := v_rem - v_c;
+  rolled := v_rem;
+
+  /* 4. HALF B, PLUS WHATEVER HALF A COULD NOT USE: CAPITAL. */
+  v_pot := half_b + rolled;
+  to_capital := least(v_pot, greatest(coalesce(p_capital, 0), 0));
+  v_over := v_pot - to_capital;
+
+  /* 5. CAPITAL SETTLED AND MONEY STILL LEFT: remaining interest, then remaining costs; anything
+        after that is an overpayment held as a credit, never paid to the client. */
+  v_i2 := least(v_over, greatest(coalesce(p_interest, 0) - v_i, 0));
+  v_over := v_over - v_i2;
+  v_c2 := least(v_over, greatest(v_costs - v_c, 0));
+  v_over := v_over - v_c2;
+
+  to_interest := v_i + v_i2;
+  to_costs    := v_c + v_c2;
+  excess      := v_over;
+  return next;
+end $$;
+
+create or replace function public.settlement_split(p_payment numeric, p_amount numeric, p_snap_interest numeric, p_snap_costs numeric, p_snap_capital numeric, p_interest numeric, p_costs numeric, p_capital numeric, p_vat numeric, p_fee_rate numeric, p_fee_cap_excl numeric)
+returns table(fee_excl numeric, fee_vat numeric, half_a numeric, half_b numeric, to_interest numeric, to_costs numeric, to_capital numeric, rolled numeric, excess numeric)
+language plpgsql
+immutable
+as $$
+declare v_pool numeric; v_share numeric; v_amt numeric;
+begin
+  v_amt := least(greatest(coalesce(p_payment, 0), 0), p_amount);
+  /* Rounded once on the inclusive figure, as finance_split does (finance review, 30 Nov). */
+  fee_excl := round(least(p_amount * p_fee_rate, p_fee_cap_excl), 2);
+  fee_vat := round(least(p_amount * p_fee_rate, p_fee_cap_excl) * (1 + coalesce(p_vat, 0)), 2) - fee_excl;
+  v_pool := p_snap_interest + p_snap_costs + fee_excl + fee_vat + p_snap_capital;
+  v_share := case when v_pool > 0 then p_amount / v_pool else 0 end;
+  to_interest := least(round(p_snap_interest * v_share, 2), greatest(coalesce(p_interest, 0), 0));
+  to_costs := least(round((p_snap_costs + fee_excl + fee_vat) * v_share, 2),
+                    greatest(coalesce(p_costs, 0), 0) + fee_excl + fee_vat);
+  to_capital := least(greatest(v_amt - to_interest - to_costs, 0), greatest(coalesce(p_capital, 0), 0));
+  rolled := 0;
+  half_a := to_interest + to_costs;
+  half_b := to_capital;
+  excess := greatest(coalesce(p_payment, 0), 0) - to_interest - to_costs - to_capital;
+  return next;
+end
+$$;
+
+create or replace function public.settlement_for_payment(p_account uuid, p_amount numeric, p_day date, p_exclude_payment uuid)
+returns account_settlements
+language sql
+stable security definer
+set search_path to 'public'
+as $$
+  /* A REPLAY FINDS THE SETTLEMENT THE PAYMENT ALREADY PAID (finance review, 30 Nov). First time round the offer is
+     'approved' and nothing else has been received towards it. By the time another payment on the account is reversed
+     and this one is replayed, the offer is 'paid' and a later receipt may sit inside its window -- so the same
+     payment was split 50/50, or held as credit, the second time. reallocate_account names the payments it is
+     replaying that were split as a settlement; for those the paid offer still counts and nothing disqualifies it.
+     And only an EARLIER receipt was ever "something else received towards it": one captured after this payment
+     cannot have been there when it was split. */
+  with me as (
+    select coalesce(p_exclude_payment::text = any(string_to_array(
+             coalesce(current_setting('raptor.replay_settlement', true), ''), ',')), false) as was,
+           (select x.created_at from public.account_payments x where x.id = p_exclude_payment) as made
+  )
+  select s.* from public.account_settlements s, me
+   where s.account_id = p_account
+     and (s.status = 'approved' or (me.was and s.status = 'paid'))
+     and s.snap_capital is not null
+     and p_day between (s.proposed_at at time zone 'Africa/Johannesburg')::date and s.expires_on
+     and round(coalesce(p_amount, 0), 2) >= s.amount
+     and (me.was or not exists (
+       select 1 from public.account_payments p
+        where p.account_id = s.account_id
+          and p.id is distinct from p_exclude_payment
+          and p.approved_at is not null
+          and p.reversed_at is null and p.rejected_at is null and p.suspended_at is null
+          and (me.made is null or p.created_at < me.made)
+          and (p.received_at at time zone 'Africa/Johannesburg')::date
+              between (s.proposed_at at time zone 'Africa/Johannesburg')::date and s.expires_on))
+   order by s.approved_at desc
+   limit 1
+$$;
+
+create or replace function public.allocate_payment(p_payment_id uuid)
+returns uuid
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  v_pay public.account_payments%rowtype;
+  v_acct public.debtor_accounts%rowtype;
+  v_cutover timestamptz;
+  v_vat numeric;
+  v_fee_rate numeric;
+  v_fee_cap numeric;
+  v_tariff_from date;
+  b record;
+  o record;
+  k record;
+  v_rate numeric;
+  v_bands jsonb;
+  v_cumulative numeric;
+  v_mandate timestamptz;
+  s record;
+  v_commission numeric;
+  v_commission_vat numeric;
+  v_status text := 'allocated';
+  v_to_client numeric;
+  v_due_to_bf numeric;
+  v_id uuid;
+  v_day date;
+  v_accrued numeric;
+  v_recoverable numeric;
+  v_interest_retained numeric;
+  v_costs_taken numeric;
+  v_replay_open boolean;
+begin
+  select * into v_pay from public.account_payments where id = p_payment_id;
+  if not found then return null; end if;
+  if v_pay.paid_over_in_swordfish then return null; end if;
+  if v_pay.is_demo or v_pay.reversed_at is not null then return null; end if;
+  if v_pay.approved_at is null then return null; end if;
+
+  select vat_rate, finance_cutover_at into v_vat, v_cutover from public.firm_settings limit 1;
+  if v_cutover is null or v_pay.created_at < v_cutover then return null; end if;
+
+  select * into v_acct from public.debtor_accounts where id = v_pay.account_id;
+  if not found then return null; end if;
+
+  /* A PAYMENT THAT WAS SPLIT WHILE THE ACCOUNT WAS OPEN IS SPLIT THE SAME WAY WHEN IT IS REPLAYED (finance review,
+     30 Nov). settle_account dates the close today, and "received on or after the close" is true of the very payment
+     that paid the account up -- so reversing any other payment (which replays the rest) turned it into the debtor's
+     credit: nothing to capital, nothing to the client. reallocate_account names the payments it is replaying that
+     were split as open; no clock is compared, because staging's clock is not the server's. */
+  v_replay_open := p_payment_id::text = any(string_to_array(
+    coalesce(current_setting('raptor.replay_open', true), ''), ','));
+  if not v_replay_open and ((v_acct.ended_as is not null
+        and ((v_pay.received_at at time zone 'Africa/Johannesburg')::date >= v_acct.ended_on or v_pay.hold_as_credit))
+     or (v_acct.ended_as is null and (coalesce(v_acct.write_off_reason, '') <> ''
+                                      or v_acct.status ~* '^(written.off|closed)'))) then
+    select * into b from public.engine_balances(v_acct.id, p_payment_id);
+    insert into public.payment_allocations (
+      payment_id, account_id, payment_amount, half_a,
+      receipt_fee_excl, receipt_fee_vat,
+      to_interest, to_costs, to_capital, excess_credit,
+      to_receipt_fee, to_fees,
+      commission, commission_vat, to_client, due_to_bf,
+      capital_before, capital_after, commission_rate, vat_rate,
+      paid_to_client, status, engine_version, computed_at, excess_disposal,
+      interest_before, interest_after, costs_before, costs_after
+    ) values (
+      p_payment_id, v_acct.id, v_pay.amount, 0,
+      0, 0,
+      0, 0, 0, v_pay.amount,
+      0, 0,
+      0, 0, 0, 0,
+      b.capital, b.capital, null, v_vat,
+      v_pay.paid_to_client, 'allocated', 'v2-closed-credit', public.raptor_now(),
+      case when v_pay.paid_to_client then 'with_client' end,
+      b.interest, b.interest, b.costs, b.costs
+    ) returning id into v_id;
+    return v_id;
+  end if;
+
+  v_day := (v_pay.received_at at time zone 'Africa/Johannesburg')::date;
+
+  select rate, cap_excl_vat, effective_from into v_fee_rate, v_fee_cap, v_tariff_from
+    from public.annexure_b_tariffs
+   where item = '9'
+     /* THE FIRM'S DAY, NOT THE SERVER'S (finance review, 30 Nov). A payment captured by hand is stored at midnight
+        in Johannesburg, which is 22:00 the day before in UTC -- so `received_at::date` priced a payment dated on the
+        first day of a new tariff on the old one. */
+     and v_day >= effective_from
+     and (effective_to is null or v_day <= effective_to)
+   order by effective_from desc limit 1;
+  if v_fee_rate is null then
+    raise exception 'No Annexure B item 9 tariff covers %', v_day;
+  end if;
+  if v_pay.moved_from_allocation_id is not null then v_fee_rate := 0; end if;
+
+  perform public.accrue_interest_to(v_acct.id, v_day, p_payment_id);
+
+  select * into b from public.engine_balances(v_acct.id, p_payment_id);
+
+  select * into s from public.payment_split(v_acct.id, v_day, p_payment_id, 
+    v_pay.amount, b.interest, b.costs, b.capital, v_vat, v_fee_rate, v_fee_cap);
+
+  if v_fee_rate > 0 then
+  insert into public.account_fees (
+    account_id, annexure_item, tariff_effective_from, description,
+    amount_excl_vat, vat_rate, vat_amount, counts_toward_fee_cap,
+    incurred_at, source, payment_id, billed, action_code
+  ) values (
+    v_acct.id, '9', v_tariff_from, 'Receipt of instalment',
+    s.fee_full_excl, v_vat * 100, s.fee_full_vat, false,
+    v_pay.received_at, 'raptor', p_payment_id, true, 'receipt'
+  ) on conflict do nothing;
+  end if;
+
+  select * into o from public.open_interest(v_acct.id, v_day, p_payment_id);
+  select coalesce(sum(ia.amount_accrued), 0), coalesce(sum(ia.amount_recoverable), 0)
+    into v_accrued, v_recoverable
+    from public.account_interest_accruals ia where ia.account_id = v_acct.id;
+  v_accrued := v_accrued + coalesce(o.accrued, 0);
+  v_recoverable := v_recoverable + coalesce(o.recoverable, 0);
+
+  select coalesce(sum(a.to_interest), 0), coalesce(sum(a.to_costs), 0)
+    into v_interest_retained, v_costs_taken
+    from public.payment_allocations a
+   where a.account_id = v_acct.id and a.status <> 'reversed'
+     and a.payment_id is distinct from p_payment_id;
+
+  select * into k from public.fee_split(
+    v_acct.id, p_payment_id, s.fee_full_excl + s.fee_full_vat, v_day, v_costs_taken, s.to_costs, 0);
+
+  v_rate := public.account_commission_rate(v_acct.id);
+  v_bands := null;
+
+  v_cumulative := 0;
+  if v_bands is not null then
+    select coalesce(sum(a.to_capital), 0) into v_cumulative
+      from public.payment_allocations a
+      join public.debtor_accounts d on d.id = a.account_id
+     where d.company_id = v_acct.company_id
+       and a.status <> 'reversed'
+       and a.payment_id <> p_payment_id
+       and (v_mandate is null or a.computed_at >= v_mandate);
+  end if;
+
+  v_commission := public.finance_commission(s.to_capital, v_rate, v_bands, v_cumulative);
+
+  if v_commission is null then
+    v_status := 'needs_rate';
+    v_commission := 0;
+  end if;
+  v_commission_vat := round(v_commission * v_vat, 2);
+
+  if v_pay.paid_to_client then
+    v_to_client := 0;
+    v_due_to_bf := s.to_interest + s.to_costs + v_commission;
+  else
+    v_to_client := s.to_capital - v_commission - v_commission_vat;
+    v_due_to_bf := 0;
+  end if;
+
+  insert into public.payment_allocations (
+    payment_id, account_id, payment_amount, half_a,
+    receipt_fee_excl, receipt_fee_vat,
+    to_interest, to_costs, to_capital, excess_credit,
+    to_receipt_fee, to_fees,
+    commission, commission_vat, to_client, due_to_bf,
+    capital_before, capital_after, commission_rate, vat_rate,
+    paid_to_client, status, engine_version, computed_at, excess_disposal,
+    interest_total, interest_cant, interest_retained, interest_before, interest_after,
+    rf_total, rf_cant, rf_retained,
+    fees_total, fees_cant, fees_retained,
+    costs_before, costs_after
+  ) values (
+    p_payment_id, v_acct.id, v_pay.amount, s.half_a,
+    s.fee_excl, s.fee_vat,
+    s.to_interest, s.to_costs, s.to_capital, s.excess,
+    k.to_receipt_fees, k.to_fees,
+    v_commission, v_commission_vat, v_to_client, v_due_to_bf,
+    b.capital, b.capital - s.to_capital, v_rate, v_vat,
+    v_pay.paid_to_client, v_status, case when s.settlement is not null then 'v2-settlement' else 'v2-5050-split' end, public.raptor_now(),
+    case when v_pay.paid_to_client and s.excess > 0 then 'with_client' end,
+    v_accrued, greatest(v_accrued - v_recoverable, 0), v_interest_retained,
+    b.interest, b.interest - s.to_interest,
+    k.rf_total, k.rf_cant, k.rf_retained,
+    k.fees_total, k.fees_cant, k.fees_retained,
+    b.costs, b.costs + s.fee_excl + s.fee_vat - s.to_costs
+  ) returning id into v_id;
+
+  update public.debtor_accounts
+     set capital_outstanding = greatest(b.capital - s.to_capital, 0),
+         last_payment_at = greatest(coalesce(last_payment_at, v_pay.received_at), v_pay.received_at)
+   where id = v_acct.id;
+
+  return v_id;
+end $$;
+
+create or replace function public.reallocate_account(p_account_id uuid)
+returns integer
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  v_cutover timestamptz;
+  v_restored numeric := 0;
+  v_count integer := 0;
+  v_payment record;
+  v_open text;
+  v_settled text;
+begin
+  -- ADMINISTRATOR ONLY, AND THE GUARD IS THE FUNCTION'S OWN. This is security definer, so
+  -- row-level security does not apply -- the policies on payover_runs are bypassed the moment
+  -- somebody calls this. IS DISTINCT FROM, NOT <>: current_user_role() reads a row from
+  -- profiles by auth.uid(), so an unauthenticated caller gets NULL, and `null <> 'Administrator'`
+  -- is NULL rather than true -- a plain <> would let precisely the wrong caller through.
+  /* S20 review: the capabilities that reach it (a reversal, a move, an approval), with finance -- not the role. */
+  if not (public.has_capability('finance.view') and (public.has_capability('payment.reverse')
+          or public.has_capability('payment.move') or public.has_capability('payment.approve'))) then
+    raise exception 'Re-splitting an account needs the trust account and Reverse, Move or Approve a payment.' using errcode = '42501';
+  end if;
+  /* S20: an account with a posted correction is not replayed: the replay would split the payments again and
+     keep the corrections, which is the correction twice. */
+  if exists (select 1 from public.account_payments where account_id = p_account_id and source = 'correction') then
+    raise exception 'This account carries a posted correction for a payment found late and is not re-split.' using errcode = '22023';
+  end if;
+  select finance_cutover_at into v_cutover from public.firm_settings limit 1;
+  if v_cutover is null then return 0; end if;
+
+  select coalesce(sum(a.to_capital), 0) into v_restored
+    from public.payment_allocations a
+    join public.account_payments p on p.id = a.payment_id
+   where a.account_id = p_account_id
+     and p.created_at >= v_cutover
+     and not public.allocation_is_invoiced(a.payover_run_id);
+
+  /* THE TRUST LEDGER IS APPEND-ONLY, SO WHAT A RE-SPLIT UNDOES IS WRITTEN AS ITS OPPOSITE.
+     Every entry the outgoing allocations made is answered by an equal and opposite one, then
+     the replay writes the new split. Before this the removal hit the ledger's link to the
+     allocation and every reversal of an un-invoiced payment failed (found 8 Oct). */
+  insert into public.trust_creditor_entries (party, company_id, account_id, amount, reason, payment_id, allocation_id)
+  select e.party, e.company_id, e.account_id, -e.amount,
+         case when p.reversed_at is not null then 'Payment reversed: ' else 'Re-split: ' end || e.reason,
+         e.payment_id, e.allocation_id
+    from public.trust_creditor_entries e
+    join public.payment_allocations a on a.id = e.allocation_id
+    join public.account_payments p on p.id = a.payment_id
+   where a.account_id = p_account_id
+     and p.created_at >= v_cutover
+     and not public.allocation_is_invoiced(a.payover_run_id);
+
+  /* WHICH OF THESE WERE SPLIT WHILE THE ACCOUNT WAS OPEN, AND WHICH AS A SETTLEMENT -- noted before they are removed,
+     so the replay below splits each the way it was split (finance review, 30 Nov; allocate_payment and
+     settlement_for_payment read these). Local to this transaction. */
+  select coalesce(string_agg(a.payment_id::text, ',') filter (where a.engine_version is distinct from 'v2-closed-credit'), ''),
+         coalesce(string_agg(a.payment_id::text, ',') filter (where a.engine_version = 'v2-settlement'), '')
+    into v_open, v_settled
+    from public.payment_allocations a
+    join public.account_payments p on p.id = a.payment_id
+   where a.account_id = p_account_id
+     and p.created_at >= v_cutover
+     and a.status <> 'reversed'
+     and not public.allocation_is_invoiced(a.payover_run_id);
+  perform set_config('raptor.replay_open', v_open, true);
+  perform set_config('raptor.replay_settlement', v_settled, true);
+
+  delete from public.payment_allocations a
+   using public.account_payments p
+   where a.payment_id = p.id
+     and a.account_id = p_account_id
+     and p.created_at >= v_cutover
+     and not public.allocation_is_invoiced(a.payover_run_id);
+
+  /* THE ENGINE'S OWN RECEIPT FEES GO WITH THEM, so the replay charges them again rather than
+     charging them twice -- and only for the payments the loop below actually replays. A reversed
+     payment is not replayed, so its fee stays on the ledger as the cancelled line the reversal
+     wrote; an invoiced one is not replayed either, so its fee stays as the charge the client was
+     already paid over on. */
+  delete from public.account_fees f
+   using public.account_payments p
+   where f.payment_id = p.id
+     and f.account_id = p_account_id
+     and f.annexure_item = '9'
+     and f.source = 'raptor'
+     and p.created_at >= v_cutover
+     and p.reversed_at is null
+     and not public.payment_is_invoiced(p.id);
+
+  update public.debtor_accounts
+     set capital_outstanding = coalesce(capital_outstanding, 0) + v_restored
+   where id = p_account_id;
+
+  for v_payment in
+    select p.id from public.account_payments p
+     where p.account_id = p_account_id
+       and p.created_at >= v_cutover
+       and not p.is_demo
+       and p.reversed_at is null
+       and not public.payment_is_invoiced(p.id)
+     order by p.created_at, p.id
+  loop
+    perform public.allocate_payment(v_payment.id);
+    v_count := v_count + 1;
+  end loop;
+  perform set_config('raptor.replay_open', '', true);
+  perform set_config('raptor.replay_settlement', '', true);
+
+  return v_count;
+end $$;
