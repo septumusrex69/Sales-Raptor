@@ -66,7 +66,15 @@
    import; one wording for a payment's status across Trust; item 6 fees on accounts closed paid up (R-35); and what
    Handover 20 carried from 19.
 
-## FINANCE REVIEW AND ITS FIXES (Raptor · Handover 22, 30 Nov - 1 Dec; branch `claude/inspiring-fermat-n9dlew` from `claude/pensive-clarke-2pmrho` at 5aa1d4b3; NOT yet on the preview branch)
+## FINANCE REVIEW AND ITS FIXES (Raptor · Handover 22, 30 Nov - 1 Dec; branch `claude/inspiring-fermat-n9dlew`; NOT on the preview branch, NOT on `Main`)
+
+**WHERE IT STANDS (1 Dec).** The branch holds the working line as of `4cab770e` (the code that is on `Main`) with the
+finance fixes on top, merged and re-tested: tsc and the production build clean, qa --fast green (24 391), and the full
+`npm run qa` run before the merge at 8 of 508 files failing -- the seven the list above already names, each compared
+with the code before these changes and failing identically, and e2e/library, which passed when run again alone.
+**The live site does not have any of this**, and production's database does not have the two migrations below.
+To ship it: apply both migrations to production, then bring this branch onto the preview branch and `Main` -- on
+Stephan's word, like every other step onto the live site.
 
 Stephan asked for a review of the finance section, then (1 Dec): *"fix everything you mentioned ... round it up like
 Swordfish ... Reversing a payment, yeah, figure that out. And the receipt fee, figure that out."* Two migrations are on
