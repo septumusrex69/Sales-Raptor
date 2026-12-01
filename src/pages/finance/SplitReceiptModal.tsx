@@ -6,6 +6,7 @@ import { formatDate } from '../../data/mockData'
 import { fetchAccounts, type DebtorAccount } from '../../lib/accountBook'
 import { splitBankLine } from '../../lib/recordPayment'
 import type { UnallocatedReceipt } from '../../lib/payover'
+import { AmountInput } from '../../components/ui/AmountInput'
 
 /**
  * ONE RECEIPT, SEVERAL DEBTORS.
@@ -99,7 +100,7 @@ export function SplitReceiptModal({ receipt, onClose, onDone }: {
                     {p.account.caseNumber} · {p.account.accountNumber}
                   </span>
                 </span>
-                <input value={p.amount} inputMode="decimal" placeholder="0.00"
+                <AmountInput value={p.amount} inputMode="decimal" placeholder="0.00"
                   onChange={(e) => setParts((all) =>
                     all.map((x, n) => (n === i ? { ...x, amount: e.target.value } : x)))}
                   className={`${controlClass} w-28 text-right tabular-nums`} />

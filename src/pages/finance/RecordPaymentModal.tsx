@@ -11,6 +11,7 @@ import { chargePtcConfirmation } from '../../lib/accountCharges'
 import { chargeMessage } from '../../lib/accountCharges'
 import { useAuth } from '../../store/AuthContext'
 import { clockToday } from '../../lib/clock.ts'
+import { AmountInput } from '../../components/ui/AmountInput'
 
 /**
  * RECORDING ONE PAYMENT BY HAND.
@@ -307,7 +308,7 @@ export function RecordPaymentModal({ onClose, onDone, fixedAccount }: {
         <div className="grid grid-cols-2 gap-3">
           <label className="block">
             <span className="text-sm font-medium text-slate-700">Amount</span>
-            <input value={amount} onChange={(e) => { setAmount(e.target.value); setDuplicate(null) }}
+            <AmountInput value={amount} onChange={(e) => { setAmount(e.target.value); setDuplicate(null) }}
               inputMode="decimal" placeholder="0.00" className={`${inputClass} tabular-nums`} />
           </label>
           <label className="block">

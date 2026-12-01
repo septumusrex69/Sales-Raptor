@@ -1,6 +1,7 @@
 import { departmentOf } from './departments.ts'
 import { isWorkingDay } from './workingDays.ts'
 import type { UserRole } from '../types'
+import { sheetNumber } from './money.ts'
 
 /**
  * THE CLERKS' COLLECTION COMMISSION, AND THE PAY STATEMENT IT LANDS ON (22 Oct 2026).
@@ -807,7 +808,7 @@ export function parseCarriedSheet(rows: Record<string, string>[]): CarriedSheetR
   if (missing.length) throw new Error(`The sheet needs a ${missing.join(', ')} heading in its first row.`)
   return rows.map((r, i) => {
     const raw = String(r[amount as string] ?? '').trim()
-    const t = raw.replace(/^R\s*/i, '').replace(/[\s ,]/g, '')
+    const t = sheetNumber(raw)
     const n = t !== '' && /^-?(\d+\.?\d*|\.\d+)$/.test(t) ? cents(Number(t)) : null
     return {
       row: i + 2, clerk: String(r[clerk as string] ?? '').trim(), client: String(r[client as string] ?? '').trim(),

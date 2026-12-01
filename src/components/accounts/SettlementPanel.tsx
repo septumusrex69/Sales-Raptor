@@ -18,6 +18,7 @@ import {
 import { nudgeWorkflowsForAccount } from '../../lib/accountRun'
 import { settlementProposalRefusal } from '../../lib/settlementProposalLetter'
 import { documentUrl, uploadDocument } from '../../lib/accountWorkspace'
+import { AmountInput } from '../ui/AmountInput'
 
 /**
  * THE SETTLEMENT ON AN ACCOUNT: the debtor's offer, the client's answer, and whether it was paid.
@@ -324,7 +325,7 @@ function ProposeModal({ accountId, balance, onClose, onDone }: {
         <div className="flex gap-2">{tab('amount', 'An amount')}{tab('discount', 'A discount %')}</div>
         {mode === 'amount' ? (
           <FormField label="What the debtor offers to pay, once, in full" required>
-            <input className={inputClass} inputMode="decimal" value={amount} autoFocus
+            <AmountInput className={inputClass} inputMode="decimal" value={amount} autoFocus
               onChange={(e) => setAmount(e.target.value)} placeholder="e.g. 18000" />
           </FormField>
         ) : (
@@ -432,7 +433,7 @@ function ApproveModal({ settlement, onClose, onDone, userId, userName }: {
         {/* A DIFFERENT FIGURE IS THE CLIENT'S COUNTER OFFER (S22): the debtor is sent the counter-offer letter, and
             paying it in full by the date is their acceptance (Stephan's choice). */}
         <FormField label="The figure the client accepts — change it if they made a counter offer" required>
-          <input className={inputClass} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
+          <AmountInput className={inputClass} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
         </FormField>
         <p className="text-xs text-slate-500">
           Against {rand(settlement.balanceAtOffer)} on {formatDate(settlement.balanceAsAt)}

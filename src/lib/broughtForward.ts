@@ -1,4 +1,5 @@
 import type { XlsxSheet } from './xlsx.ts'
+import { sheetNumber } from './money.ts'
 
 /**
  * BALANCES BROUGHT FORWARD FROM SWORDFISH: Camille's "Trust Debtors" workbook, read and matched.
@@ -102,7 +103,7 @@ export function roundCents(n: number): number {
 
 /** A cell as a number of rand, or null. Spaces, commas as thousands and an "R" are tolerated. */
 export function readAmount(raw: string): number | null {
-  const t = raw.trim().replace(/^R\s*/i, '').replace(/[\s ,]/g, '')
+  const t = sheetNumber(raw)
   if (t === '') return null
   if (!/^-?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i.test(t)) return null
   const n = Number(t)

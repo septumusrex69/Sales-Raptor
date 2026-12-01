@@ -10,6 +10,7 @@ import { canDrawFromTrust } from '../../lib/permissions'
 import { useAuth } from '../../store/AuthContext'
 import { fetchFirmTrustSplit, type FirmTrustSplit } from '../../lib/trust'
 import { clockNow } from '../../lib/clock.ts'
+import { AmountInput } from '../../components/ui/AmountInput'
 
 /**
  * DRAWING THE FIRM'S EARNINGS OUT OF TRUST.
@@ -167,7 +168,7 @@ function DrawModal({ held, onClose, onDone }: { held: number; onClose: () => voi
     <Modal title="Draw to the business account" subtitle={`The firm may draw ${rand(held)} now: earned, and its clients paid.`} onClose={onClose}>
       <div className="space-y-3">
         <FormField label="Amount" required>
-          <input className={inputClass} inputMode="decimal" value={amount} autoFocus onChange={(e) => setAmount(e.target.value)} />
+          <AmountInput className={inputClass} inputMode="decimal" value={amount} autoFocus onChange={(e) => setAmount(e.target.value)} />
         </FormField>
         {over && (
           <p className="text-xs text-[var(--c-rust-deep)]">

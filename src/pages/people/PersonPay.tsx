@@ -21,6 +21,7 @@ import { fetchCollectorPerformance } from '../../lib/collectorStats.ts'
 import type { CollectorStats } from '../../lib/collectorScore.ts'
 import { clockToday } from '../../lib/clock.ts'
 import { rand, readRand } from '../../lib/money'
+import { AmountInput } from '../../components/ui/AmountInput'
 
 const FIELD_LABEL: Record<string, string> = {
   employee_number: 'Employee number', job_title: 'Job title', start_date: 'Start date', started_on: 'Start date', ended_on: 'End date', pay_basis: 'Pay basis', basic_salary: 'Basic salary', notes: 'Notes',
@@ -253,7 +254,7 @@ function ProfileForm({ userId, profile, startDate, defaultBasis, onSaved }: {
             {(Object.keys(PAY_BASIS_LABEL) as PayBasis[]).map((b) => <option key={b} value={b}>{PAY_BASIS_LABEL[b]}</option>)}
           </select></label>
         <label className="space-y-1"><span className="text-slate-500 text-[12px]">Basic salary a month (R)</span>
-          <input className={inputClass} inputMode="decimal" value={basic} onChange={(e) => setBasic(e.target.value)} data-testid="basic-salary" /></label>
+          <AmountInput className={inputClass} inputMode="decimal" value={basic} onChange={(e) => setBasic(e.target.value)} data-testid="basic-salary" /></label>
         {/* THE NUMBER SIMPLEPAY KNOWS THEM BY: the export's first column (23 Oct). */}
         <label className="space-y-1"><span className="text-slate-500 text-[12px]">Employee number (SimplePay)</span>
           <input className={inputClass} value={employeeNumber} onChange={(e) => setEmployeeNumber(e.target.value)} data-testid="employee-number" /></label>

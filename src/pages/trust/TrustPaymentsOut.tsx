@@ -5,7 +5,7 @@ import clsx from 'clsx'
 import { Check, Copy, Download, Loader2 } from 'lucide-react'
 import { Card } from '../../components/ui/Card'
 import { Modal, FormField, inputClass, controlClass } from '../../components/ui/Modal'
-import { rand } from '../../lib/money'
+import { rand, readRand } from '../../lib/money'
 import { fetchPaymentsOutList, fetchPaymentsOutPaid, markRefundPaid, setPaymentBanking } from '../../lib/bankAllocationApi'
 import { bankFileCsv, canPay, defaultTicked, fileTotal, fnbOwnAccount, keyOf, needsBanking, pendingWords, whatIsMissing, type OutgoingPayment } from '../../lib/bankFile'
 import { markRunPaid } from '../../lib/payover'
@@ -16,6 +16,7 @@ import { useAuth } from '../../store/AuthContext'
 import { transferReference, type PaidOut } from '../../lib/paymentsOut'
 import { shortDate } from '../../lib/trustCycles'
 import { clockNowMs, clockToday } from '../../lib/clock.ts'
+import { AmountInput } from '../../components/ui/AmountInput'
 
 /**
  * PAYMENTS TO MAKE OUT OF TRUST, AND WHAT HAS GONE.
@@ -434,7 +435,7 @@ function TransferBox({ available, reference, onClose, onSave }: {
   const [ref, setRef] = useState(reference)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
-  const n = Number(amount)
+  const n = readRand(amount) ?? NaN
   const tooMuch = Number.isFinite(n) && n > available + 0.004
   return (
     <Modal title="Transfer to the business account" onClose={onClose} width={440}
@@ -453,7 +454,7 @@ function TransferBox({ available, reference, onClose, onSave }: {
       )}>
       <div className="space-y-3">
         <FormField label="Amount" required>
-          <input className={inputClass} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
+          <AmountInput className={inputClass} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
         </FormField>
         {tooMuch && <p className="text-[12.5px] text-negative-700">The firm may transfer {rand(available)} now. More than that is either somebody else’s money or the firm’s share of money its clients have not yet been paid.</p>}
         <FormField label="Reference" required>

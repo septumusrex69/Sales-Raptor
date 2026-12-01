@@ -10,7 +10,8 @@
  *   node --experimental-strip-types --import ./scripts/qa/tsresolve.mjs scripts/qa/check-read-rand.mjs
  */
 import fs from 'node:fs'
-import { readRand } from '../../src/lib/money.ts'
+import { readRand, sheetNumber } from '../../src/lib/money.ts'
+import { readAmount } from '../../src/lib/broughtForward.ts'
 import { outcomeReady } from '../../src/lib/callOutcome.ts'
 
 let failed = 0
@@ -61,6 +62,33 @@ for (const f of boxes) {
   check(`${f} reads its amount with readRand`, /readRand\(/.test(src), true)
   check(`...and does not strip separators itself`, strips.test(src), false)
 }
+
+/* ONE BOX: the screens that take money use AmountInput, which says what it read before anything is saved. */
+const amountBox = fs.readFileSync('src/components/ui/AmountInput.tsx', 'utf8')
+check('the amount box reads with readRand', /readRand\(value\)/.test(amountBox), true)
+check('...and shows what it read', /= \{rand\(read\)\}/.test(amountBox), true)
+check('...or says it is not an amount', /Not an amount\./.test(amountBox), true)
+for (const f of [
+  'src/pages/finance/RecordPaymentModal.tsx', 'src/components/accounts/SettlementPanel.tsx',
+  'src/pages/finance/SplitReceiptModal.tsx', 'src/pages/business/BusinessDrawings.tsx',
+  'src/pages/business/BusinessExpenses.tsx', 'src/pages/finance/FinanceSettings.tsx',
+  'src/pages/people/CarriedOver.tsx', 'src/pages/people/PersonPay.tsx',
+  'src/components/companies/ClientOwesPanel.tsx', 'src/pages/finance/RunDetail.tsx',
+  'src/pages/trust/TrustPaymentsOut.tsx',
+]) {
+  const src = fs.readFileSync(f, 'utf8')
+  check(`${f} takes its amount in the one box`, /<AmountInput /.test(src), true)
+  check('...and never reads it with a bare Number()', /Number\((amount|instalment|total|basic)\)/.test(src), false)
+}
+
+/* A SHEET: only the decimal comma changes. Excel set to South Africa writes 1234,56, which arrived as 123 456. */
+check('a decimal comma in a cell', sheetNumber('1234,56'), '1234.56')
+check('...with points grouping', sheetNumber('R 1.234,56'), '1234.56')
+check('a grouping comma is still grouping', sheetNumber('1,234'), '1234')
+check('...beside a decimal point', sheetNumber('1,234.567'), '1234.567')
+check('a negative keeps its sign', sheetNumber('-12,5'), '-12.5')
+check('the brought-forward sheet reads it', readAmount('1 234,56'), 1234.56)
+check('...and still reads what it always read', [readAmount('1,234.50'), readAmount('R 1 000'), readAmount('abc')], [1234.5, 1000, null])
 
 /* A promise needs an amount that can be read, not merely something typed. */
 const promised = { outcome: 'promised', dueOn: '2026-12-15', words: '', category: '' }

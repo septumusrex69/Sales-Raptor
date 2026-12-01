@@ -4,7 +4,7 @@ import { Loader2 } from 'lucide-react'
 import clsx from 'clsx'
 import { Card } from '../ui/Card'
 import { controlClass, inputClass } from '../ui/Modal'
-import { rand } from '../../lib/money'
+import { rand, readRand } from '../../lib/money'
 import { clockToday } from '../../lib/clock.ts'
 import { useAuth } from '../../store/AuthContext'
 import { canViewBusiness, canViewFinance } from '../../lib/permissions'
@@ -13,6 +13,7 @@ import {
   cancelArrangement, fetchArrangement, fetchClientReceipts, fetchOwedItems, recordClientPayment, setArrangement,
   type OwedItem,
 } from '../../lib/clientStatement'
+import { AmountInput } from '../ui/AmountInput'
 
 /**
  * WHAT THIS CLIENT OWES THE FIRM, AND THEIR PAYMENTS AGAINST IT (S7).
@@ -63,7 +64,7 @@ export function ClientOwesPanel({ companyId, onChanged }: { companyId: string; o
   async function pay() {
     setBusy(true); setError(null)
     try {
-      await recordClientPayment({ companyId, amount: Number(amount), receivedOn: on, reference, note })
+      await recordClientPayment({ companyId, amount: (readRand(amount) ?? NaN), receivedOn: on, reference, note })
       setMode('idle'); setAmount(''); setReference(''); setNote('')
       await load(); onChanged?.()
     } catch (e) { setError(e instanceof Error ? e.message : 'Could not record the payment.') } finally { setBusy(false) }
@@ -71,7 +72,7 @@ export function ClientOwesPanel({ companyId, onChanged }: { companyId: string; o
   async function arrange() {
     setBusy(true); setError(null)
     try {
-      await setArrangement(companyId, Number(instalment), firstDue, Number(count))
+      await setArrangement(companyId, (readRand(instalment) ?? NaN), firstDue, Number(count))
       setMode('idle'); await load()
     } catch (e) { setError(e instanceof Error ? e.message : 'Could not set up the arrangement.') } finally { setBusy(false) }
   }
@@ -116,7 +117,7 @@ export function ClientOwesPanel({ companyId, onChanged }: { companyId: string; o
         <div className="space-y-2 border-b border-slate-100 bg-slate-50/60 px-5 py-3 text-[13px]" data-testid="client-payment-form">
           <div className="flex flex-wrap items-center gap-3">
             <label className="flex items-center gap-1.5 text-slate-600">Amount
-              <input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} aria-label="Amount paid" className={`${controlClass} w-32`} />
+              <AmountInput inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} aria-label="Amount paid" className={`${controlClass} w-32`} />
             </label>
             <label className="flex items-center gap-1.5 text-slate-600">Received
               <input type="date" value={on} max={today} onChange={(e) => setOn(e.target.value)} className={`${controlClass} w-40`} />
@@ -126,14 +127,14 @@ export function ClientOwesPanel({ companyId, onChanged }: { companyId: string; o
             </label>
           </div>
           <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note (optional)" className={inputClass} />
-          {Number(amount) > 0 && Number(amount) < total && (
-            <p className="text-[12.5px] text-slate-500">A part payment: {rand(Math.round((total - Number(amount)) * 100) / 100)} stays owed.</p>
+          {(readRand(amount) ?? NaN) > 0 && (readRand(amount) ?? NaN) < total && (
+            <p className="text-[12.5px] text-slate-500">A part payment: {rand(Math.round((total - (readRand(amount) ?? NaN)) * 100) / 100)} stays owed.</p>
           )}
-          {Number(amount) > total && (
+          {(readRand(amount) ?? NaN) > total && (
             <p className="text-[12.5px] text-negative-700">That is more than they owe ({rand(total)}).</p>
           )}
           <div className="flex gap-2">
-            <button type="button" disabled={busy || !(Number(amount) > 0) || Number(amount) > total || !reference.trim() || !on}
+            <button type="button" disabled={busy || !((readRand(amount) ?? NaN) > 0) || (readRand(amount) ?? NaN) > total || !reference.trim() || !on}
               onClick={() => void pay()}
               className="rounded-md bg-navy-900 px-3 py-1 font-medium text-white hover:bg-navy-800 disabled:opacity-50">
               {busy ? <Loader2 size={13} className="inline animate-spin" /> : 'Record it'}
@@ -147,7 +148,7 @@ export function ClientOwesPanel({ companyId, onChanged }: { companyId: string; o
         <div className="space-y-2 border-b border-slate-100 bg-slate-50/60 px-5 py-3 text-[13px]" data-testid="arrangement-form">
           <div className="flex flex-wrap items-center gap-3">
             <label className="flex items-center gap-1.5 text-slate-600">Each month
-              <input inputMode="decimal" value={instalment} onChange={(e) => setInstalment(e.target.value)} aria-label="Instalment" className={`${controlClass} w-32`} />
+              <AmountInput inputMode="decimal" value={instalment} onChange={(e) => setInstalment(e.target.value)} aria-label="Instalment" className={`${controlClass} w-32`} />
             </label>
             <label className="flex items-center gap-1.5 text-slate-600">First due
               <input type="date" value={firstDue} onChange={(e) => setFirstDue(e.target.value)} aria-label="First due" className={`${controlClass} w-40`} />
@@ -156,14 +157,14 @@ export function ClientOwesPanel({ companyId, onChanged }: { companyId: string; o
               <input inputMode="numeric" value={count} onChange={(e) => setCount(e.target.value)} aria-label="Number of payments" className={`${controlClass} w-20`} />
             </label>
           </div>
-          {Number(instalment) > 0 && Number(count) > 0 && (
+          {(readRand(instalment) ?? NaN) > 0 && Number(count) > 0 && (
             <p className="text-[12.5px] text-slate-500">
-              {count} × {rand(Number(instalment))} = {rand(Math.round(Number(instalment) * Number(count) * 100) / 100)}
-              {Math.abs(Number(instalment) * Number(count) - total) > 0.005 && ` against ${rand(total)} owed`}
+              {count} × {rand((readRand(instalment) ?? NaN))} = {rand(Math.round((readRand(instalment) ?? NaN) * Number(count) * 100) / 100)}
+              {Math.abs((readRand(instalment) ?? NaN) * Number(count) - total) > 0.005 && ` against ${rand(total)} owed`}
             </p>
           )}
           <div className="flex gap-2">
-            <button type="button" disabled={busy || !(Number(instalment) > 0) || !(Number(count) >= 1) || !firstDue} onClick={() => void arrange()}
+            <button type="button" disabled={busy || !((readRand(instalment) ?? NaN) > 0) || !(Number(count) >= 1) || !firstDue} onClick={() => void arrange()}
               className="rounded-md bg-navy-900 px-3 py-1 font-medium text-white hover:bg-navy-800 disabled:opacity-50">
               {arr ? 'Replace it' : 'Set it up'}
             </button>

@@ -12,6 +12,7 @@ import { fetchSettingChanges, logSettingChange, type SettingChange } from '../..
 import { fetchSwordfishHolding, fetchTrustOpening, setSwordfishHolding, setTrustOpening, type TrustOpening } from '../../lib/trust'
 import type { SwordfishHolding } from '../../lib/swordfishHolding'
 import { clockToday, firmClockState } from '../../lib/clock.ts'
+import { AmountInput } from '../../components/ui/AmountInput'
 
 /**
  * THE FOUR THINGS THAT DECIDE WHAT EVERY DEBTOR IS CHARGED AND EVERY CLIENT IS PAID.
@@ -649,7 +650,7 @@ function OpeningModal({ current, onClose, onSave }: {
         <div className="grid grid-cols-2 gap-3">
           <div>
             <label className="mb-1 block text-xs font-medium text-slate-600">Balance (R)</label>
-            <input value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="decimal"
+            <AmountInput value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="decimal"
               className={inputClass} placeholder="0.00" data-testid="opening-amount" />
           </div>
           <div>
@@ -725,7 +726,7 @@ function SwordfishModal({ current, opening, onClose, onSave }: {
       <div className="space-y-3">
         <div>
           <label className="mb-1 block text-xs font-medium text-slate-600">Amount (R)</label>
-          <input value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="decimal"
+          <AmountInput value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="decimal"
             className={inputClass} placeholder="0.00" data-testid="swordfish-amount" />
           <p className="mt-1 text-xs text-slate-400">
             Part of the opening of {rand(ceiling)} at the end of {opening.asAt ? openingDay(opening.asAt) : '—'}

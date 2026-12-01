@@ -90,7 +90,7 @@ const page = strip(read('src/pages/finance/RunDetail.tsx'))
 ok('the run page offers it on a run below nil', /\{run\.net_payover < 0 && \(\s+<ClientPaidUs run=\{run\} payments=\{paidAgainst\}/.test(page))
 ok('...only with both ticks and an approved run', /const may = canViewFinance\(currentUser\) && canViewBusiness\(currentUser\)/.test(page)
   && /!\['approved', 'sent', 'paid'\]\.includes\(run\.status\)/.test(page))
-ok('...against the client, any amount (S7)', /recordClientPayment\(\{ companyId: run\.company_id, amount: Number\(amount\),/.test(page))
+ok('...against the client, any amount (S7)', /recordClientPayment\(\{ companyId: run\.company_id, amount: \(readRand\(amount\) \?\? NaN\),/.test(page))
 const queue = strip(read('src/pages/finance/FinanceWorkQueue.tsx'))
 ok('the runs list says Paid to us', /r\.netPayover < 0 && settled\.has\(r\.runId\) \?/.test(queue) && /Paid to us/.test(queue))
 

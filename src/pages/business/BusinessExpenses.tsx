@@ -11,6 +11,7 @@ import {
 import { cancelExpense, fetchExpenses, recordExpense } from '../../lib/businessApi'
 import { fetchFirmSettings } from '../../lib/firmSettings'
 import { clockNow, clockToday } from '../../lib/clock.ts'
+import { AmountInput } from '../../components/ui/AmountInput'
 
 /**
  * WHAT THE FIRM SPENT.
@@ -289,7 +290,7 @@ function RecordExpenseModal({ onClose, onDone }: { onClose: () => void; onDone: 
           Worth filling in for anything you claim the VAT back on: SARS wants the supplier&rsquo;s tax invoice.
         </p>
         <FormField label="Amount paid" required>
-          <input className={inputClass} inputMode="decimal" value={total} data-testid="expense-total"
+          <AmountInput className={inputClass} inputMode="decimal" value={total} data-testid="expense-total"
             onChange={(e) => setTotal(e.target.value)} placeholder="What left the account, as on the slip" />
         </FormField>
         <label className="flex items-center gap-2 text-[13px] text-slate-700">
