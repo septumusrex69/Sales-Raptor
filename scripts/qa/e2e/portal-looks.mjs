@@ -90,6 +90,52 @@ try {
       && await page.getByTestId('portal-look-approve').count() === 0)
     await context.close()
   }
+  /* ---------- Settings -> Appearance (Stephan, 1 Dec: "where do I approve it? ... Under settings, under appearance") ---------- */
+  {
+    const posts = []
+    const patches = []
+    const handlers = [
+      [(u) => /\/rest\/v1\/profiles/.test(u), () => ({ body: [ADMIN] })],
+      [(u, req) => /\/rest\/v1\/portal_day_looks/.test(u) && req.method() === 'POST', (u, req) => { posts.push(req.postDataJSON()); return { body: [] } }],
+      [(u, req) => /\/rest\/v1\/portal_day_looks/.test(u) && req.method() === 'PATCH', (u, req) => {
+        patches.push({ url: decodeURIComponent(u), body: req.postDataJSON() })
+        return { body: Array.from({ length: 30 }, (_, i) => ({ day: `2026-11-${String(i + 1).padStart(2, '0')}` })) }
+      }],
+      [(u) => /\/rest\/v1\/portal_day_looks/.test(u), () => ({ body: [] })],
+    ]
+    const { context, page } = await signedInPage(browser, ADMIN, handlers, [], { now: NOW })
+    await page.goto(`http://localhost:${PORT}/settings?tab=Appearance`)
+    const months = page.getByTestId('portal-photos-month')
+    await months.first().waitFor({ timeout: 15000 })
+    t.check('Appearance shows this month and next for the portal photographs',
+      JSON.stringify(await months.evaluateAll((els) => els.map((e) => e.dataset.month))), JSON.stringify(['2026-11', '2026-12']))
+    t.ok('...each saying how many days are approved', /0 of 30 days approved/.test(await months.first().getByTestId('portal-photos-count').innerText()))
+    await months.first().getByTestId('portal-photos-approve').click()
+    await page.getByTestId('portal-photos-said').first().waitFor({ timeout: 10000 })
+    t.ok('"Approve the whole month" prepares the empty days first (drafts, none approved)', posts.length === 1
+      && posts[0].length === 30 && posts[0].every((r) => r.approved_at === null))
+    t.ok('...then approves every day of the month not yet approved, as who pressed it', patches.length === 1
+      && /day=gte\.2026-11-01/.test(patches[0].url) && /day=lte\.2026-11-30/.test(patches[0].url) && /approved_at=is\.null/.test(patches[0].url)
+      && typeof patches[0].body.approved_at === 'string' && patches[0].body.approved_by === ADMIN.id)
+    t.ok('...and says so', /30 days approved/.test(await page.getByTestId('portal-photos-said').first().innerText()))
+    await t.shot(page, 'portal-photos-appearance')
+    await months.nth(1).getByTestId('portal-photos-review').click()
+    await page.getByTestId('portal-looks').waitFor({ timeout: 15000 })
+    t.ok('"Review day by day" opens that month on the day-by-day page', /December 2026/.test(await page.getByTestId('portal-looks-month').innerText()))
+    await context.close()
+  }
+  {
+    const viewer = { ...PROFILE, role: 'Liaison' }
+    const { context, page } = await signedInPage(browser, viewer, [
+      [(u) => /\/rest\/v1\/profiles/.test(u), () => ({ body: [viewer] })],
+      [(u) => /\/rest\/v1\/portal_day_looks/.test(u), () => ({ body: [] })],
+    ], [], { now: NOW })
+    await page.goto(`http://localhost:${PORT}/settings?tab=Appearance`)
+    await page.getByText('Celebration').first().waitFor({ timeout: 15000 })
+    t.check('somebody who is not an Administrator does not see the portal photographs under Appearance',
+      await page.getByTestId('portal-photos-month').count(), 0)
+    await context.close()
+  }
 } catch (e) {
   t.ok(`the run finished without throwing (${String(e).slice(0, 200)})`, false)
 } finally {

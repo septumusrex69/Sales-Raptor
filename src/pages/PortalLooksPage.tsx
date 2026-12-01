@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { CheckCircle2, ChevronLeft, ChevronRight, Wand2 } from 'lucide-react'
 import { useAuth } from '../store/AuthContext'
+import { approveMonth, fetchMonthRows, prepareMonth } from '../lib/portalMonth'
 import { supabase } from '../lib/supabase'
 import { clockNow } from '../lib/clock'
 import {
-  PORTAL_PHOTOS, bandBackground, draftMonthRows, draftRowFor, johannesburgToday, lookFromRow, signinBackground, type DayLookRow,
+  PORTAL_PHOTOS, bandBackground, draftRowFor, johannesburgToday, lookFromRow, signinBackground, type DayLookRow,
 } from '../lib/portalPhotos'
 
 /**
@@ -33,7 +35,10 @@ export default function PortalLooksPage() {
   const { currentUser } = useAuth()
   const canEdit = currentUser?.role === 'Administrator'
   const today = johannesburgToday(clockNow())
-  const [ym, setYm] = useState(() => ({ y: Number(today.slice(0, 4)), m: Number(today.slice(5, 7)) - 1 }))
+  /* ?month=yyyy-mm opens that month: the Appearance card's "Review day by day" and the morning check's notification. */
+  const [params] = useSearchParams()
+  const asked = /^\d{4}-\d{2}$/.test(params.get('month') ?? '') ? (params.get('month') as string) : today.slice(0, 7)
+  const [ym, setYm] = useState(() => ({ y: Number(asked.slice(0, 4)), m: Number(asked.slice(5, 7)) - 1 }))
   const days = useMemo(() => daysOf(ym.y, ym.m), [ym])
   const [rows, setRows] = useState<Record<string, DayLookRow>>({})
   const [loading, setLoading] = useState(true)
@@ -66,24 +71,22 @@ export default function PortalLooksPage() {
     setRows((r) => ({ ...r, [row.day]: next }))
   }
 
+  const monthKey = `${ym.y}-${String(ym.m + 1).padStart(2, '0')}`
+  async function reload() {
+    setRows(Object.fromEntries((await fetchMonthRows(monthKey)).map((r) => [r.day, r])))
+  }
+  /* The same two actions as Settings -> Appearance (portalMonth.ts), so the two screens cannot mean different things. */
   async function fillMonth() {
     setError(null)
-    /* Last month's photographs, read now rather than kept: so a fill never repeats what clients saw a month ago. */
-    const prev = new Date(Date.UTC(ym.y, ym.m, 0))
-    const prevStart = `${prev.getUTCFullYear()}-${String(prev.getUTCMonth() + 1).padStart(2, '0')}-01`
-    const { data: before, error: e0 } = await supabase.from('portal_day_looks').select('photo_id')
-      .gte('day', prevStart).lt('day', days[0])
-    if (e0) { setError(e0.message); return }
-    const recent = [
-      ...((before ?? []) as { photo_id: string }[]).map((r) => r.photo_id),
-      ...Object.values(rows).map((r) => r.photo_id),
-    ]
-    const empty = draftMonthRows(days.filter((d) => !rows[d]), recent)
-      .map((r) => ({ ...r, updated_by: currentUser?.id ?? null }))
-    if (empty.length === 0) return
-    const { error: e } = await supabase.from('portal_day_looks').upsert(empty, { onConflict: 'day' })
-    if (e) { setError(e.message); return }
-    setRows((r) => ({ ...r, ...Object.fromEntries(empty.map((x) => [x.day, x])) }))
+    try {
+      const drafted = await prepareMonth(monthKey, currentUser?.id ?? null)
+      setRows((r) => ({ ...r, ...Object.fromEntries(drafted.map((x) => [x.day, x])) }))
+    } catch (e) { setError(e instanceof Error ? e.message : String(e)) }
+  }
+  async function approveAll() {
+    setError(null)
+    try { await approveMonth(monthKey, currentUser?.id ?? null); await reload() }
+    catch (e) { setError(e instanceof Error ? e.message : String(e)) }
   }
 
   const approved = days.filter((d) => rows[d]?.approved_at).length
@@ -111,6 +114,12 @@ export default function PortalLooksPage() {
           <button type="button" onClick={() => void fillMonth()} data-testid="portal-looks-fill"
             className="inline-flex items-center gap-2 rounded-lg bg-brand-600 px-3.5 py-2 text-sm font-medium text-white hover:bg-brand-700">
             <Wand2 size={15} /> Fill the empty days from the rotation
+          </button>
+        )}
+        {canEdit && approved < days.length && (
+          <button type="button" onClick={() => void approveAll()} data-testid="portal-looks-approve-month"
+            className="inline-flex items-center gap-2 rounded-lg border border-brand-600 px-3.5 py-2 text-sm font-medium text-brand-700 hover:bg-brand-50">
+            <CheckCircle2 size={15} /> Approve the whole month
           </button>
         )}
       </div>
