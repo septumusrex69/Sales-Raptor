@@ -10,6 +10,7 @@ import { TitleSlotProvider } from './TitleSlot'
 import { ReminderWatcher } from '../reminders/ReminderWatcher'
 import { NewWorkPopup } from '../collections/NewWorkPopup'
 import { NewClientPopup } from '../companies/NewClientPopup'
+import { ErrorBoundary } from '../ErrorBoundary'
 
 const TITLES: { test: RegExp; title: string }[] = [
   { test: /^\/$/, title: 'Dashboard' },
@@ -125,7 +126,7 @@ export function AppLayout() {
           <StagingClockBar clock={clock} />
           <Topbar title={title} />
           <main ref={mainRef} className="app-main flex-1 overflow-y-auto p-6">
-            {clockRead ? <Outlet /> : null}
+            <ErrorBoundary>{clockRead ? <Outlet /> : null}</ErrorBoundary>
           </main>
         </div>
         {/*

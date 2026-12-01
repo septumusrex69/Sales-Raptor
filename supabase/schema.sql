@@ -65647,6 +65647,46 @@ begin
   return next;
 end $$;
 
+-- Mirrored by S23 (1 Dec) from Main, where it was recorded on 4 Nov ("Record error_reports as applied"); the table
+-- is live on staging and production (the 30 Nov rebuild took it from staging).
+-- ============================================================================================
+-- Error reports: every crash the app or an API route hits, so a bug is known before a
+-- collector has to mention it. Written by api/report-error.ts (service role) only; one row per
+-- distinct error per 6 hours, with `occurrences` counting repeats. See api/_lib/errorAlert.ts.
+create table if not exists public.error_reports (
+  id uuid primary key default gen_random_uuid(),
+  fingerprint text not null,
+  message text not null,
+  stack text,
+  component_stack text,
+  source text not null,
+  first_url text,
+  last_url text,
+  user_agent text,
+  build text,
+  user_id uuid references public.profiles (id) on delete set null,
+  user_email text,
+  occurrences integer not null default 1,
+  resolved boolean not null default false,
+  first_seen_at timestamptz not null default now(),
+  last_seen_at timestamptz not null default now()
+);
+
+create index if not exists error_reports_fingerprint_idx on public.error_reports (fingerprint, last_seen_at desc);
+create index if not exists error_reports_recent_idx on public.error_reports (last_seen_at desc);
+create index if not exists error_reports_user_idx on public.error_reports (user_id);
+
+alter table public.error_reports enable row level security;
+
+-- Administrators can read and mark resolved. Nobody writes from the browser: reports go
+-- through the API route, which validates and caps them.
+drop policy if exists error_reports_admin_read on public.error_reports;
+create policy error_reports_admin_read on public.error_reports for select to authenticated
+  using ((select public.current_user_role()) = 'Administrator');
+drop policy if exists error_reports_admin_resolve on public.error_reports;
+create policy error_reports_admin_resolve on public.error_reports for update to authenticated
+  using ((select public.current_user_role()) = 'Administrator')
+  with check ((select public.current_user_role()) = 'Administrator');
 
 -- ============================================================================================
 -- Raptor H22 (migration h22_finance_review_engine, staging 1 Dec) -- THE FINANCE REVIEW'S THREE ENGINE FIXES.

@@ -27,6 +27,11 @@ applySpellCheckAttribute()
    wait for them -- isiZulu's take ten seconds. Off the page's thread (spellWorker.ts): nothing freezes. */
 window.setTimeout(warmSpelling, 4000)
 import { RouteError } from './components/RouteError.tsx'
+import { RootErrorBoundary } from './components/ErrorBoundary.tsx'
+import { installGlobalErrorHandlers } from './lib/errorReporter.ts'
+
+/* BUG ALERTS (Main, 4 Nov): uncaught errors and rejections are reported to /api/report-error, which emails the firm. */
+installGlobalErrorHandlers()
 import { reloadOnceForStaleChunk } from './lib/staleChunk.ts'
 
 /* VITE SAYS SO FIRST, for a preload it could not fetch -- before React ever sees an error. See
@@ -48,6 +53,8 @@ const router = createBrowserRouter([{ path: '*', element: <App />, errorElement:
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <RouterProvider router={router} />
+    <RootErrorBoundary>
+      <RouterProvider router={router} />
+    </RootErrorBoundary>
   </StrictMode>,
 )

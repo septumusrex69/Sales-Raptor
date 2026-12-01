@@ -1,5 +1,6 @@
 import { Fragment, type FormEvent, useCallback, useEffect, useMemo, useState } from 'react'
 import { CentralMailboxCard } from '../../components/settings/CentralMailboxCard'
+import { PortalPhotosCard } from '../../components/settings/PortalPhotosCard'
 import { Link, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, PanelLeftClose, PanelLeftOpen } from 'lucide-react'
 import { useCollapsed, useSettingsNavCollapsed } from '../../lib/sidebarCollapsed'
@@ -96,7 +97,6 @@ const NAV: { heading: string; items: NavItem[] }[] = [
   { heading: 'Communications', items: [
     { kind: 'link', to: '/library', label: 'Message templates', show: (u) => canViewLibrary(u) },
     { kind: 'link', to: '/library/letterhead', label: 'Letterhead', show: (u) => canEditLibrary(u) },
-    { kind: 'link', to: '/portal-looks', label: 'Portal photographs', show: (u) => u?.role === 'Administrator' },
   ] },
   { heading: 'Finance', items: [
     { kind: 'link', to: '/trust/settings', label: 'Trust settings', show: (u) => can(u, 'finance.view') },
@@ -1766,6 +1766,7 @@ function TargetRow({
 }
 
 function AppearanceTab() {
+  const { currentUser } = useAuth()
   const { themeId, setTheme, theme } = useTheme()
   const { celebrate } = useAppStore()
   const [sound, setSound] = useState(celebrationSoundEnabled)
@@ -1862,6 +1863,9 @@ function AppearanceTab() {
         </div>
       </div>
     </Card>
+    {/* THE PORTAL'S PHOTOGRAPHS, approved here (Stephan, 1 Dec: "Under settings, under appearance. Build it there.").
+        It was a link under Communications; the photograph is how the portal LOOKS, so it sits with the skin. */}
+    {currentUser?.role === 'Administrator' && <PortalPhotosCard />}
     </>
   )
 }
