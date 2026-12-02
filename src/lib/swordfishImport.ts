@@ -250,6 +250,18 @@ export interface DiaryEntryRow {
 
 export interface ImportPlan {
   companies: CompanyRow[]
+  /**
+   * CLIENTS ALREADY IN RAPTOR THAT THIS IMPORT PUTS ACCOUNTS ON (existingClients). Not in `companies`, so nothing
+   * writes them; listed so the plan can say which they are, and so a "start over" -- which deletes every client --
+   * can refuse to run under them.
+   */
+  joinedClients: { id: string; name: string }[]
+  /**
+   * A CODE FOR A JOINED CLIENT THAT HAD NONE: the Swordfish prefix, set before any account is written, because the
+   * case number trigger reads the client's code to keep an account's Swordfish reference as ours. Never replaces a
+   * code somebody already gave the client.
+   */
+  clientCodes: { id: string; code: string }[]
   handovers: HandoverRow[]
   debtorAccounts: DebtorAccountRow[]
   payments: PaymentRow[]
@@ -338,6 +350,35 @@ export interface BuildOptions {
    * whole name only (see `clerkKey`); an unknown or inactive name is FLAGGED, never guessed at.
    */
   clerks?: { id: string; name: string; active: boolean; role?: string }[]
+  /**
+   * THE CLIENTS ALREADY IN RAPTOR, so their accounts land on them instead of on a copy (Raptor H22, 2 Dec).
+   *
+   * THE FIRM: "Can we please add the clients on raptor first and then import the accounts" -- the order the work
+   * happens in: a client is signed and the mandate filed, and the book follows. The import used to create every
+   * client it met, so a client set up by hand first came out twice, with the accounts on the copy and the mandate
+   * on the original. Matched on the NAME (`clientKey`) -- the name the configuration or the register gives, which
+   * is the name the client was set up under.
+   */
+  existingClients?: ExistingClient[]
+}
+
+/** A client already in Raptor, as much of it as the import needs to reuse it. */
+export interface ExistingClient {
+  id: string
+  name: string
+  code: string | null
+  parent_company_id: string | null
+  commission_bands: { upTo: number | null; rate: number }[] | null
+  commission_bands_source: string | null
+  commission_rate: number | null
+}
+
+/**
+ * How a client's name is compared with one already in Raptor: case, spacing and the kind of dash do not make two
+ * clients. "Prime Medical Casualty Group — Springs" typed with an em dash and a configuration's hyphen are one.
+ */
+export function clientKey(name: string): string {
+  return name.toLowerCase().replace(/[\u2012-\u2015]/g, '-').replace(/[^a-z0-9-]+/g, ' ').replace(/\s+/g, ' ').trim()
 }
 
 /**
@@ -657,7 +698,12 @@ export function buildImportPlan(exports: SwordfishExports, options: BuildOptions
   const present = new Set(accounts.map((r) => (r['Client'] ?? '').trim()))
   const inSlice = (spec: SwordfishClientSpec): boolean =>
     (spec.swordfish ?? []).some((n) => present.has(n)) || (spec.children ?? []).some(inSlice)
-  if (!exports.clients?.length) for (const spec of specs) if (!only || inSlice(spec)) addCompany(spec)
+  /* ONLY THE CONFIGURED CLIENTS THESE FILES HAVE ACCOUNTS FOR (Raptor H22). Every configured client used to be created
+     whatever was in the files, so a two-client import brought seven empty clients with it. With no accounts at all
+     (nothing to judge by) the old reading stands. */
+  if (!exports.clients?.length) {
+    for (const spec of specs) if (accounts.length ? inSlice(spec) : !only) addCompany(spec)
+  }
 
   // Anything Swordfish names that the configuration has not decided about. Imported under its own
   // name rather than dropped — losing accounts is worse than a client record somebody has to
@@ -666,6 +712,50 @@ export function buildImportPlan(exports: SwordfishExports, options: BuildOptions
     if (!name || companyBySwordfishName.has(name)) continue
     companyBySwordfishName.set(name, addCompany({ name, swordfish: [name] }))
     problem(`"${name}" is not in the client configuration — imported as its own client. Check whether it belongs under an existing one.`)
+  }
+
+  /*
+   * ONTO THE CLIENTS ALREADY IN RAPTOR (Raptor H22, 2 Dec; see `existingClients`). Every client the import worked out
+   * above whose name is already in Raptor becomes THAT client: its Swordfish names, its batches and any sub-entities
+   * point at the existing id, and it is not written. The existing client keeps what was set on it by hand -- the
+   * mandate's commission above all, which is also what each account's expected rate is checked against below.
+   */
+  const joinedClients: { id: string; name: string }[] = []
+  const clientCodes: { id: string; code: string }[] = []
+  {
+    const byKey = new Map((options.existingClients ?? []).map((e) => [clientKey(e.name), e]))
+    const swap = new Map<string, string>()
+    /* The prefix Swordfish filed this client's accounts under -- what its case numbers continue from. */
+    const prefixOf = (id: string): string | null => {
+      const r = accounts.find((a) => companyBySwordfishName.get((a['Client'] ?? '').trim()) === id && text(a['Client Prefix']))
+      return r ? (text(r['Client Prefix']) ?? '').split('/')[0] || null : null
+    }
+    for (const c of companies) {
+      const found = byKey.get(clientKey(c.name))
+      if (!found) continue
+      swap.set(c.id, found.id)
+      const code = c.code ?? prefixOf(c.id)
+      if (!found.code && code) clientCodes.push({ id: found.id, code })
+      joinedClients.push({ id: found.id, name: found.name })
+      c.id = found.id
+      c.code = found.code ?? c.code
+      c.parent_company_id = found.parent_company_id
+      c.commission_bands = found.commission_bands ?? c.commission_bands
+      c.commission_bands_source = found.commission_bands ? found.commission_bands_source : c.commission_bands_source
+      c.commission_rate = found.commission_rate ?? c.commission_rate
+    }
+    for (const [sw, id] of companyBySwordfishName) {
+      const to = swap.get(id)
+      if (to) companyBySwordfishName.set(sw, to)
+    }
+    for (const c of companies) {
+      if (c.parent_company_id && swap.has(c.parent_company_id)) c.parent_company_id = swap.get(c.parent_company_id)!
+    }
+    if (joinedClients.length) {
+      notes.push(`${joinedClients.length} ${joinedClients.length === 1 ? 'client is' : 'clients are'} already in Raptor, `
+        + `so the accounts go onto ${joinedClients.length === 1 ? 'it' : 'them'} and nothing about the client is changed: `
+        + `${joinedClients.map((j) => j.name).join(', ')}.`)
+    }
   }
 
   /*
@@ -1367,8 +1457,13 @@ export function buildImportPlan(exports: SwordfishExports, options: BuildOptions
       + `${[...actors].sort().slice(0, 30).join(', ')}${actors.size > 30 ? ', …' : ''}. Their history is kept under their name.`)
   }
 
+  /* THE JOINED CLIENTS ARE NOT WRITTEN -- they are in Raptor already. Kept in `companies` until here so every
+     account's expected commission was read off the existing client's own mandate. */
+  const joinedIds = new Set(joinedClients.map((j) => j.id))
   return {
-    companies,
+    companies: companies.filter((c) => !joinedIds.has(c.id)),
+    joinedClients,
+    clientCodes,
     handovers,
     debtorAccounts,
     payments,

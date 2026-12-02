@@ -9,6 +9,26 @@
 > **`Raptor H22: ...`**. **"Handover", not "handoff"** (Stephan, 28 Oct); the file keeps its name `HANDOFF.md`
 > because checks and Ryno's brief open it by that name.
 
+## Raptor · Handover 22 -- clients first, then their Swordfish books (2 Dec, session "Rinda Test 5", branch `claude/wizardly-turing-d3kwf6`)
+
+Staging was cleared (Clear staging, run as Rinda Marais at her request; clock 2 Dec 2026). Stephan/Rinda are bringing
+two clients' full Swordfish books across (accounts, actions, payments) and asked: "add the clients on raptor first and
+then import the accounts". Created by hand on staging from the signed mandates (both 25% flat, 50/50 split, payouts
+collected-to-10th paid on the 15th): **Prime Medical Casualty Group** (parent; mandate 12 Oct 2023) with branches
+**Prime Medical Casualty Group — Pretoria East** and **— Springs** (each its own book), and **Bernard Tjallinks**
+(an individual; mandate 6 Feb 2024). Owner Rinda, liaison_needed true, no code yet.
+
+- `buildImportPlan` takes `existingClients`: a planned client whose name (`clientKey`) is already in Raptor is not
+  written; its accounts, batches and children go onto the existing id, the existing mandate commission is what each
+  account's expected rate is checked against, and a code-less client is given the Swordfish prefix before any account
+  is written. The screen refuses "Start over" under joined clients.
+- Fixed in passing: with no client register, every configured client in swordfishClients.ts was created even with no
+  accounts in the files (a two-client import brought seven empty clients). Now only the configured ones present.
+- Check: check-import-joins-existing-clients.
+- **Still to do:** the Swordfish client names for the two Prime Medical branches (and Bernard) must map to the Raptor
+  names -- add them to swordfishClients.ts once the exports show the exact strings, or the import creates its own.
+  Open questions to Stephan: one remittance for both branches or one each; Tswelopele's number (012 422 2392 vs 2446).
+
 ## WHERE THE CODE IS (30 Nov)
 
 - **The preview branch `claude/sales-raptor-review-p1pzx2` is at S23's tip** (`c5d165a9` plus this note): everything
