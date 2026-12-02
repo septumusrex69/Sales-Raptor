@@ -25,9 +25,15 @@ collected-to-10th paid on the 15th): **Prime Medical Casualty Group** (parent; m
 - Fixed in passing: with no client register, every configured client in swordfishClients.ts was created even with no
   accounts in the files (a two-client import brought seven empty clients). Now only the configured ones present.
 - Check: check-import-joins-existing-clients.
-- **Still to do:** the Swordfish client names for the two Prime Medical branches (and Bernard) must map to the Raptor
-  names -- add them to swordfishClients.ts once the exports show the exact strings, or the import creates its own.
-  Open questions to Stephan: one remittance for both branches or one each; Tswelopele's number (012 422 2392 vs 2446).
+- **Mapped and on the preview branch (77b056ad):** Swordfish "Prime Medical Casualty Group - Pretoria" (PMC, 5 133
+  accounts), "- Springs" (PMS, 2 045) and "Bernard Tjallinks Inc" (BTI, 399) -> the Raptor clients, 25% (Swordfish's
+  rate column is blank). Dry run of the Client Account Summary against staging: 0 new clients, codes PMC/PMS/BTI set
+  before the accounts, every Swordfish reference kept as the case number. Answered: separate remittance per branch, both
+  emailed to tswelopele@ and koketso@ (set on both branches); Tswelopele's number taken as 012 422 2392.
+- **Waiting on the firm (Rinda, "tomorrow"):** the other exports (payments, actions, interest, debtors). They import
+  ALL files in one run themselves (actions too big to upload here) with Clean break; nothing should be imported until
+  all four required files are in -- there is no "add payments to existing accounts" import. Still unanswered: 68
+  Swordfish clerks (5 423 accounts) are not Raptor users -- add them first, or import unassigned.
 
 ## WHERE THE CODE IS (30 Nov)
 
