@@ -66,24 +66,22 @@
    import; one wording for a payment's status across Trust; item 6 fees on accounts closed paid up (R-35); and what
    Handover 20 carried from 19.
 
-## FINANCE REVIEW AND ITS FIXES (Raptor · Handover 22, 30 Nov - 1 Dec; branch `claude/inspiring-fermat-n9dlew`; NOT on the preview branch, NOT on `Main`)
+## FINANCE REVIEW AND ITS FIXES (Raptor · Handover 22, 30 Nov - 1 Dec; branch `claude/inspiring-fermat-n9dlew`; on the preview branch and `Main` since 2 Dec)
 
-**WHERE IT STANDS (1 Dec).** The branch holds the working line as of `4cab770e` (the code that is on `Main`) with the
-finance fixes on top, merged and re-tested: tsc and the production build clean, qa --fast green (24 391), and the full
-`npm run qa` run before the merge at 8 of 508 files failing -- the seven the list above already names, each compared
-with the code before these changes and failing identically, and e2e/library, which passed when run again alone.
-**The live site does not have any of this**, and production's database does not have the two migrations below.
-To ship it: apply both migrations to production, then bring this branch onto the preview branch and `Main` -- on
-Stephan's word, like every other step onto the live site.
+**WHERE IT STANDS (2 Dec): ON PRODUCTION, ON STEPHAN'S "push everything to production".**
+- **Production's database has the four H22 migrations** (`h22_finance_review_engine`, `h22_fee_is_written_once`,
+  `h22_swordfish_opening_position`, `h22_closed_account_after_reversal`), applied 2 Dec in one transaction after a
+  dry run that rolled back. The thirteen functions they touch are body-for-body and grant-for-grant the same on
+  production and staging; 430 functions on each, none missing either way. Production held no accounts, payments or
+  fees at the time (people only), so nothing was re-split.
+- **The code is on the preview branch and on `Main`**, a fast-forward from `984bbb85` to this branch's tip.
+- Before it went: tsc and the production build clean, qa --fast green (24 419). The last FULL `npm run qa` was on
+  1 Dec, before the opening-position and closed-account work: 8 of 508 files failing -- the seven the list above
+  already names, each compared with the code before these changes and failing identically, and e2e/library, which
+  passed when run again alone.
 
 Stephan asked for a review of the finance section, then (1 Dec): *"fix everything you mentioned ... round it up like
-Swordfish ... Reversing a payment, yeah, figure that out. And the receipt fee, figure that out."* Two migrations are on
-**staging** and mirrored; **nothing was written to production**, nothing deployed.
-
-**PRODUCTION NEEDS THE FOUR MIGRATIONS BEFORE OR WITH THIS CODE** (they are at the end of `schema.sql`):
-`h22_finance_review_engine`, `h22_fee_is_written_once`, `h22_swordfish_opening_position` and
-`h22_closed_account_after_reversal`. The code runs without the second (chargeEngine falls back to
-the plain insert where the basis has no `fee_count`); the first is database-only.
+Swordfish ... Reversing a payment, yeah, figure that out. And the receipt fee, figure that out."*
 
 - **A typed amount is read one way (`readRand`, `money.ts`) and one box says what it read (`AmountInput`).** The payment
   capture box kept only digits and points and eight others deleted every comma, so "1500,50" was R150 050.00. Every
