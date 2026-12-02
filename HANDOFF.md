@@ -32,8 +32,14 @@ collected-to-10th paid on the 15th): **Prime Medical Casualty Group** (parent; m
   emailed to tswelopele@ and koketso@ (set on both branches); Tswelopele's number taken as 012 422 2392.
 - **Waiting on the firm (Rinda, "tomorrow"):** the other exports (payments, actions, interest, debtors). They import
   ALL files in one run themselves (actions too big to upload here) with Clean break; nothing should be imported until
-  all four required files are in -- there is no "add payments to existing accounts" import. Still unanswered: 68
-  Swordfish clerks (5 423 accounts) are not Raptor users -- add them first, or import unassigned.
+  all four required files are in -- there is no "add payments to existing accounts" import. The "68 clerks" first quoted was
+  wrong (that dry run was given no user list). Against staging's users: 2 925 accounts go to a Raptor user, 2 154 have
+  no clerk, 2 006 closed accounts sit with 32 former staff (fine -- names kept as history, as Rinda wants: "some of the
+  users were previous employees ... still working for us when the account was closed"), and **492 OPEN accounts sit
+  with 9 names not in Raptor**: Agnes Ntlaba 65 (probably user "Agnes Ntalaba"), Sonia Ceylon 63, Valencia Mathebe 62,
+  Anastasia Monyamane 59, Petunia Mothoa 58, Phindile Serala 52, Keamogetse Mose 45 (probably user "Kea Mose"), Lungi
+  Tshantshi 45, Mpumi Letwaba 43. Asked: are the two the same people (match the spelling), and are the other 7 still
+  employed (add users) or gone (import unassigned)? The importer matches clerks on the whole name only.
 
 ## WHERE THE CODE IS (30 Nov)
 
