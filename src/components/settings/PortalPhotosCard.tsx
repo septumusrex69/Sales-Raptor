@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { CheckCircle2, Images, Wand2 } from 'lucide-react'
+import { CheckCircle2, Images, RefreshCw, Wand2 } from 'lucide-react'
 import { Card, CardHeader } from '../ui/Card'
 import { useAuth } from '../../store/AuthContext'
 import { monthDays, photoById, portalPhotoUrl } from '../../lib/portalPhotos'
-import { approveMonth, fetchMonthRows, monthLabel, prepareMonth, thisAndNextMonth, type MonthRow } from '../../lib/portalMonth'
+import { approveMonth, fetchMonthRows, monthLabel, prepareMonth, rejectAndReplace, thisAndNextMonth, type MonthRow } from '../../lib/portalMonth'
 
 /**
  * THE CLIENT PORTAL'S PHOTOGRAPHS, UNDER APPEARANCE (S23 · Raptor H21, 1 Dec). Stephan: "where do I approve it? I need
@@ -30,7 +30,9 @@ export function PortalPhotosCard() {
 function MonthStrip({ month, userId }: { month: string; userId: string | null }) {
   const days = monthDays(month)
   const [rows, setRows] = useState<Record<string, MonthRow>>({})
-  const [busy, setBusy] = useState<'prepare' | 'approve' | null>(null)
+  const [busy, setBusy] = useState<'prepare' | 'approve' | 'reject' | null>(null)
+  /* The day tapped in the strip, opened larger with "Not this one" under it. */
+  const [open, setOpen] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [said, setSaid] = useState<string | null>(null)
 
@@ -52,6 +54,21 @@ function MonthStrip({ month, userId }: { month: string; userId: string | null })
         const n = await approveMonth(month, userId)
         setSaid(n ? `${n} day${n === 1 ? '' : 's'} approved. Clients see them on their days.` : 'Every day was already approved.')
       }
+      await load()
+    } catch (e) { setError(e instanceof Error ? e.message : String(e)) }
+    finally { setBusy(null) }
+  }
+
+  /*
+   * NOT THIS ONE (Stephan, 2 Dec: "if I don't agree with anything, it should go and look for other ones and then bring
+   * it to me ... For approval"). The photograph is never offered again; the day gets a fresh one, unapproved, shown here
+   * at once so he can approve it or turn that down too.
+   */
+  const reject = async (day: string) => {
+    setBusy('reject'); setError(null); setSaid(null)
+    try {
+      const next = await rejectAndReplace(day, userId)
+      setSaid(`${Number(day.slice(8))} ${monthLabel(month)}: replaced with "${photoById(next.photo_id)?.title ?? 'another photograph'}". It waits for your approval; that one will not be offered again.`)
       await load()
     } catch (e) { setError(e instanceof Error ? e.message : String(e)) }
     finally { setBusy(null) }
@@ -94,14 +111,40 @@ function MonthStrip({ month, userId }: { month: string; userId: string | null })
           const r = rows[d]
           const p = r ? photoById(r.photo_id) : undefined
           return (
-            <div key={d} title={`${Number(d.slice(8))} ${monthLabel(month)}${p ? ` · ${p.title}` : ' · not chosen'}${r?.approved_at ? ' · approved' : ''}`}
-              className={`relative aspect-[4/3] overflow-hidden rounded bg-slate-100 ${r && !r.approved_at ? 'opacity-50' : ''}`}>
+            <button type="button" key={d} disabled={!r} onClick={() => setOpen(open === d ? null : d)} aria-pressed={open === d}
+              data-testid="portal-photos-day" data-day={d}
+              title={`${Number(d.slice(8))} ${monthLabel(month)}${p ? ` · ${p.title}` : ' · not chosen'}${r?.approved_at ? ' · approved' : ''}`}
+              className={`relative aspect-[4/3] overflow-hidden rounded bg-slate-100 ${r && !r.approved_at ? 'opacity-50' : ''} ${
+                open === d ? 'ring-2 ring-brand-600 opacity-100' : ''}`}>
               {p && <img src={portalPhotoUrl(p, 160)} alt="" loading="lazy" className="h-full w-full object-cover" />}
               <span className="absolute left-0.5 top-0.5 rounded bg-black/45 px-1 text-[9px] text-white">{Number(d.slice(8))}</span>
-            </div>
+            </button>
           )
         })}
       </div>
+      {open && rows[open] && (() => {
+        const r = rows[open]
+        const p = photoById(r.photo_id)
+        return (
+          <div className="mt-3 flex flex-col sm:flex-row gap-3 rounded-lg bg-slate-50 p-3" data-testid="portal-photos-open">
+            {p && <img src={portalPhotoUrl(p, 640)} alt={p.title} className="w-full sm:w-64 aspect-[4/3] rounded object-cover bg-slate-200" />}
+            <div className="flex-1 min-w-0 text-sm">
+              <p className="font-medium text-slate-800">{Number(open.slice(8))} {monthLabel(month)}{p ? ` · ${p.title}` : ''}</p>
+              {p && <p className="text-xs text-slate-500">{p.place} · {p.kind} · photograph by {p.by}</p>}
+              <p className="mt-1 text-xs text-slate-500">{r.approved_at ? 'Approved.' : 'Not approved yet: clients see Llandudno this day.'}</p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                <button type="button" disabled={busy !== null} onClick={() => void reject(open)} data-testid="portal-photos-reject"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-negative-100 bg-white px-3 py-1.5 text-sm text-negative-700 hover:bg-negative-50 disabled:opacity-50">
+                  <RefreshCw size={14} /> {busy === 'reject' ? 'Finding another…' : 'Not this one — find another'}
+                </button>
+                <Link to={`/portal-looks?month=${month}`} className="inline-flex items-center rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-50">
+                  Frame it day by day
+                </Link>
+              </div>
+            </div>
+          </div>
+        )
+      })()}
       {said && <p className="mt-2 text-xs text-slate-600" data-testid="portal-photos-said">{said}</p>}
       {error && <p className="mt-2 text-xs text-negative-700">{error}</p>}
     </section>

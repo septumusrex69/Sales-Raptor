@@ -110,6 +110,15 @@
   days are untouched (December 2026 has 8). The images could not be loaded from this container (images.unsplash.com
   is blocked here) -- ids and paths are copied from Unsplash's own search results; an unreachable one shows Llandudno.
   Checks: new check-portal-photos (10; a no-skip break caught), e2e portal-looks +2 (seen failing on the old page).
+- **Portal photographs: approve under Settings -> Appearance, and turn any down (1-2 Dec).** Stephan: "Under settings,
+  under appearance. Build it there" and "if I don't agree with anything, it should go and look for other ones and then
+  bring it to me ... For approval." The Appearance card (Administrators) shows this month and next; tap a day for
+  **Not this one -- find another** (also on /portal-looks per day). `rejectAndReplace` records the photograph in
+  `portal_photo_rejections` (new table, migration `s23_portal_photo_rejections`, applied to staging AND production,
+  policies and grants identical, mirrored) and gives the day the next fresh photograph -- not rejected, not used the
+  month before, of, or after -- unapproved with the framing reset. `draftMonthRows` never picks a rejected one (Prepare,
+  Approve the month, the morning draft). **Each rejection shrinks the pool of 64**: past 3, a 31-day month after a
+  30-day one has to repeat one; add photographs (or give Raptor an Unsplash API key to fetch them) when it runs low.
 - **The Management API token is dead:** `api.supabase.com` answers 401 "Invalid access token" through the proxy, so
   `scripts/production-rebuild/q.sh` cannot run. The Supabase connector works (used for everything above). Before the
   rebuild, Stephan saves a fresh token as the network secret for `api.supabase.com` (environment settings -> Network

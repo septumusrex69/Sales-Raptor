@@ -362,7 +362,11 @@ async function draftNextMonth(admin: SupabaseClient, today = johannesburgToday(n
   if (error) throw new Error(`Could not read the photographs: ${error.message}`)
   const rows = (data ?? []) as { day: string; photo_id: string }[]
   const taken = new Set(rows.map((r) => r.day))
-  const drafts = draftMonthRows(days.filter((x) => !taken.has(x)), rows.map((r) => r.photo_id))
+  /* Never one an Administrator turned down (portal_photo_rejections, S23 2 Dec). */
+  const { data: no, error: e1 } = await admin.from('portal_photo_rejections').select('photo_id')
+  if (e1) throw new Error(`Could not read the rejected photographs: ${e1.message}`)
+  const drafts = draftMonthRows(days.filter((x) => !taken.has(x)), rows.map((r) => r.photo_id),
+    ((no ?? []) as { photo_id: string }[]).map((r) => r.photo_id))
   if (drafts.length === 0) return { month: next, drafted: 0 }
   /* ignoreDuplicates: a day an Administrator saved between the read and this write keeps what they saved. */
   const { error: e2 } = await admin.from('portal_day_looks').upsert(drafts, { onConflict: 'day', ignoreDuplicates: true })

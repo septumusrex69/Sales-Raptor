@@ -65687,3 +65687,23 @@ drop policy if exists error_reports_admin_resolve on public.error_reports;
 create policy error_reports_admin_resolve on public.error_reports for update to authenticated
   using ((select public.current_user_role()) = 'Administrator')
   with check ((select public.current_user_role()) = 'Administrator');
+
+-- ============================================================================================
+-- Migration s23_portal_photo_rejections (staging and production, 2 Dec, Raptor · Handover 22; applied to both, policies and grants identical)
+-- ============================================================================================
+-- Stephan, 2 Dec, of the portal's photographs: "some of these pictures now, I don't want to agree with. So if I don't
+-- agree with anything, it should go and look for other ones and then bring it to me ... For approval." A photograph an
+-- Administrator turns down is never offered again -- not by "Prepare the month", not by the morning check's draft, not
+-- as a replacement. One row per photograph (Unsplash id); the day it was showing gets another, unapproved, to approve.
+create table if not exists public.portal_photo_rejections (
+  photo_id text primary key,
+  rejected_by uuid references public.profiles (id) on delete set null,
+  rejected_at timestamptz not null default now()
+);
+alter table public.portal_photo_rejections enable row level security;
+drop policy if exists portal_photo_rejections_read on public.portal_photo_rejections;
+create policy portal_photo_rejections_read on public.portal_photo_rejections for select to authenticated
+  using (auth.uid() is not null);
+drop policy if exists portal_photo_rejections_write on public.portal_photo_rejections;
+create policy portal_photo_rejections_write on public.portal_photo_rejections for all to authenticated
+  using (public.current_user_role() = 'Administrator') with check (public.current_user_role() = 'Administrator');

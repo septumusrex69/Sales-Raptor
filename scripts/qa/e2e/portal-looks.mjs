@@ -124,6 +124,42 @@ try {
     t.ok('"Review day by day" opens that month on the day-by-day page', /December 2026/.test(await page.getByTestId('portal-looks-month').innerText()))
     await context.close()
   }
+  /* ---------- Not this one (Stephan, 2 Dec: "if I don't agree with anything, it should go and look for other ones") ---------- */
+  {
+    const NOV = Array.from({ length: 30 }, (_, i) => ({
+      day: `2026-11-${String(i + 1).padStart(2, '0')}`, photo_id: OCTOBER[i % OCTOBER.length], band_x: 50, band_y: 50,
+      signin_x: 50, signin_y: 50, text_side: 'left', shade: 0.8, line: null, who: null, approved_at: '2026-11-01T08:00:00Z',
+    }))
+    const rejections = []
+    const dayWrites = []
+    const handlers = [
+      [(u) => /\/rest\/v1\/profiles/.test(u), () => ({ body: [ADMIN] })],
+      [(u, req) => /\/rest\/v1\/portal_photo_rejections/.test(u) && req.method() === 'POST', (u, req) => { rejections.push(req.postDataJSON()); return { body: [] } }],
+      [(u) => /\/rest\/v1\/portal_photo_rejections/.test(u), () => ({ body: rejections.map((r) => ({ photo_id: r.photo_id })) })],
+      [(u, req) => /\/rest\/v1\/portal_day_looks/.test(u) && req.method() === 'POST', (u, req) => { dayWrites.push(req.postDataJSON()); return { body: [] } }],
+      /* The one day asked for by itself (eq.), then the months around it. */
+      [(u) => /\/rest\/v1\/portal_day_looks/.test(u) && /day=eq\.2026-11-05/.test(decodeURIComponent(u)), () => ({ body: NOV[4] })],
+      [(u) => /\/rest\/v1\/portal_day_looks/.test(u) && /2026-1[01]-01/.test(decodeURIComponent(u)), () => ({ body: NOV })],
+      [(u) => /\/rest\/v1\/portal_day_looks/.test(u), () => ({ body: [] })],
+    ]
+    const { context, page } = await signedInPage(browser, ADMIN, handlers, [], { now: NOW })
+    await page.goto(`http://localhost:${PORT}/settings?tab=Appearance`)
+    const nov = page.getByTestId('portal-photos-month').first()
+    await nov.getByTestId('portal-photos-day').first().waitFor({ timeout: 15000 })
+    await nov.locator('[data-testid="portal-photos-day"][data-day="2026-11-05"]').click()
+    t.ok('tapping a day opens its photograph larger', await nov.getByTestId('portal-photos-open').isVisible())
+    await nov.getByTestId('portal-photos-reject').click()
+    await nov.getByTestId('portal-photos-said').waitFor({ timeout: 10000 })
+    t.ok('"Not this one" records the photograph as turned down, by who', rejections.length === 1
+      && rejections[0].photo_id === NOV[4].photo_id && rejections[0].rejected_by === ADMIN.id)
+    const w = dayWrites.at(-1)
+    t.ok('...and gives the day another, new to the month and not the one turned down', !!w && !Array.isArray(w) && w.day === '2026-11-05'
+      && w.photo_id !== NOV[4].photo_id && !NOV.some((r) => r.photo_id === w.photo_id))
+    t.ok('...unapproved, waiting for approval, framing reset', !!w && w.approved_at === null && w.band_x === 50 && w.signin_y === 50)
+    t.ok('...and says so', /replaced with .* waits for your approval/i.test(await nov.getByTestId('portal-photos-said').innerText()))
+    await t.shot(page, 'portal-photos-reject')
+    await context.close()
+  }
   {
     const viewer = { ...PROFILE, role: 'Liaison' }
     const { context, page } = await signedInPage(browser, viewer, [
