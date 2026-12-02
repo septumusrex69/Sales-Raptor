@@ -37,6 +37,9 @@ const IGNORED = [
   /^Script error\.?$/i, // cross-origin script, no detail available
   /chrome-extension:|moz-extension:|safari-extension:/i,
   /AbortError/i,
+  /* A tab that outlived a deploy: its screen's file is gone because a newer version went out. staleChunk.ts reloads it;
+     it is not a bug and must not email the firm once per open tab, per deploy (the same list isStaleChunkError reads). */
+  /Failed to fetch dynamically imported module|error loading dynamically imported module|Importing a module script failed|Unable to preload CSS|ChunkLoadError/i,
 ]
 
 function normalise(err: unknown): { message: string; stack?: string } {

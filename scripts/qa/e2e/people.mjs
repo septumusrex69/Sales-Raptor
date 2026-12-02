@@ -123,8 +123,10 @@ try {
   /* ---------------- 3. with the tick ---------------- */
   {
     const { context, page } = await open(browser, OWNER, `/people/${CLERK_ID}`)
-    await page.locator('aside nav a[href="/people"]').waitFor({ timeout: 20000 })
-    t.ok('with the tick the menu has People', await page.locator('aside nav a[href="/people"]').isVisible())
+    /* THE WAIT IS THE ASSERTION. It waited for the link and then asked a second time whether it was visible, and on a
+       busy machine the menu was between two draws at that instant: one run in two failed on a page that was right. */
+    t.ok('with the tick the menu has People',
+      await page.locator('aside nav a[href="/people"]').waitFor({ state: 'visible', timeout: 20000 }).then(() => true, () => false))
     await page.getByTestId('pay-statement').waitFor({ timeout: 20000 })
     t.check('the period is the firm’s November (11 Oct – 10 Nov)', await text(page, 'pay-period-label'), 'November 2026')
     t.check('...paid on the 25th', await text(page, 'payday'), '25 Nov 2026')

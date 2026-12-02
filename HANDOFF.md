@@ -143,8 +143,31 @@ granted to every signed-in user with no capability check; the dead marginal-band
 `finance_commission`; `account_commission_rate` and `ruleRateFor` answer differently for a banded client's account with no
 capital handed over.
 
-**Not read in the review:** buildStatement, the remittance advice and PDF, restatements, the trust views,
-import_bank_lines, dispose_excess_credit, approve_payment(s), client charges, the debtor portal's payments.
+**SECOND PASS OF THE REVIEW (2 Dec) -- ON STAGING AND THIS BRANCH (`claude/inspiring-fermat-n9dlew`), NOT ON PRODUCTION, NOT ON
+`Main`** (Stephan, 2 Dec: "We'll push to main later"). Production needs `h22_money_is_held_while_it_is_written` with it.
+- **A function that moves money holds its row** (migration `h22_money_is_held_while_it_is_written`): reverse_payment,
+  place_bank_line, split_bank_line, dispose_excess_credit, take_parked_credit, return_parked_credit, draw_from_trust
+  checked "not already done" with nothing holding the row, so two people pressing at once both wrote. And
+  place_bank_line let a SPLIT line be placed whole on top of its split (seen on staging: three payments for one R500
+  line). check-money-rows-held (22). Two people at once was not itself reproduced; the lock is what is held.
+- **Remittance advice:** the workings left out the direct-payment line when it was below nought (a reversed PTC), so
+  they no longer added up to the net; "Less our commission at X%" named the client's flat rate over accounts billed
+  at their own; the issue date was the UTC day. check-remittance-advice +8.
+- **Debtor portal:** an instalment typed "1,500" was R1,50; it reads with readRand now (a proposal, never a payment).
+- **THE STALE-TAB RELOAD WAS BROKEN ON THE LIVE SITE BY THE BUG-ALERT MERGE, and is fixed here only.** The page-level
+  ErrorBoundary (from Main, 4 Nov) catches a missing screen file before the router's RouteError does, so a tab left
+  open across a deploy got "Something went wrong" instead of reloading -- and emailed a bug alert per tab. The boundary
+  now reloads once and says "Raptor has been updated"; the reporter ignores those errors. e2e/stale-chunk failed on
+  `984bbb85`; passes here.
+- **The seven browser tests failing since Handover 19 are fixed** -- each had fallen behind the app (see the commit).
+  e2e/people was also flaky on a busy machine (it asked twice whether the menu link was visible).
+- Full `npm run qa`, 2 Dec, before the last fixes: 2 of 510 failing (people, flaky; stale-chunk, above). Both pass now
+  alone; the full run has not been repeated since.
+- Read and found sound: buildStatement, approve_payment(s), approve / void / reset of a payover run, client charges,
+  record_client_payment, import_bank_lines, allocate_bank_line, reconcile_bank_debit.
+
+**Not read in the review:** restatements (S20's independent review covered them), the trust reporting views and
+client_ledger (they report; they move nothing).
 
 ## What S23 built (24-30 Nov, branch `claude/pensive-clarke-2pmrho`, from the preview branch at e45cfb8)
 
