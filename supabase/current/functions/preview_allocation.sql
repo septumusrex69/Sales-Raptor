@@ -75,7 +75,8 @@ begin
    where a.account_id = p_account and a.status <> 'reversed'
      and (p_exclude_payment is null or a.payment_id is distinct from p_exclude_payment);
   /* What Swordfish took before the cut-over counts as taken, as in allocate_payment (Raptor H22). */
-  select interest_retained + coalesce(d.swordfish_interest_taken, 0), v_costs_taken + coalesce(d.swordfish_costs_taken, 0)
+  select interest_retained + coalesce(d.swordfish_interest_taken, 0),
+         v_costs_taken + greatest(coalesce(d.swordfish_costs_taken, 0) - coalesce(d.swordfish_receipt_fees, 0), 0)
     into interest_retained, v_costs_taken
     from public.debtor_accounts d where d.id = p_account;
 

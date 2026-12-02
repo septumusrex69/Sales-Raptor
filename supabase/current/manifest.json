@@ -106,7 +106,7 @@
   {
    "name": "allocate_payment",
    "args": "p_payment_id uuid",
-   "md5": "f5d57a9056763fd8556e5eb5ee9e13e1"
+   "md5": "cc5774eb8eb5666febe8974f3af728f2"
   },
   {
    "name": "allocate_payment_on_insert",
@@ -646,7 +646,7 @@
   {
    "name": "engine_balances",
    "args": "p_account uuid, p_exclude_payment uuid, p_interest_pending numeric",
-   "md5": "762643031eedb9a5c81868788299c26d"
+   "md5": "22a882f52d1ee35d1024d1ff0f654dc3"
   },
   {
    "name": "expected_from_promises",
@@ -1216,7 +1216,7 @@
   {
    "name": "preview_allocation",
    "args": "p_account uuid, p_amount numeric, p_paid_to_client boolean, p_as_at date, p_exclude_payment uuid",
-   "md5": "7e98bc565f2985bf10ab54495748f856"
+   "md5": "7d9853d7db2dcbc80cef7a32257ca356"
   },
   {
    "name": "profile_has_finance",
@@ -1691,7 +1691,12 @@
   {
    "name": "set_swordfish_opening",
    "args": "p_account uuid, p_interest_left numeric, p_costs_left numeric, p_capital_left numeric, p_as_at date",
-   "md5": "3790eb8e047d4e3fa2adbf157fd96400"
+   "md5": "eaaf1114ce9dcd3c436f39c2b1f79ec0"
+  },
+  {
+   "name": "set_swordfish_opening_taken",
+   "args": "p_account uuid, p_interest_taken numeric, p_fees_taken numeric, p_capital_paid numeric, p_as_at date",
+   "md5": "56e0d1282805baa1be2359131e840177"
   },
   {
    "name": "set_trust_opening_balance",

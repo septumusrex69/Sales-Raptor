@@ -267,8 +267,24 @@ ok('...and of the fees, before the floor at nought',
   && balances.indexOf('costs := costs - coalesce(v_acct.swordfish_costs_taken, 0);') < balances.lastIndexOf('costs := greatest(0, costs);'))
 ok('fees Swordfish collected hold their place under the in duplum ceiling',
   /v_costs_taken := v_costs_taken \+ coalesce\(v_acct\.swordfish_costs_taken, 0\);/.test(lastFn('open_interest')))
-ok('...and count as already settled when a payment\'s fees are shared out',
-  /v_costs_taken := v_costs_taken \+ coalesce\(v_acct\.swordfish_costs_taken, 0\);/.test(allocate))
+ok('...and count as already settled when a payment\'s fees are shared out, less the receipt fees no row holds',
+  /greatest\(coalesce\(v_acct\.swordfish_costs_taken, 0\) - coalesce\(v_acct\.swordfish_receipt_fees, 0\), 0\)/.test(allocate))
+/* THE RECEIPT FEES SWORDFISH CHARGED ARE FEES TOO (2 Dec). "Legal Fee Retained" includes the receipt fees Swordfish
+   collected, and a Swordfish payment has no item 9 row -- so they are added to the fees, before the in duplum ceiling. */
+ok('the receipt fees Swordfish charged are added to the fees before the ceiling',
+  balances.indexOf('costs := costs + coalesce(v_acct.swordfish_receipt_fees, 0);') > 0
+  && balances.indexOf('costs := costs + coalesce(v_acct.swordfish_receipt_fees, 0);') < balances.indexOf('costs := least(costs, public.in_duplum_cost_room('))
+{
+  const taken = lastFn('set_swordfish_opening_taken')
+  ok('set_swordfish_opening_taken is in the schema', taken.length > 1200)
+  ok('...it prices Swordfish\'s receipt fees as account_movements does',
+    /p\.receipt_fee_legacy is not null then round\(p\.receipt_fee_legacy \* \(1 \+ coalesce\(v_vat, 0\.15\)\), 2\)/.test(taken)
+    && /else public\.receipt_fee_incl_vat\(p\.amount, \(p\.received_at at time zone 'Africa\/Johannesburg'\)::date\)/.test(taken))
+  ok('...capital outstanding is what was handed over less what went to the client',
+    /capital_outstanding = greatest\(round\(coalesce\(capital_handed_over, 0\) - p_capital_paid, 2\), 0\)/.test(taken))
+  ok('...and it hands back what Raptor holds, to be held against the report', /swordfish_payments := v_n; swordfish_paid := v_paid;/.test(taken))
+  ok('...refused once Raptor has split a payment on the account', /Raptor has already split a payment on this account/.test(taken))
+}
 {
   const opening = lastFn('set_swordfish_opening')
   ok('set_swordfish_opening is in the schema', opening.length > 800)

@@ -69,6 +69,11 @@ begin
    * CLIPPED BEFORE THE ALLOCATIONS ARE NETTED OFF, so an account that has already had costs taken
    * is measured against the same ceiling as one that has not.
    */
+  /* AND THE RECEIPT FEES SWORDFISH CHARGED (Raptor H22, 2 Dec). A payment Swordfish took has no item 9 row here, so
+     its receipt fee was in nobody's sum -- while "Legal Fee Retained" in Swordfish's payover report, which is what
+     swordfish_costs_taken holds, includes the receipt fees it collected. Charged on one side and not the other, the
+     fees left came out short by every receipt fee Swordfish ever took. Added BEFORE the ceiling, like any fee. */
+  costs := costs + coalesce(v_acct.swordfish_receipt_fees, 0);
   costs := least(costs, public.in_duplum_cost_room(p_account, p_interest_pending));
 
   select costs - coalesce(sum(a.to_costs), 0) into costs

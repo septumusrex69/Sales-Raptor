@@ -34,7 +34,7 @@ begin
   end if;
 
   /* Measured from nought, so setting it twice gives the same answer. */
-  update public.debtor_accounts set swordfish_interest_taken = 0, swordfish_costs_taken = 0 where id = p_account;
+  update public.debtor_accounts set swordfish_interest_taken = 0, swordfish_costs_taken = 0, swordfish_receipt_fees = 0 where id = p_account;
   /* INTEREST UP TO THE OPENING DAY IS POSTED FIRST. An imported account's accruals already reach it and this does
      nothing; one brought across by hand has none, and left unposted its first payment would post the whole period on
      top of the opening figure. */

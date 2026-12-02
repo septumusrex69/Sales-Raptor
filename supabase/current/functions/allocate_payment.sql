@@ -135,7 +135,10 @@ begin
   /* What Swordfish took before the cut-over counts as taken (Raptor H22): fee_split settles the oldest fees with it,
      as it does with what earlier Raptor payments took. */
   v_interest_retained := v_interest_retained + coalesce(v_acct.swordfish_interest_taken, 0);
-  v_costs_taken := v_costs_taken + coalesce(v_acct.swordfish_costs_taken, 0);
+  /* ...less the receipt fees Swordfish charged, which are no row fee_split can settle: what is left is what its
+     collections paid off the fees that ARE rows. */
+  v_costs_taken := v_costs_taken
+    + greatest(coalesce(v_acct.swordfish_costs_taken, 0) - coalesce(v_acct.swordfish_receipt_fees, 0), 0);
 
   select * into k from public.fee_split(
     v_acct.id, p_payment_id, s.fee_full_excl + s.fee_full_vat, v_day, v_costs_taken, s.to_costs, 0);

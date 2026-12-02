@@ -129,10 +129,26 @@ which posts interest to the opening day and records what Swordfish must have tak
 exactly those figures. Nought on every other account, so nothing changed for them. Tried on DCR2181 in a rolled-back
 transaction (1 200 / 286,74 / 1 500 in, the same out). **NO OPENING HAS BEEN SET ON ANY ACCOUNT**, DCR2181 included:
 its Swordfish figures have not been given.
-- **STILL TO BUILD when the export arrives:** `swordfishImport.ts` calls `set_swordfish_opening` per account from the
-  export's "left" columns (fees VAT INCLUDED -- check what the export means), and stops setting `capital_outstanding`
-  to the capital handed over (line ~848) for those accounts. Report `raptor_interest` / `raptor_costs` beside
-  Swordfish's where they differ: the difference is the firm's to look at, not ours to correct.
+- **THE EXPORT ARRIVED (2 Dec): Swordfish's Payover Details Report**, one row per payment with what was RETAINED from
+  it. Stephan confirmed the reading: Legal Fee Retained = Annexure B fees + receipt fees, VAT included; Interest
+  Retained = interest, no VAT; Cost Retained = the two added. It says what was TAKEN, not what is left -- which is what
+  the engine stores. Migration `h22_swordfish_opening_from_what_was_taken` (staging, mirrored, snapshot refreshed):
+  **`set_swordfish_opening_taken(account, interest_taken, fees_taken, capital_paid, as_at)`**, and
+  `debtor_accounts.swordfish_receipt_fees` -- the receipt fees Swordfish charged on the imported payments (priced as
+  account_movements prices them), added to the fees by `engine_balances` before the in duplum ceiling, because Legal
+  Fee Retained includes the receipt fees Swordfish collected and a Swordfish payment has no item 9 row.
+  **DCR2181, rolled back: with all ten payments the engine's settle figure is R2 986,74, the account page's exactly.**
+- **`src/lib/swordfishOpening.ts`** (pure; check-swordfish-opening, 17) adds the report up per account and says which
+  may be opened. The capital is the two "Payment To Client (Trust/Client Direct)" columns, NOT "After Cost Retained"
+  (a refund to the debtor comes out of that one, on 4 400 rows). Over the real report (93 769 rows, never committed):
+  **25 201 of 25 467 accounts add up**; 266 are held back for a person (248 with a payment that does not add up, 17
+  with a payment listed twice, 3 with more reversed than taken); 26 rows carry no account.
+- **STILL TO BUILD: the screen that does it.** Read the report in the browser (`readXlsx`), match each reference to its
+  account, ask `openingVerdict` (it opens an account only where Raptor holds the same number of Swordfish payments
+  for the same total -- the report held nine of DCR2181's ten), call `set_swordfish_opening_taken`, and list what was
+  held back and why. It needs the real book on staging to be tried properly, and a report run up to the cut-over.
+  **No opening has been set on any account.** `swordfishImport.ts` still sets `capital_outstanding` to the capital
+  handed over (line ~848), which is right until an opening is set.
 - **The account PAGE still works its own balance** (computeBalance: capital + interest + fees - payments). Where
   Swordfish's figures and that arithmetic differ, the page and the engine will differ by the same amount. That is
   the "one calculation" item, and it can now be done: the engine's figure is right once an opening is set.
