@@ -66994,3 +66994,524 @@ end $$;
 
 revoke execute on function public.closed_account_after_reversal(uuid, boolean, text) from public, anon;
 grant execute on function public.closed_account_after_reversal(uuid, boolean, text) to authenticated, service_role;
+
+
+-- ============================================================================================
+-- Raptor H22 (migration h22_money_is_held_while_it_is_written, staging 2 Dec) -- THE ROW IS HELD WHILE IT IS CHECKED.
+--
+-- Finance review, second pass. Seven functions that move money read the row, checked "not already done", and then
+-- wrote -- with nothing holding the row in between. Two people pressing at the same moment (the same receipt is
+-- listed on Payments in AND on To sort; the same overpayment is on two people's screens) both passed the check and
+-- both wrote: a bank receipt placed twice, an overpayment refunded twice, a reversal that left two copies to
+-- approve, a parked credit taken twice, two drawings that together exceed what the firm may draw.
+-- allocate_bank_line, approve_restatement and credit_fee already held their row; these now do as well. Nothing
+-- else about them changes, except that place_bank_line also refuses a line that has been split (it read only the
+-- single-payment link, which a split line does not carry).
+-- ============================================================================================
+
+create or replace function public.reverse_payment(p_payment uuid, p_reason text)
+returns uuid
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  v_reason text := nullif(btrim(coalesce(p_reason, '')), '');
+  v_pay public.account_payments%rowtype;
+  v_copy uuid;
+begin
+  if not public.has_capability('payment.reverse') then
+    raise exception 'You are not allowed to reverse a payment.' using errcode = '42501';
+  end if;
+  if v_reason is null then
+    raise exception 'Say why the payment is being reversed.' using errcode = '22023';
+  end if;
+  /* HELD WHILE IT IS CHECKED AND WRITTEN (Raptor H22, finance review). Read without a lock, two people pressing at the
+     same moment both passed the check below and both wrote: two copies of one payment in the approval queue. */
+  select * into v_pay from public.account_payments where id = p_payment for update;
+  if not found then
+    raise exception 'That payment no longer exists.' using errcode = 'P0002';
+  end if;
+  if v_pay.reversed_at is not null then
+    raise exception 'That payment has already been reversed.' using errcode = '22023';
+  end if;
+  /*
+   * NOR ONE SWORDFISH ALREADY PAID OVER. Reversing writes a fresh copy of an approved payment for
+   * the engine to split, and the copy does not carry the flag -- so this would have turned frozen
+   * history into a Raptor receipt, fees, trust and all. Imported history is frozen at what was
+   * imported (CLAUDE.md); a correction to it is the firm's decision, made case by case.
+   */
+  if v_pay.paid_over_in_swordfish then
+    raise exception 'That receipt was already paid over in Swordfish. It is history and cannot be reversed here.'
+      using errcode = '22023';
+  end if;
+
+  /* NOR ONE WHOSE OVERPAYMENT WAS MOVED. Reversing re-splits a copy, which would make a second
+     undecided overpayment of money already sitting on the other account -- free to be moved
+     or refunded twice. */
+  if exists (select 1 from public.payment_allocations a where a.payment_id = p_payment
+               and a.status <> 'reversed' and a.excess_disposal = 'moved') then
+    raise exception 'Its overpayment was moved to another of the debtor''s accounts. Reversing it here would count that money twice.'
+      using errcode = '22023';
+  end if;
+
+  update public.account_payments
+     set reversed_at = public.raptor_now(), reversal_reason = v_reason
+   where id = p_payment;
+
+  if v_pay.approved_at is not null then
+    insert into public.account_payments (
+      account_id, received_at, amount, method, reference, source, details, depositor_name,
+      paid_to_client, is_demo, bank_line_id, created_by, replaces_payment_id,
+      moved_from_allocation_id
+    ) values (
+      v_pay.account_id, v_pay.received_at, v_pay.amount, v_pay.method, v_pay.reference,
+      v_pay.source, v_pay.details, v_pay.depositor_name,
+      v_pay.paid_to_client, v_pay.is_demo,
+      coalesce(v_pay.bank_line_id, (select l.id from public.bank_statement_lines l where l.payment_id = v_pay.id limit 1)),
+      auth.uid(), v_pay.id,
+      v_pay.moved_from_allocation_id
+    )
+    returning id into v_copy;
+  end if;
+
+  return v_copy;
+end $$;
+
+create or replace function public.place_bank_line(p_line uuid, p_account uuid)
+returns uuid
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  v_line public.bank_statement_lines;
+  v_payment uuid;
+begin
+  if not public.has_capability('finance.view') then
+    raise exception 'The trust account is not yours to place a receipt in.' using errcode = '42501';
+  end if;
+
+  /* HELD WHILE IT IS CHECKED AND WRITTEN (Raptor H22, finance review). Read without a lock, two people pressing at the
+     same moment both passed the check below and both wrote: two payments for one line on the bank statement, and the trigger that guards
+     the line keeps the first link quietly, so nothing said so. */
+  select * into v_line from public.bank_statement_lines where id = p_line for update;
+  if v_line.id is null then raise exception 'That statement line no longer exists.'; end if;
+  if v_line.direction <> 'credit' then
+    raise exception 'Only money received can be placed against an account.';
+  end if;
+  /* `status` as well as the link: a line that was SPLIT carries no single payment_id, and read on that alone it
+     could be placed whole on top of its own split. */
+  if v_line.payment_id is not null or v_line.status = 'allocated' then
+    raise exception 'That receipt has already been placed.';
+  end if;
+  if not exists (select 1 from public.debtor_accounts where id = p_account) then
+    raise exception 'That account no longer exists.';
+  end if;
+
+  insert into public.account_payments (
+    account_id, received_at, amount, method, reference, details, source, paid_to_client,
+    created_by, bank_line_id
+  ) values (
+    p_account,
+    (v_line.txn_date::timestamp at time zone 'Africa/Johannesburg'),
+    v_line.amount, 'EFT',
+    coalesce(v_line.reference, left(v_line.description, 60)),
+    v_line.description, 'bank', false, auth.uid(), p_line
+  ) returning id into v_payment;
+
+  update public.bank_statement_lines
+     set status = 'allocated', account_id = p_account, payment_id = v_payment,
+         placed_at = public.raptor_now(), placed_by = auth.uid()
+   where id = p_line;
+
+  return v_payment;
+end $$;
+
+create or replace function public.split_bank_line(p_line uuid, p_parts jsonb)
+returns integer
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  v_line public.bank_statement_lines;
+  v_part jsonb;
+  v_total numeric := 0;
+  v_count integer := 0;
+  v_account uuid;
+  v_amount numeric;
+  v_payment uuid;
+begin
+  if not public.may_record_payment() then
+    raise exception 'You are not allowed to record payments.' using errcode = '42501';
+  end if;
+
+  /* HELD WHILE IT IS CHECKED AND WRITTEN (Raptor H22, finance review). Read without a lock, two people pressing at the
+     same moment both passed the check below and both wrote: the same receipt split twice. */
+  select * into v_line from public.bank_statement_lines where id = p_line for update;
+  if v_line.id is null then raise exception 'That statement line no longer exists.'; end if;
+  if v_line.direction <> 'credit' then
+    raise exception 'Only money received can be split between accounts.';
+  end if;
+  if v_line.payment_id is not null or v_line.status = 'allocated' then
+    raise exception 'That receipt has already been placed.';
+  end if;
+
+  /*
+   * THE PARTS MUST ADD UP TO THE PAYMENT, EXACTLY, AND THIS IS THE RULE THE WHOLE FUNCTION IS
+   * FOR. Short, and money the bank received belongs to nobody and silently leaves the trust
+   * account unreconciled; over, and the firm has credited debtors with more than arrived and will
+   * remit clients for it. Neither is recoverable once a remittance has gone out, because
+   * account_payments has no delete.
+   *
+   * CHECKED BEFORE ANYTHING IS WRITTEN, so a split that does not balance creates no payments at
+   * all rather than three of five.
+   */
+  if p_parts is null or jsonb_array_length(p_parts) < 2 then
+    raise exception 'A split needs at least two accounts. Use Place it for a single account.';
+  end if;
+
+  for v_part in select * from jsonb_array_elements(p_parts) loop
+    v_amount := (v_part->>'amount')::numeric;
+    if v_amount is null or v_amount <= 0 then
+      raise exception 'Every part of a split has to be more than nothing.';
+    end if;
+    v_total := v_total + v_amount;
+  end loop;
+
+  if v_total <> v_line.amount then
+    raise exception 'The parts come to % and the payment was %. A split has to account for all of it.',
+      to_char(v_total, 'FM999999990.00'), to_char(v_line.amount, 'FM999999990.00');
+  end if;
+
+  /* AND EVERY ACCOUNT HAS TO EXIST, checked in the same pass and before the first insert. */
+  for v_part in select * from jsonb_array_elements(p_parts) loop
+    v_account := (v_part->>'account_id')::uuid;
+    if not exists (select 1 from public.debtor_accounts where id = v_account) then
+      raise exception 'One of those accounts no longer exists.';
+    end if;
+  end loop;
+
+  for v_part in select * from jsonb_array_elements(p_parts) loop
+    v_account := (v_part->>'account_id')::uuid;
+    v_amount := (v_part->>'amount')::numeric;
+
+    /*
+     * EACH PART IS AN ORDINARY PAYMENT. It arrives unapproved like every other, is split by the
+     * engine on approval, and carries the bank line so the five can be found together later.
+     * `details` keeps the bank's own words, which is what somebody reads when asking why a debtor
+     * was credited R900 out of a R5 000 deposit.
+     */
+    insert into public.account_payments (
+      account_id, received_at, amount, method, reference, details,
+      source, paid_to_client, created_by, bank_line_id
+    ) values (
+      v_account,
+      (v_line.txn_date::timestamp at time zone 'Africa/Johannesburg'),
+      v_amount, 'EFT',
+      coalesce(v_line.reference, left(v_line.description, 60)),
+      v_line.description, 'bank', false, auth.uid(), p_line
+    ) returning id into v_payment;
+
+    v_count := v_count + 1;
+  end loop;
+
+  /*
+   * THE LINE IS PLACED, AND ITS OWN payment_id STAYS NULL -- no single payment is the answer to
+   * "which payment is this line". The reverse link carries that, and the status is what keeps it
+   * off the suspense list.
+   */
+  update public.bank_statement_lines
+     set status = 'allocated', placed_at = public.raptor_now(), placed_by = auth.uid()
+   where id = p_line;
+
+  return v_count;
+end $$;
+
+create or replace function public.dispose_excess_credit(p_allocation uuid, p_disposal text, p_reason text, p_payable_to text default null::text, p_move_to uuid default null::uuid)
+returns uuid
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  v_a public.payment_allocations%rowtype;
+  v_status text;
+  v_out uuid;
+  v_months integer;
+  v_why text := nullif(btrim(coalesce(p_reason, '')), '');
+  v_until date;
+  v_company uuid;
+  v_from_case text;
+  v_to_case text;
+  v_received timestamptz;
+begin
+  if not public.may_approve_payment() then
+    raise exception 'You are not allowed to decide what happens to an overpayment.' using errcode = '42501';
+  end if;
+  if v_why is null then
+    raise exception 'Say why it is going that way.' using errcode = '22023';
+  end if;
+
+  /* HELD WHILE IT IS CHECKED AND WRITTEN (Raptor H22, finance review). Read without a lock, two people pressing at the
+     same moment both passed the check below and both wrote: two refunds, or two moved payments, of one overpayment. */
+  select * into v_a from public.payment_allocations where id = p_allocation for update;
+  if not found then raise exception 'That allocation no longer exists.' using errcode = 'P0002'; end if;
+  if coalesce(v_a.excess_credit, 0) <= 0 then
+    raise exception 'There is no overpayment on that receipt to decide about.' using errcode = '22023';
+  end if;
+  if v_a.excess_disposal is not null then
+    raise exception 'That overpayment has already been dealt with.' using errcode = '22023';
+  end if;
+
+  if v_a.payover_run_id is not null then
+    select status into v_status from public.payover_runs where id = v_a.payover_run_id;
+    if not public.payover_run_is_open(coalesce(v_status, 'paid')) then
+      raise exception 'That receipt is on a payover that has gone out. The credit belongs in the next run.'
+        using errcode = '22023';
+    end if;
+  end if;
+
+  if p_disposal = 'refund' then
+    if nullif(btrim(coalesce(p_payable_to, '')), '') is null then
+      raise exception 'Say who the refund is payable to.' using errcode = '22023';
+    end if;
+    insert into public.trust_payments_out (
+      account_id, kind, amount, payable_to, reason, instructed_by)
+    values (v_a.account_id, 'refund', v_a.excess_credit, btrim(p_payable_to), v_why, auth.uid())
+    returning id into v_out;
+
+  elsif p_disposal = 'moved' then
+    if p_move_to is null then
+      raise exception 'Say which account it moves to.' using errcode = '22023';
+    end if;
+    if p_move_to = v_a.account_id then
+      raise exception 'That is the account it is already on.' using errcode = '22023';
+    end if;
+    if not exists (select 1 from public.debtor_accounts where id = p_move_to) then
+      raise exception 'That account no longer exists.' using errcode = '22023';
+    end if;
+
+  elsif p_disposal = 'parked' then
+    /*
+     * PARKED IS A DECISION TO WAIT, NOT A DECISION ABOUT THE MONEY.
+     *
+     * The firm, on the small ones: "who are we going to pay five rand to? We're going to give the
+     * guy a call, and the costs are going to be already more than 20 rand." Refunding a sum smaller
+     * than the phone call costs more than it returns -- but the money is still the DEBTOR'S until
+     * somebody says otherwise, so nothing moves in the trust ledger here. It simply stops holding
+     * the payover run and gets a date to come back on.
+     */
+    select coalesce(parked_credit_months, 6) into v_months from public.firm_settings limit 1;
+    v_until := public.raptor_today() + (coalesce(v_months, 6) || ' months')::interval;
+
+  elsif p_disposal <> 'released' then
+    raise exception 'An overpayment is refunded, moved to another account, released to the client, or parked.'
+      using errcode = '22023';
+  end if;
+
+  update public.payment_allocations
+     set excess_disposal = p_disposal,
+         excess_decided_at = public.raptor_now(),
+         excess_decided_by = auth.uid(),
+         excess_moved_to = case when p_disposal = 'moved' then p_move_to end,
+         excess_parked_until = v_until,
+         excess_payment_out_id = v_out
+   where id = p_allocation;
+
+  /*
+   * A MOVE MOVES THE MONEY. It used to record where it should go and do nothing else: the credit
+   * stayed on the first account and nothing reached the second. The firm, 8 Oct: "If it's being
+   * moved to another account, then that will be allocated." So: the credit comes off the first
+   * account in the trust ledger, and lands on the second as an approved payment that the engine
+   * splits there like any other -- interest, costs, capital, commission. It is not new money: no
+   * second receipt fee (the firm's ruling) and no collection total counts it twice. Dated as the
+   * debtor paid it; the trust total does not move, because the money never left the bank.
+   */
+  if p_disposal = 'moved' then
+    select d.company_id, d.case_number into v_company, v_from_case
+      from public.debtor_accounts d where d.id = v_a.account_id;
+    select d.case_number into v_to_case from public.debtor_accounts d where d.id = p_move_to;
+    select p.received_at into v_received from public.account_payments p where p.id = v_a.payment_id;
+    insert into public.trust_creditor_entries (
+      party, company_id, account_id, amount, reason, payment_id, allocation_id)
+    values ('debtor', v_company, v_a.account_id, -v_a.excess_credit,
+      'Overpayment moved to ' || coalesce(v_to_case, 'another of the debtor''s accounts'),
+      v_a.payment_id, v_a.id);
+    insert into public.account_payments (
+      account_id, received_at, amount, method, reference, source, details, created_by,
+      approved_at, approved_by, allocated_on, moved_from_allocation_id
+    ) values (
+      p_move_to, coalesce(v_received, public.raptor_now()), v_a.excess_credit, 'Moved overpayment', v_from_case,
+      'moved', 'Overpayment moved from ' || coalesce(v_from_case, 'another account') || ': ' || v_why,
+      auth.uid(), public.raptor_now(), auth.uid(), public.raptor_today(), v_a.id
+    );
+  end if;
+
+  if v_a.payover_run_id is not null then
+    perform public.recompute_payover_run(v_a.payover_run_id);
+  end if;
+  return v_out;
+end $$;
+
+create or replace function public.take_parked_credit(p_allocation uuid, p_reason text)
+returns uuid
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  v_a public.payment_allocations%rowtype;
+  v_id uuid;
+  v_why text := nullif(btrim(coalesce(p_reason, '')), '');
+begin
+  if not public.has_capability('finance.view') then
+    raise exception 'Taking a parked credit is not yours to do.' using errcode = '42501';
+  end if;
+  if v_why is null then
+    raise exception 'Say why it is being taken.' using errcode = '22023';
+  end if;
+
+  /* HELD WHILE IT IS CHECKED AND WRITTEN (Raptor H22, finance review). Read without a lock, two people pressing at the
+     same moment both passed the check below and both wrote: the same parked credit taken to the firm twice. */
+  select * into v_a from public.payment_allocations where id = p_allocation for update;
+  if not found then raise exception 'That allocation no longer exists.' using errcode = 'P0002'; end if;
+  if v_a.excess_disposal is distinct from 'parked' then
+    raise exception 'That overpayment is not parked.' using errcode = '22023';
+  end if;
+  if v_a.excess_taken_at is not null then
+    raise exception 'That credit has already been taken.' using errcode = '22023';
+  end if;
+  /*
+   * IT WAITS OUT ITS PERIOD. The firm's instruction was "taken to the firm after a period" -- the
+   * period is the point. Taking it the day it is parked is keeping a debtor's money, not giving up
+   * on returning it, and the difference is the only thing that makes this defensible.
+   */
+  if v_a.excess_parked_until > public.raptor_today() then
+    raise exception 'That credit is parked until %. It cannot be taken before then.',
+      to_char(v_a.excess_parked_until, 'DD Mon YYYY') using errcode = '22023';
+  end if;
+
+  /*
+   * TWO ENTRIES, NOT AN EDIT. The ledger is append-only and has no update or delete policy at all
+   * -- check-financial-immutability exists to keep it that way. So the debtor's balance is reduced
+   * by a new negative entry and the firm's raised by a matching positive one, and the pair carries
+   * the allocation it came from. Nothing that was written is rewritten.
+   */
+  insert into public.trust_creditor_entries (party, account_id, allocation_id, amount, reason, created_by)
+  values ('debtor', v_a.account_id, p_allocation, -round(v_a.excess_credit, 2),
+          'Parked credit taken to the firm - ' || v_why, auth.uid());
+
+  insert into public.trust_creditor_entries (party, account_id, allocation_id, amount, reason, created_by)
+  values ('firm', v_a.account_id, p_allocation, round(v_a.excess_credit, 2),
+          'Parked credit taken to the firm - ' || v_why, auth.uid())
+  returning id into v_id;
+
+  update public.payment_allocations
+     set excess_taken_at = public.raptor_now(), excess_taken_by = auth.uid(), excess_taken_reason = v_why
+   where id = p_allocation;
+
+  return v_id;
+end $$;
+
+create or replace function public.return_parked_credit(p_allocation uuid, p_reason text)
+returns uuid
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  v_a public.payment_allocations%rowtype;
+  v_id uuid;
+  v_why text := nullif(btrim(coalesce(p_reason, '')), '');
+begin
+  if not public.has_capability('finance.view') then
+    raise exception 'Returning a parked credit is not yours to do.' using errcode = '42501';
+  end if;
+  if v_why is null then
+    raise exception 'Say why it is being given back.' using errcode = '22023';
+  end if;
+
+  /* HELD WHILE IT IS CHECKED AND WRITTEN (Raptor H22, finance review). Read without a lock, two people pressing at the
+     same moment both passed the check below and both wrote: the same credit given back twice. */
+  select * into v_a from public.payment_allocations where id = p_allocation for update;
+  if not found then raise exception 'That allocation no longer exists.' using errcode = 'P0002'; end if;
+  if v_a.excess_taken_at is null then
+    raise exception 'That credit was never taken, so there is nothing to give back.' using errcode = '22023';
+  end if;
+
+  /*
+   * THE DEBTOR CAME BACK. The firm takes a parked credit because nobody claimed it, and somebody
+   * claiming it afterwards is exactly the case this has to survive -- so it reverses, and reverses
+   * the same way it moved: two fresh entries, nothing rewritten.
+   */
+  insert into public.trust_creditor_entries (party, account_id, allocation_id, amount, reason, created_by)
+  values ('firm', v_a.account_id, p_allocation, -round(v_a.excess_credit, 2),
+          'Parked credit returned to the debtor - ' || v_why, auth.uid());
+
+  insert into public.trust_creditor_entries (party, account_id, allocation_id, amount, reason, created_by)
+  values ('debtor', v_a.account_id, p_allocation, round(v_a.excess_credit, 2),
+          'Parked credit returned to the debtor - ' || v_why, auth.uid())
+  returning id into v_id;
+
+  update public.payment_allocations
+     set excess_taken_at = null, excess_taken_by = null,
+         excess_taken_reason = 'Given back: ' || v_why
+   where id = p_allocation;
+
+  return v_id;
+end $$;
+
+create or replace function public.draw_from_trust(p_amount numeric, p_reference text, p_company uuid default null::uuid)
+returns uuid
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  v_id uuid;
+  v_held numeric;
+  v_drawable numeric;
+  v_ref text := nullif(btrim(coalesce(p_reference, '')), '');
+begin
+  -- BOTH TICKS. A drawing is made from the business side and moves trust money, so it needs the
+  -- business workspace AND the trust account -- the firm's ruling of 7 Oct 2026.
+  if not (public.has_capability('finance.view') and public.has_capability('business.view')) then
+    raise exception 'Drawing from the trust account needs both the trust and the business ticks.'
+      using errcode = '42501';
+  end if;
+  if coalesce(p_amount, 0) <= 0 then
+    raise exception 'A drawing is an amount, so it has to be more than nothing.' using errcode = '22023';
+  end if;
+  if v_ref is null then
+    raise exception 'Say which transfer this is.' using errcode = '22023';
+  end if;
+
+  -- THE FIRM DRAWS ONLY WHAT IS ITS OWN AND WHOSE CLIENT HAS BEEN PAID (10 Oct) -- see
+  -- firm_trust_split. Drawing more is a trust shortfall, refused here rather than found at a
+  -- reconciliation three weeks later.
+  /* ONE DRAWING AT A TIME (Raptor H22, finance review). Two measured at the same moment each fitted inside what the
+     firm may draw and together did not: a trust shortfall made of two honest transfers. */
+  perform pg_advisory_xact_lock(hashtextextended('trust_drawing', 0));
+  select s.held, s.drawable into v_held, v_drawable from public.firm_trust_split(p_company) s;
+  if p_amount > coalesce(v_drawable, 0) then
+    if p_amount <= coalesce(v_held, 0) then
+      /* Below nil when a receipt whose share was already drawn is reversed: the firm owes that back
+         first, so it may draw nothing -- said as nothing, not as a minus. */
+      raise exception 'The firm may draw % now. The rest of its % in trust waits until the clients it came from have been paid.',
+        case when coalesce(v_drawable, 0) > 0 then 'R ' || to_char(v_drawable, 'FM999999990.00') else 'nothing' end,
+        'R ' || to_char(v_held, 'FM999999990.00')
+        using errcode = '22023';
+    end if;
+    raise exception 'The firm has % in trust and this would draw %. Drawing more than is earned is a trust shortfall.',
+      to_char(coalesce(v_held, 0), 'FM999999990.00'), to_char(p_amount, 'FM999999990.00')
+      using errcode = '22023';
+  end if;
+
+  insert into public.trust_creditor_entries (party, company_id, amount, reason, created_by)
+  values ('firm', p_company, -round(p_amount, 2),
+          'Drawn to the business account - ' || v_ref, auth.uid())
+  returning id into v_id;
+  return v_id;
+end $$;

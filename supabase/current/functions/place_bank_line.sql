@@ -17,12 +17,17 @@ begin
     raise exception 'The trust account is not yours to place a receipt in.' using errcode = '42501';
   end if;
 
-  select * into v_line from public.bank_statement_lines where id = p_line;
+  /* HELD WHILE IT IS CHECKED AND WRITTEN (Raptor H22, finance review). Read without a lock, two people pressing at the
+     same moment both passed the check below and both wrote: two payments for one line on the bank statement, and the trigger that guards
+     the line keeps the first link quietly, so nothing said so. */
+  select * into v_line from public.bank_statement_lines where id = p_line for update;
   if v_line.id is null then raise exception 'That statement line no longer exists.'; end if;
   if v_line.direction <> 'credit' then
     raise exception 'Only money received can be placed against an account.';
   end if;
-  if v_line.payment_id is not null then
+  /* `status` as well as the link: a line that was SPLIT carries no single payment_id, and read on that alone it
+     could be placed whole on top of its own split. */
+  if v_line.payment_id is not null or v_line.status = 'allocated' then
     raise exception 'That receipt has already been placed.';
   end if;
   if not exists (select 1 from public.debtor_accounts where id = p_account) then

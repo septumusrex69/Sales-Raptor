@@ -20,7 +20,9 @@ begin
   if v_reason is null then
     raise exception 'Say why the payment is being reversed.' using errcode = '22023';
   end if;
-  select * into v_pay from public.account_payments where id = p_payment;
+  /* HELD WHILE IT IS CHECKED AND WRITTEN (Raptor H22, finance review). Read without a lock, two people pressing at the
+     same moment both passed the check below and both wrote: two copies of one payment in the approval queue. */
+  select * into v_pay from public.account_payments where id = p_payment for update;
   if not found then
     raise exception 'That payment no longer exists.' using errcode = 'P0002';
   end if;

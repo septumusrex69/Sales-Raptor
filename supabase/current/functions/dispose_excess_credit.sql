@@ -28,7 +28,9 @@ begin
     raise exception 'Say why it is going that way.' using errcode = '22023';
   end if;
 
-  select * into v_a from public.payment_allocations where id = p_allocation;
+  /* HELD WHILE IT IS CHECKED AND WRITTEN (Raptor H22, finance review). Read without a lock, two people pressing at the
+     same moment both passed the check below and both wrote: two refunds, or two moved payments, of one overpayment. */
+  select * into v_a from public.payment_allocations where id = p_allocation for update;
   if not found then raise exception 'That allocation no longer exists.' using errcode = 'P0002'; end if;
   if coalesce(v_a.excess_credit, 0) <= 0 then
     raise exception 'There is no overpayment on that receipt to decide about.' using errcode = '22023';

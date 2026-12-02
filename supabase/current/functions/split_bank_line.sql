@@ -22,7 +22,9 @@ begin
     raise exception 'You are not allowed to record payments.' using errcode = '42501';
   end if;
 
-  select * into v_line from public.bank_statement_lines where id = p_line;
+  /* HELD WHILE IT IS CHECKED AND WRITTEN (Raptor H22, finance review). Read without a lock, two people pressing at the
+     same moment both passed the check below and both wrote: the same receipt split twice. */
+  select * into v_line from public.bank_statement_lines where id = p_line for update;
   if v_line.id is null then raise exception 'That statement line no longer exists.'; end if;
   if v_line.direction <> 'credit' then
     raise exception 'Only money received can be split between accounts.';

@@ -611,7 +611,7 @@
   {
    "name": "dispose_excess_credit",
    "args": "p_allocation uuid, p_disposal text, p_reason text, p_payable_to text, p_move_to uuid",
-   "md5": "42bfd8cd7edb9cf0b86b77c2dd488ddb"
+   "md5": "04bb60b7a566c79973e4312e3d4abe3d"
   },
   {
    "name": "dispute_says_what_it_is_about",
@@ -621,7 +621,7 @@
   {
    "name": "draw_from_trust",
    "args": "p_amount numeric, p_reference text, p_company uuid",
-   "md5": "e54c3ee3a38b0d884fddbbfd10d81eaf"
+   "md5": "6763dfc48c7aceccfdba0e0d024049ed"
   },
   {
    "name": "duty_capabilities",
@@ -1176,7 +1176,7 @@
   {
    "name": "place_bank_line",
    "args": "p_line uuid, p_account uuid",
-   "md5": "400758990a7fe68c9b13f75e84c4f3fe"
+   "md5": "8d1b213fa23cf872e492999bcbb60cb3"
   },
   {
    "name": "portal_book",
@@ -1581,12 +1581,12 @@
   {
    "name": "return_parked_credit",
    "args": "p_allocation uuid, p_reason text",
-   "md5": "0918ac87176b2a639e21c11165fbe6ea"
+   "md5": "6924ad804eba5d9bfd4e8196c36cc5da"
   },
   {
    "name": "reverse_payment",
    "args": "p_payment uuid, p_reason text",
-   "md5": "a1ae3987451e59195d2aee2560ea4cfb"
+   "md5": "68a63bc4f912c1633ed6562fc99be7eb"
   },
   {
    "name": "reverse_payment_allocation",
@@ -1786,7 +1786,7 @@
   {
    "name": "split_bank_line",
    "args": "p_line uuid, p_parts jsonb",
-   "md5": "f0ed41abcedd28500cf57af20d80b193"
+   "md5": "d3e0c2243ff0c280e3c848cc423ae340"
   },
   {
    "name": "staging_clock_guard",
@@ -1861,7 +1861,7 @@
   {
    "name": "take_parked_credit",
    "args": "p_allocation uuid, p_reason text",
-   "md5": "0cbca1dd1e23681aa18d30585e703a6a"
+   "md5": "b8514abafac41ea61500e58a3fafb132"
   },
   {
    "name": "team_department_moves_members",
