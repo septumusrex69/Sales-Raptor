@@ -1,7 +1,7 @@
 {
  "deployment": "staging",
  "project": "kvkajxpremantdkhmjvb",
- "taken": "2026-12-01",
+ "taken": "2026-12-02",
  "functions": [
   {
    "name": "account_charge_basis",
@@ -106,7 +106,7 @@
   {
    "name": "allocate_payment",
    "args": "p_payment_id uuid",
-   "md5": "2a7b6501778fd6bff101571440c851d5"
+   "md5": "f5d57a9056763fd8556e5eb5ee9e13e1"
   },
   {
    "name": "allocate_payment_on_insert",
@@ -641,7 +641,7 @@
   {
    "name": "engine_balances",
    "args": "p_account uuid, p_exclude_payment uuid, p_interest_pending numeric",
-   "md5": "fcb3735c12bce751e2dd123c3cc33bf0"
+   "md5": "762643031eedb9a5c81868788299c26d"
   },
   {
    "name": "expected_from_promises",
@@ -996,7 +996,7 @@
   {
    "name": "open_interest",
    "args": "p_account uuid, p_as_at date, p_exclude_payment uuid",
-   "md5": "0f95354988e4bc25cfb7fbbb14cce49b"
+   "md5": "121b6f13e6b0af41fd1385f192af4ed9"
   },
   {
    "name": "overpayments_kept",
@@ -1211,7 +1211,7 @@
   {
    "name": "preview_allocation",
    "args": "p_account uuid, p_amount numeric, p_paid_to_client boolean, p_as_at date, p_exclude_payment uuid",
-   "md5": "dbdf9e35c56df970047c9d92cfc0b10b"
+   "md5": "7e98bc565f2985bf10ab54495748f856"
   },
   {
    "name": "profile_has_finance",
@@ -1682,6 +1682,11 @@
    "name": "set_swordfish_holding",
    "args": "p_amount numeric, p_reason text",
    "md5": "d1825c6461e9a869c997bc0d11919bb0"
+  },
+  {
+   "name": "set_swordfish_opening",
+   "args": "p_account uuid, p_interest_left numeric, p_costs_left numeric, p_capital_left numeric, p_as_at date",
+   "md5": "3790eb8e047d4e3fa2adbf157fd96400"
   },
   {
    "name": "set_trust_opening_balance",

@@ -1,4 +1,4 @@
--- LIVE on staging (kvkajxpremantdkhmjvb), taken 2026-12-01 with pg_get_functiondef. GENERATED: do not edit.
+-- LIVE on staging (kvkajxpremantdkhmjvb), taken 2026-12-02 with pg_get_functiondef. GENERATED: do not edit.
 -- To change it, write a migration, apply it, mirror it into supabase/schema.sql, and run
 -- scripts/db-snapshot/snapshot.sh again.
 
@@ -39,6 +39,10 @@ begin
    where a.account_id = p_account
      and (p_exclude_payment is null or a.payment_id <> p_exclude_payment)
      and a.status <> 'reversed';
+  /* AND WHAT SWORDFISH HAD ALREADY TAKEN (Raptor H22). A payment Swordfish paid over has no allocation here, so
+     nothing above knows it happened: the account opened owing every rand of interest it ever earned. The opening
+     position (set_swordfish_opening) records what Swordfish took; nought on every account Raptor opened itself. */
+  interest := interest - coalesce(v_acct.swordfish_interest_taken, 0);
 
   /* Costs INCLUDING VAT -- the firm's decision 1 -- with fees raised above the items 1-7 ceiling
      (billed = false) left out, because those may not be recovered, and cancelled fees left out
@@ -74,6 +78,8 @@ begin
      and a.status <> 'reversed';
   /* An account that has already been paid more costs than the ceiling now allows owes no more of
      them; it must never read as a negative and pull the split the other way. */
+  /* Less what Swordfish had taken of them, on the same footing as an allocation (Raptor H22, above). */
+  costs := costs - coalesce(v_acct.swordfish_costs_taken, 0);
   costs := greatest(0, costs);
 
   capital := greatest(coalesce(v_acct.capital_outstanding, v_acct.capital_handed_over, 0), 0);

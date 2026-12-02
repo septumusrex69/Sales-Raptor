@@ -1,4 +1,4 @@
--- LIVE on staging (kvkajxpremantdkhmjvb), taken 2026-12-01 with pg_get_functiondef. GENERATED: do not edit.
+-- LIVE on staging (kvkajxpremantdkhmjvb), taken 2026-12-02 with pg_get_functiondef. GENERATED: do not edit.
 -- To change it, write a migration, apply it, mirror it into supabase/schema.sql, and run
 -- scripts/db-snapshot/snapshot.sh again.
 
@@ -177,6 +177,9 @@ begin
    where a.account_id = p_account
      and a.status <> 'reversed'
      and (p_exclude_payment is null or a.payment_id <> p_exclude_payment);
+  /* Fees Swordfish collected are collected money too (Raptor H22): they hold their place under the ceiling exactly
+     as fees a Raptor payment took do. */
+  v_costs_taken := v_costs_taken + coalesce(v_acct.swordfish_costs_taken, 0);
   v_recoverable := greatest(0, least(v_accrued, v_ceiling - v_posted_recoverable - v_costs_taken));
 
   /* `days` IS THE EXCLUSIVE OFFSET, so from_day + days is the last day covered -- p_as_at. The

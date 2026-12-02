@@ -80,8 +80,8 @@ Stephan asked for a review of the finance section, then (1 Dec): *"fix everythin
 Swordfish ... Reversing a payment, yeah, figure that out. And the receipt fee, figure that out."* Two migrations are on
 **staging** and mirrored; **nothing was written to production**, nothing deployed.
 
-**PRODUCTION NEEDS BOTH MIGRATIONS BEFORE OR WITH THIS CODE** (they are at the end of `schema.sql`):
-`h22_finance_review_engine` and `h22_fee_is_written_once`. The code runs without the second (chargeEngine falls back to
+**PRODUCTION NEEDS THE THREE MIGRATIONS BEFORE OR WITH THIS CODE** (they are at the end of `schema.sql`):
+`h22_finance_review_engine`, `h22_fee_is_written_once` and `h22_swordfish_opening_position`. The code runs without the second (chargeEngine falls back to
 the plain insert where the basis has no `fee_count`); the first is database-only.
 
 - **A typed amount is read one way (`readRand`, `money.ts`) and one box says what it read (`AmountInput`).** The payment
@@ -112,24 +112,26 @@ the plain insert where the basis has no `fee_count`); the first is database-only
   overpayments, call-outcome, repayment-calculator, account-whatsapp, debtor-proposal-staff. **The full browser run was
   not done.**
 
-**OPEN -- STEPHAN'S DECISION, AND IT MATTERS BEFORE THE CUT-OVER: THE ENGINE DOES NOT COUNT SWORDFISH'S PAYMENTS.**
-Found measuring the app's "To settle" against the engine's. On **DCR2181** the account page says **R2 986,74**
-(capital + interest + fees - R10 000 paid in Swordfish). `engine_balances` nets only `payment_allocations`, and a
-payment marked `paid_over_in_swordfish` has none, so the engine holds **R12 986,74** owing (interest 5 707,19, costs
-786,18, capital 6 493,37 -- `capital_outstanding` never came down). `preview_allocation` of the R2 986,74 the debtor
-would be quoted: R1 493,37 to interest, R1 493,37 to capital, **R10 000 still owing afterwards**. Every imported account
-with Swordfish payments would split its first Raptor payment this way. It needs a rule for what Swordfish's payments
-paid (interest, costs, capital) -- the import carries only the amounts. Options to put to him: (a) replay each Swordfish
-payment through the 50/50 split as the engine would have split it, unposted, to arrive at what is left of each;
-(b) import Swordfish's own closing capital / interest / fees per account as the opening position
-(docs/debt-collection-model.md says three figures) and let the engine start from those; (c) leave it and never take a
-Raptor payment on an account with Swordfish payments until (a) or (b). Recommend (b) where Swordfish can export the three
-figures, (a) otherwise. Nothing was changed.
-
-**"ONE CALCULATION OF WHAT AN ACCOUNT OWES" WAS NOT BUILT, and should not be until the item above is decided:** pointing
-the account page at the engine's figure today would show R12 986,74 on DCR2181. What was done: the rounding now agrees.
-What staging shows after it (28 accounts with a current stored balance): 24 agree, 3 are a cent apart (the open
-interest period -- the browser adds floats, the database numerics), 1 is DCR2181.
+**THE ENGINE STARTS WHERE SWORDFISH STOPPED -- BUILT ON STAGING, AND THE IMPORT STILL HAS TO CALL IT (2 Dec).**
+Found measuring the app's "To settle" against the engine's: `engine_balances` netted only `payment_allocations`, and a
+payment marked `paid_over_in_swordfish` has none, so on **DCR2181** the page said R2 986,74 and the engine R12 986,74.
+Stephan, 2 Dec: *"Swordfish we will import what has been taken, what is left of interest, what is left of the fees,
+what is left of the capital."* Migration `h22_swordfish_opening_position` (staging, mirrored, snapshot refreshed):
+`debtor_accounts.swordfish_interest_taken` / `swordfish_costs_taken` / `swordfish_opening_on`, counted by
+`engine_balances`, `open_interest`, `allocate_payment` and `preview_allocation` beside the allocations; and
+**`set_swordfish_opening(account, interest_left, costs_left, capital_left, as_at)`** (Administrator with finance.view),
+which posts interest to the opening day and records what Swordfish must have taken for the engine to come out at
+exactly those figures. Nought on every other account, so nothing changed for them. Tried on DCR2181 in a rolled-back
+transaction (1 200 / 286,74 / 1 500 in, the same out). **NO OPENING HAS BEEN SET ON ANY ACCOUNT**, DCR2181 included:
+its Swordfish figures have not been given.
+- **STILL TO BUILD when the export arrives:** `swordfishImport.ts` calls `set_swordfish_opening` per account from the
+  export's "left" columns (fees VAT INCLUDED -- check what the export means), and stops setting `capital_outstanding`
+  to the capital handed over (line ~848) for those accounts. Report `raptor_interest` / `raptor_costs` beside
+  Swordfish's where they differ: the difference is the firm's to look at, not ours to correct.
+- **The account PAGE still works its own balance** (computeBalance: capital + interest + fees - payments). Where
+  Swordfish's figures and that arithmetic differ, the page and the engine will differ by the same amount. That is
+  the "one calculation" item, and it can now be done: the engine's figure is right once an opening is set.
+- `account_money_position` (the "What is left to take" panel) does not know about the opening yet.
 
 **Smaller, not done:** `fee_split` / `payment_split` still order fees on `date(incurred_at)` (UTC); `fee_split` is
 granted to every signed-in user with no capability check; the dead marginal-band path in `allocate_payment` /

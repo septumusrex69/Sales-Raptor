@@ -256,6 +256,35 @@ check('...not VAT on the rounded fee', /round\(fee_excl \* p_vat, 2\)/.test(spli
     settle.length > 300 && /\* \(1 \+ coalesce\(p_vat, 0\)\), 2\) - fee_excl;/.test(settle) && !/round\(fee_excl \* p_vat, 2\)/.test(settle))
 }
 
+/* THE ENGINE STARTS WHERE SWORDFISH STOPPED (Raptor H22; Stephan, 2 Dec: "we will import what has been taken, what is
+   left of interest, what is left of the fees, what is left of the capital"). A payment Swordfish paid over has no
+   allocation, so the engine held everything an imported account ever earned as still owing -- R12 986,74 on an
+   account whose page said R2 986,74. */
+ok('what Swordfish took of the interest is counted beside the allocations',
+  /interest := interest - coalesce\(v_acct\.swordfish_interest_taken, 0\);/.test(balances))
+ok('...and of the fees, before the floor at nought',
+  balances.indexOf('costs := costs - coalesce(v_acct.swordfish_costs_taken, 0);') > 0
+  && balances.indexOf('costs := costs - coalesce(v_acct.swordfish_costs_taken, 0);') < balances.lastIndexOf('costs := greatest(0, costs);'))
+ok('fees Swordfish collected hold their place under the in duplum ceiling',
+  /v_costs_taken := v_costs_taken \+ coalesce\(v_acct\.swordfish_costs_taken, 0\);/.test(lastFn('open_interest')))
+ok('...and count as already settled when a payment\'s fees are shared out',
+  /v_costs_taken := v_costs_taken \+ coalesce\(v_acct\.swordfish_costs_taken, 0\);/.test(allocate))
+{
+  const opening = lastFn('set_swordfish_opening')
+  ok('set_swordfish_opening is in the schema', opening.length > 800)
+  ok('...an Administrator with the trust account only', /current_user_role\(\) is distinct from 'Administrator' or not public\.has_capability\('finance\.view'\)/.test(opening))
+  ok('...refused once Raptor has split a payment on the account',
+    opening.indexOf('Raptor has already split a payment on this account') > 0
+    && opening.indexOf('Raptor has already split a payment on this account') < opening.indexOf('set swordfish_interest_taken = 0'))
+  ok('...interest is posted to the opening day before anything is measured',
+    opening.indexOf('accrue_interest_to(p_account, v_day, null)') > 0
+    && opening.indexOf('accrue_interest_to(p_account, v_day, null)') < opening.indexOf('from public.engine_balances(p_account, null)'))
+  ok('...and what was taken is the engine\'s own figure less what Swordfish says is left',
+    /swordfish_interest_taken = round\(b\.interest - p_interest_left, 2\)/.test(opening)
+    && /swordfish_costs_taken = round\(b\.costs - p_costs_left, 2\)/.test(opening)
+    && /capital_outstanding = round\(p_capital_left, 2\)/.test(opening))
+}
+
 /* A REPLAY SPLITS A PAYMENT THE WAY IT WAS SPLIT (Raptor H22). The payment that paid an account up is "received on
    the day it closed"; replayed after another payment was reversed, it came back as the debtor's credit. */
 ok('the replay notes which payments were split as open, before it removes them',

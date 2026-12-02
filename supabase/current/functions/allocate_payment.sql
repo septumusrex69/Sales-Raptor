@@ -1,4 +1,4 @@
--- LIVE on staging (kvkajxpremantdkhmjvb), taken 2026-12-01 with pg_get_functiondef. GENERATED: do not edit.
+-- LIVE on staging (kvkajxpremantdkhmjvb), taken 2026-12-02 with pg_get_functiondef. GENERATED: do not edit.
 -- To change it, write a migration, apply it, mirror it into supabase/schema.sql, and run
 -- scripts/db-snapshot/snapshot.sh again.
 
@@ -132,6 +132,10 @@ begin
     from public.payment_allocations a
    where a.account_id = v_acct.id and a.status <> 'reversed'
      and a.payment_id is distinct from p_payment_id;
+  /* What Swordfish took before the cut-over counts as taken (Raptor H22): fee_split settles the oldest fees with it,
+     as it does with what earlier Raptor payments took. */
+  v_interest_retained := v_interest_retained + coalesce(v_acct.swordfish_interest_taken, 0);
+  v_costs_taken := v_costs_taken + coalesce(v_acct.swordfish_costs_taken, 0);
 
   select * into k from public.fee_split(
     v_acct.id, p_payment_id, s.fee_full_excl + s.fee_full_vat, v_day, v_costs_taken, s.to_costs, 0);
