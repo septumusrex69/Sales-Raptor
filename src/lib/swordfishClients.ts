@@ -162,4 +162,50 @@ export const SWORDFISH_CLIENTS: SwordfishClientSpec[] = [
     verified:
       "285 accounts checked against the mandate, 60 (21%) on the wrong rate \u2014 50 under-charged, 10 over-charged. Imported as-billed and flagged, not restated.",
   },
+  {
+    name: "Prime Medical Casualty Group",
+    note:
+      "Parent only, set up in Raptor from the signed mandate before its book came across (Raptor H22, 2 Dec). Two branches, each with its own book and its own remittance (Stephan/Rinda: \"They get seperate remittances but its going to the same contact persons\"). Swordfish's commission column is blank on all 7 178 accounts, so the mandate's flat 25% is the only rate there is.",
+    industry: "Medical",
+    commissionBands: {
+      source: "Signed mandate, 12 October 2023",
+      bands: [{ upTo: null, rate: 0.25 }],
+    },
+    children: [
+      {
+        name: "Prime Medical Casualty Group \u2014 Pretoria East",
+        swordfish: ["Prime Medical Casualty Group - Pretoria"],
+        /* Swordfish's own rate column is blank on every account; the mandate's 25% is the rate charged. */
+        commissionByPrefix: { "PMC": 0.25 },
+        industry: "Medical",
+        commissionBands: {
+          source: "Signed mandate, 12 October 2023",
+          bands: [{ upTo: null, rate: 0.25 }],
+        },
+      },
+      {
+        name: "Prime Medical Casualty Group \u2014 Springs",
+        swordfish: ["Prime Medical Casualty Group - Springs"],
+        /* Swordfish's own rate column is blank on every account; the mandate's 25% is the rate charged. */
+        commissionByPrefix: { "PMS": 0.25 },
+        industry: "Medical",
+        commissionBands: {
+          source: "Signed mandate, 12 October 2023",
+          bands: [{ upTo: null, rate: 0.25 }],
+        },
+      },
+    ],
+  },
+  {
+    name: "Bernard Tjallinks",
+    note:
+      "Swordfish calls it \"Bernard Tjallinks Inc\"; the signed mandate is with Bernard Tjallinks himself (no registration number), which is the name it was set up under in Raptor (Raptor H22, 2 Dec). Swordfish's commission column is blank on all 399 accounts.",
+    swordfish: ["Bernard Tjallinks Inc"],
+        /* Swordfish's own rate column is blank on every account; the mandate's 25% is the rate charged. */
+        commissionByPrefix: { "BTI": 0.25 },
+    commissionBands: {
+      source: "Signed mandate, 6 February 2024",
+      bands: [{ upTo: null, rate: 0.25 }],
+    },
+  },
 ]
