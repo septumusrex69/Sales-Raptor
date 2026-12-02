@@ -39,6 +39,10 @@ const line = (o) => ({
   account_override: null, account_override_set: false, account_override_reason: null,
   client_override: null, client_override_set: false, client_override_reason: null,
   payover_run_id: o.run ?? null,
+  /* THE DAY THE LINE COUNTS ON (S20): clerk_commission_lines returns it since payment_cycle_day decided the period.
+     Without it the mapper reads null, which means "a trust receipt not approved yet" -- so the R10 000 earned nothing
+     and this file failed from Handover 19 on, on a statement that was right. */
+  counts_on: o.on,
 })
 const LINES = [
   line({ id: '1', on: '2026-10-15', amount: 10000, ptc: false, rate: 0.3, company: 'c1', client: 'Kestrel Insurance' }),

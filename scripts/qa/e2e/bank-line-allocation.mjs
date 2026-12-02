@@ -43,7 +43,10 @@ const server = await startServer()
 const browser = await chromium.launch()
 try {
   const { context, page } = await signedInPage(browser, ADMIN, handlers, [])
-  await page.goto(`http://127.0.0.1:${PORT}/trust/exceptions`, { waitUntil: 'domcontentloaded' })
+  /* EVERY SECTION OF "To sort" IS A TILE THAT OPENS since S21 (Stephan, 9 Nov: "you click on the suspense and it
+     opens it"), folded until then. This went to the bare page and waited twenty seconds for a list that was there
+     and hidden. A link that names its section opens it: that is how mail the firm sends points at one. */
+  await page.goto(`http://127.0.0.1:${PORT}/trust/exceptions#lines`, { waitUntil: 'domcontentloaded' })
   await page.getByTestId('lines-to-allocate-heading').waitFor({ timeout: 20000 })
   const rows = page.getByTestId('line-to-allocate')
   await rows.first().waitFor({ timeout: 20000 })

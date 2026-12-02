@@ -53,7 +53,10 @@ const server = await startServer()
 const browser = await chromium.launch()
 try {
   const { context, page } = await signedInPage(browser, ADMIN, handlers, [])
-  await page.goto(`http://127.0.0.1:${PORT}/trust/exceptions`, { waitUntil: 'domcontentloaded' })
+  /* EVERY SECTION OF "To sort" IS A TILE THAT OPENS since S21 (Stephan, 9 Nov: "you click on the suspense and it
+     opens it"), folded until then. This went to the bare page and waited twenty seconds for a list that was there
+     and hidden. A link that names its section opens it: that is how mail the firm sends points at one. */
+  await page.goto(`http://127.0.0.1:${PORT}/trust/exceptions#overpayments`, { waitUntil: 'domcontentloaded' })
   const decide = page.getByRole('button', { name: 'Decide it' })
   await decide.first().waitFor({ timeout: 20000 })
   t.check('both overpayments are listed', await decide.count(), 2)
