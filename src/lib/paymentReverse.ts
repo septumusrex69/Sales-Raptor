@@ -24,6 +24,12 @@ export interface ReverseTarget {
   /** The run that carried it, if any, and where that run stands. */
   runInvoice: string | null
   runStatus: string | null
+  /**
+   * HOW THE ACCOUNT WAS CLOSED, where it was closed as paid up or settled -- null otherwise. Reversing an approved
+   * payment on such an account leaves what it had paid owing again, so the box asks what happens to the account
+   * (Stephan, 2 Dec: "do you want to put this account back or should it remain closed? And reason").
+   */
+  closedAs: 'paid_up' | 'settled' | null
 }
 
 export async function fetchReverseTarget(paymentId: string): Promise<ReverseTarget> {
@@ -52,7 +58,10 @@ export async function fetchReverseTarget(paymentId: string): Promise<ReverseTarg
     runInvoice = (r as { invoice_number?: string } | null)?.invoice_number ?? null
     runStatus = (r as { status?: string } | null)?.status ?? null
   }
+  const { data: acct } = await supabase.from('debtor_accounts').select('ended_as').eq('id', p.account_id).maybeSingle()
+  const endedAs = (acct as { ended_as?: string | null } | null)?.ended_as ?? null
   return {
+    closedAs: endedAs === 'paid_up' || endedAs === 'settled' ? endedAs : null,
     paymentId: p.id, accountId: p.account_id, amount: Number(p.amount), receivedOn: firmDay(String(p.received_at)),
     paidToClient: !!p.paid_to_client, fromStatement, swordfish: !!p.paid_over_in_swordfish,
     approved: !!p.approved_at, reversedOn: p.reversed_at, runInvoice, runStatus,
@@ -64,6 +73,23 @@ export async function fetchReverseTarget(paymentId: string): Promise<ReverseTarg
  * PTC"). The copy waits in the approval queue as the other kind; a receipt off the statement cannot
  * become a PTC, and the database says so.
  */
+/**
+ * DOES THIS REVERSAL HAVE TO ASK ABOUT THE ACCOUNT? An approved payment, on an account closed as paid up or settled:
+ * the money it stood for is owing again. One still waiting for approval never came off the debt, so nothing is.
+ * Pure, so a check can hold it.
+ */
+export function asksAboutClosedAccount(t: Pick<ReverseTarget, 'approved' | 'closedAs'>): boolean {
+  return t.approved && t.closedAs !== null
+}
+
+/** Write down what was decided about a closed account after a reversal on it, and put it back where that was it. */
+export async function decideClosedAccount(accountId: string, putBack: boolean, reason: string): Promise<void> {
+  const { error } = await supabase.rpc('closed_account_after_reversal', {
+    p_account: accountId, p_put_back: putBack, p_reason: reason,
+  })
+  if (error) throw new Error(error.message)
+}
+
 export async function reverseSwitchingSide(paymentId: string, reason: string, toPtc: boolean): Promise<void> {
   const { error } = await supabase.rpc('reverse_payment_switching_side', {
     p_payment: paymentId, p_reason: reason, p_paid_to_client: toPtc,

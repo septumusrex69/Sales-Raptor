@@ -494,6 +494,11 @@
    "md5": "8362bb473e80fd223acd7c6ac31843ad"
   },
   {
+   "name": "closed_account_after_reversal",
+   "args": "p_account uuid, p_put_back boolean, p_reason text",
+   "md5": "2e92f8c7b3aed3eea72acdf032f360e9"
+  },
+  {
    "name": "collections_by_payover",
    "args": "",
    "md5": "5e3765c37221012431d0e1f8f34c0cd8"

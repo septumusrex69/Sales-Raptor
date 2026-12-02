@@ -80,8 +80,9 @@ Stephan asked for a review of the finance section, then (1 Dec): *"fix everythin
 Swordfish ... Reversing a payment, yeah, figure that out. And the receipt fee, figure that out."* Two migrations are on
 **staging** and mirrored; **nothing was written to production**, nothing deployed.
 
-**PRODUCTION NEEDS THE THREE MIGRATIONS BEFORE OR WITH THIS CODE** (they are at the end of `schema.sql`):
-`h22_finance_review_engine`, `h22_fee_is_written_once` and `h22_swordfish_opening_position`. The code runs without the second (chargeEngine falls back to
+**PRODUCTION NEEDS THE FOUR MIGRATIONS BEFORE OR WITH THIS CODE** (they are at the end of `schema.sql`):
+`h22_finance_review_engine`, `h22_fee_is_written_once`, `h22_swordfish_opening_position` and
+`h22_closed_account_after_reversal`. The code runs without the second (chargeEngine falls back to
 the plain insert where the basis has no `fee_count`); the first is database-only.
 
 - **A typed amount is read one way (`readRand`, `money.ts`) and one box says what it read (`AmountInput`).** The payment
@@ -96,7 +97,13 @@ the plain insert where the basis has no `fee_count`); the first is database-only
   them; `allocate_payment` and `settlement_for_payment` honour it through the transaction-local settings
   `raptor.replay_open` / `raptor.replay_settlement`). Reproduced on staging first: reversing another payment on a
   closed account turned the R200 that paid it up into R200 of debtor's credit; a paid settlement did the same.
-  **Not decided: whether a reversal on a closed account should reopen it** -- today it stays closed while owing again.
+  **A reversal on a closed account ASKS (Stephan, 2 Dec: "do you want to put this account back or should it remain
+  closed? And reason").** Migration `h22_closed_account_after_reversal`: `closed_account_after_reversal(account,
+  put_back, reason)`, payment.reverse only, only after a payment on an account closed paid up / settled has been
+  reversed. Put back clears the ending, stops the paid-up letter and leaves it on nobody's desk; either answer is a
+  note on the account. `ReversePaymentModal` asks, with no answer pre-chosen. **Not done:** the credit bureau removal
+  task the close raised is left as it is; a settled account's `account_settlements` row stays 'paid'; and the question
+  is asked only where the reversed payment was approved and the account is paid up or settled (not written off).
 - **The item 9 tariff is read on the Johannesburg day**, not `received_at::date` (UTC, the day before for a
   hand-captured payment).
 - **A fee is measured and written as one step** (`account_charge_basis` returns the billed-fee count and the VAT rate;
