@@ -88,7 +88,7 @@ export interface NarrativeInput {
    * answer. `on` is when it was put up, approved or closed, as the state makes relevant.
    */
   settlement?: {
-    state: 'proposed' | 'approved' | 'lapsed' | 'declined' | 'withdrawn' | 'paid'
+    state: 'proposed' | 'approved' | 'lapsed' | 'declined' | 'withdrawn' | 'paid' | 'defaulted'
     amount: number
     proposedOn: string
     approvedOn?: string | null
@@ -284,6 +284,11 @@ function whatHappened(input: NarrativeInput): string {
   }
   if (st?.state === 'lapsed') {
     return `The debtor did not pay the settlement of ${money(st.amount)} arranged${st.expiresOn ? ` for ${onDate(st.expiresOn)}` : ''}.`
+  }
+  /* PAYMENT DEFAULT (Stephan, 3 Dec): "the client needs to be informed ... he defaulted on the settlement." */
+  if (st?.state === 'defaulted') {
+    return `The debtor's payment towards the settlement of ${money(st.amount)} was reversed, so the settlement was not honoured. `
+      + 'The full balance is owing again and we are proceeding for it.'
   }
   if (st?.state === 'paid') {
     return `The debtor paid the settlement of ${money(st.amount)} in full and the account is closed as settled.`

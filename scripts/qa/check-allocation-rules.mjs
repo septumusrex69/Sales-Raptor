@@ -302,7 +302,8 @@ ok('the VAT rate reaches the browser', queue.includes('vat_rate numeric')
  * about which fee a payment paid.
  */
 ok('the costs pool is split oldest fee first',
-  /order by date\(r\.incurred_at\), r\.sk, r\.incurred_at, r\.id/.test(feeSplit))
+  /* On the firm's day since Raptor H22 (3 Dec): date(incurred_at) was the UTC day. */
+  /order by \(r\.incurred_at at time zone 'Africa\/Johannesburg'\)::date, r\.sk, r\.incurred_at, r\.id/.test(feeSplit))
 /*
  * AND THE FEE THIS PAYMENT RAISES IS DATED THE DAY THE MONEY ARRIVED, not forced last.
  *
@@ -315,7 +316,7 @@ ok('the costs pool is split oldest fee first',
  * receipt, after whatever else was charged that day.
  */
 ok('the receipt fee this payment raises is dated the day the money arrived',
-  /coalesce\(p_new_fee_day, public\.raptor_today\(\)\)::timestamptz/.test(feeSplit)
+  /\(coalesce\(p_new_fee_day, public\.raptor_today\(\)\)::timestamp at time zone 'Africa\/Johannesburg'\)/.test(feeSplit)
   && /select 1, '0{8}-/.test(feeSplit))
 /* AND THE RECOVERABLE RULE IS THE ENGINE'S. engine_balances gathers the pool with fee_stands() and
    `billed is not false`, and it is that pool to_costs came out of; the money position view's
