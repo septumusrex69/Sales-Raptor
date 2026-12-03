@@ -51,11 +51,28 @@ export function addressee(lines: string[]): ParagraphBlock {
   return para(lines.filter((x) => x.trim()).join('\n'), { spacing: { after: 4 } })
 }
 
-/** The title, and the one line that says what kind of demand this is. */
+/**
+ * Who it is to, with the number that identifies them BESIDE the name (Stephan, 3 Dec: "Johannes Petrus van der
+ * Westhuizen, identity number ..., not at the top, because his name is already there").
+ *
+ * THE NUMBER IS A SPAN OF ITS OWN, AND IT ENDS ITS LABEL WITH A COLON. 97% of the book has no identity number, and a
+ * span that is a label and an unanswered optional field is removed whole (messageTemplates.withoutOptional) -- comma,
+ * label and all -- so the line reads "Johannes van der Westhuizen" and never "Johannes van der Westhuizen, Identity
+ * number:". Written as one span with the name, the name would go with it.
+ */
+export function addresseeWithNumber(name: string, label: string, field: string, delivery?: string): ParagraphBlock {
+  return para([
+    { text: name, bold: true },
+    { text: `, ${label}: ${field}` },
+    ...(delivery ? [{ text: `\n${delivery}` }] : []),
+  ], { spacing: { after: 5 } })
+}
+
+/** The title in the middle of the page, and the one line under it that says what kind of notice this is. */
 export function title(text: string, subtitle?: string): Block[] {
   return [
-    { kind: 'heading', level: 1, spans: [{ text, size: TITLE_PT }], spacing: { after: subtitle ? 1.5 : 4 } },
-    ...(subtitle ? [para([{ text: subtitle, bold: true }], { spacing: { after: 4 } })] : []),
+    { kind: 'heading', level: 1, align: 'center', spans: [{ text, size: TITLE_PT }], spacing: { after: subtitle ? 1.5 : 4 } },
+    ...(subtitle ? [para([{ text: subtitle, bold: true }], { align: 'center', spacing: { after: 5 } })] : []),
   ]
 }
 
@@ -311,9 +328,8 @@ export function section129Letter(who: 'individual' | 'company'): LetterDocument 
 
   return formatted([
     referenceLine(['{{today}}', 'Our reference: {{case_number}}', 'Account: {{account_number}}']),
-    addressee([co ? 'The Directors / {{debtor_name}}' : '{{debtor_name}}', 'By email, with notification by SMS']),
-    /* Its own paragraph, so it leaves whole where the book has no number. */
-    para(co ? 'Registration number: {{debtor_reg_no}}' : 'Identity number: {{debtor_id_masked}}', { spacing: { after: 4 } }),
+    co ? addresseeWithNumber('The Directors / {{debtor_name}}', 'Registration number', '{{debtor_reg_no}}', 'By email, with notification by SMS')
+      : addresseeWithNumber('{{debtor_name}}', 'Identity number', '{{debtor_id_masked}}', 'By email, with notification by SMS'),
     ...title('NOTICE IN TERMS OF SECTION 129(1)(a)', 'Read with section 130 of the National Credit Act 34 of 2005'),
     para(w.dear),
     para('We act on behalf of {{client_name}}, the creditor, and are duly authorised to issue this notice. This is a '

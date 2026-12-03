@@ -33,6 +33,7 @@
    {
     "kind": "heading",
     "level": 1,
+    "align": "center",
     "spans": [
      {
       "text": "LETTER OF DEMAND",
@@ -51,8 +52,9 @@
       "bold": true
      }
     ],
+    "align": "center",
     "spacing": {
-     "after": 4
+     "after": 5
     }
    },
    {
@@ -590,27 +592,24 @@
     "kind": "paragraph",
     "spans": [
      {
-      "text": "{{debtor_name}}\nBy email, with notification by SMS"
-     }
-    ],
-    "spacing": {
-     "after": 4
-    }
-   },
-   {
-    "kind": "paragraph",
-    "spans": [
+      "text": "{{debtor_name}}",
+      "bold": true
+     },
      {
-      "text": "Identity number: {{debtor_id_masked}}"
+      "text": ", Identity number: {{debtor_id_masked}}"
+     },
+     {
+      "text": "\nBy email, with notification by SMS"
      }
     ],
     "spacing": {
-     "after": 4
+     "after": 5
     }
    },
    {
     "kind": "heading",
     "level": 1,
+    "align": "center",
     "spans": [
      {
       "text": "FINAL NOTICE",
@@ -629,8 +628,9 @@
       "bold": true
      }
     ],
+    "align": "center",
     "spacing": {
-     "after": 4
+     "after": 5
     }
    },
    {
@@ -1167,27 +1167,24 @@
     "kind": "paragraph",
     "spans": [
      {
-      "text": "{{debtor_name}}\nBy email"
-     }
-    ],
-    "spacing": {
-     "after": 4
-    }
-   },
-   {
-    "kind": "paragraph",
-    "spans": [
+      "text": "{{debtor_name}}",
+      "bold": true
+     },
      {
-      "text": "Identity number: {{debtor_id_masked}}"
+      "text": ", Identity number: {{debtor_id_masked}}"
+     },
+     {
+      "text": "\nBy email"
      }
     ],
     "spacing": {
-     "after": 4
+     "after": 5
     }
    },
    {
     "kind": "heading",
     "level": 1,
+    "align": "center",
     "spans": [
      {
       "text": "ACCOUNT PAID UP AND CLOSED",
@@ -1206,8 +1203,9 @@
       "bold": true
      }
     ],
+    "align": "center",
     "spacing": {
-     "after": 4
+     "after": 5
     }
    },
    {
@@ -1421,27 +1419,24 @@
     "kind": "paragraph",
     "spans": [
      {
-      "text": "{{debtor_name}}\nBy email"
-     }
-    ],
-    "spacing": {
-     "after": 4
-    }
-   },
-   {
-    "kind": "paragraph",
-    "spans": [
+      "text": "{{debtor_name}}",
+      "bold": true
+     },
      {
-      "text": "Identity number: {{debtor_id_masked}}"
+      "text": ", Identity number: {{debtor_id_masked}}"
+     },
+     {
+      "text": "\nBy email"
      }
     ],
     "spacing": {
-     "after": 4
+     "after": 5
     }
    },
    {
     "kind": "heading",
     "level": 1,
+    "align": "center",
     "spans": [
      {
       "text": "FULL AND FINAL SETTLEMENT",
@@ -1460,8 +1455,9 @@
       "bold": true
      }
     ],
+    "align": "center",
     "spacing": {
-     "after": 4
+     "after": 5
     }
    },
    {
@@ -1675,27 +1671,24 @@
     "kind": "paragraph",
     "spans": [
      {
-      "text": "{{debtor_name}}\nBy email"
-     }
-    ],
-    "spacing": {
-     "after": 4
-    }
-   },
-   {
-    "kind": "paragraph",
-    "spans": [
+      "text": "{{debtor_name}}",
+      "bold": true
+     },
      {
-      "text": "Identity number: {{debtor_id_masked}}"
+      "text": ", Identity number: {{debtor_id_masked}}"
+     },
+     {
+      "text": "\nBy email"
      }
     ],
     "spacing": {
-     "after": 4
+     "after": 5
     }
    },
    {
     "kind": "heading",
     "level": 1,
+    "align": "center",
     "spans": [
      {
       "text": "SETTLEMENT OFFER ACCEPTED",
@@ -1714,8 +1707,9 @@
       "bold": true
      }
     ],
+    "align": "center",
     "spacing": {
-     "after": 4
+     "after": 5
     }
    },
    {
@@ -2026,27 +2020,24 @@
     "kind": "paragraph",
     "spans": [
      {
-      "text": "{{debtor_name}}\nBy email"
-     }
-    ],
-    "spacing": {
-     "after": 4
-    }
-   },
-   {
-    "kind": "paragraph",
-    "spans": [
+      "text": "{{debtor_name}}",
+      "bold": true
+     },
      {
-      "text": "Identity number: {{debtor_id_masked}}"
+      "text": ", Identity number: {{debtor_id_masked}}"
+     },
+     {
+      "text": "\nBy email"
      }
     ],
     "spacing": {
-     "after": 4
+     "after": 5
     }
    },
    {
     "kind": "heading",
     "level": 1,
+    "align": "center",
     "spans": [
      {
       "text": "SETTLEMENT COUNTER-OFFER",
@@ -2065,8 +2056,9 @@
       "bold": true
      }
     ],
+    "align": "center",
     "spacing": {
-     "after": 4
+     "after": 5
     }
    },
    {
@@ -2381,27 +2373,24 @@
     "kind": "paragraph",
     "spans": [
      {
-      "text": "{{debtor_name}}\nBy email"
-     }
-    ],
-    "spacing": {
-     "after": 4
-    }
-   },
-   {
-    "kind": "paragraph",
-    "spans": [
+      "text": "{{debtor_name}}",
+      "bold": true
+     },
      {
-      "text": "Identity number: {{debtor_id_masked}}"
+      "text": ", Identity number: {{debtor_id_masked}}"
+     },
+     {
+      "text": "\nBy email"
      }
     ],
     "spacing": {
-     "after": 4
+     "after": 5
     }
    },
    {
     "kind": "heading",
     "level": 1,
+    "align": "center",
     "spans": [
      {
       "text": "SETTLEMENT OFFER NOT ACCEPTED",
@@ -2420,8 +2409,9 @@
       "bold": true
      }
     ],
+    "align": "center",
     "spacing": {
-     "after": 4
+     "after": 5
     }
    },
    {
@@ -2721,27 +2711,24 @@
     "kind": "paragraph",
     "spans": [
      {
-      "text": "{{debtor_name}}\nBy email, with notification by SMS"
-     }
-    ],
-    "spacing": {
-     "after": 4
-    }
-   },
-   {
-    "kind": "paragraph",
-    "spans": [
+      "text": "{{debtor_name}}",
+      "bold": true
+     },
      {
-      "text": "Identity number: {{debtor_id_masked}}"
+      "text": ", Identity number: {{debtor_id_masked}}"
+     },
+     {
+      "text": "\nBy email, with notification by SMS"
      }
     ],
     "spacing": {
-     "after": 4
+     "after": 5
     }
    },
    {
     "kind": "heading",
     "level": 1,
+    "align": "center",
     "spans": [
      {
       "text": "NOTICE OF CREDIT BUREAU LISTING",
@@ -2760,8 +2747,9 @@
       "bold": true
      }
     ],
+    "align": "center",
     "spacing": {
-     "after": 4
+     "after": 5
     }
    },
    {
@@ -3178,27 +3166,24 @@
     "kind": "paragraph",
     "spans": [
      {
-      "text": "{{debtor_name}}\nBy email, with notification by SMS"
-     }
-    ],
-    "spacing": {
-     "after": 4
-    }
-   },
-   {
-    "kind": "paragraph",
-    "spans": [
+      "text": "{{debtor_name}}",
+      "bold": true
+     },
      {
-      "text": "Identity number: {{debtor_id_masked}}"
+      "text": ", Identity number: {{debtor_id_masked}}"
+     },
+     {
+      "text": "\nBy email, with notification by SMS"
      }
     ],
     "spacing": {
-     "after": 4
+     "after": 5
     }
    },
    {
     "kind": "heading",
     "level": 1,
+    "align": "center",
     "spans": [
      {
       "text": "NOTICE OF INTENDED SUMMONS",
@@ -3217,8 +3202,9 @@
       "bold": true
      }
     ],
+    "align": "center",
     "spacing": {
-     "after": 4
+     "after": 5
     }
    },
    {
@@ -3710,27 +3696,24 @@
     "kind": "paragraph",
     "spans": [
      {
-      "text": "{{debtor_name}}\nBy email, with notification by SMS"
-     }
-    ],
-    "spacing": {
-     "after": 4
-    }
-   },
-   {
-    "kind": "paragraph",
-    "spans": [
+      "text": "{{debtor_name}}",
+      "bold": true
+     },
      {
-      "text": "Identity number: {{debtor_id_masked}}"
+      "text": ", Identity number: {{debtor_id_masked}}"
+     },
+     {
+      "text": "\nBy email, with notification by SMS"
      }
     ],
     "spacing": {
-     "after": 4
+     "after": 5
     }
    },
    {
     "kind": "heading",
     "level": 1,
+    "align": "center",
     "spans": [
      {
       "text": "DEFAULT ON PAYMENT ARRANGEMENT",
@@ -3749,8 +3732,9 @@
       "bold": true
      }
     ],
+    "align": "center",
     "spacing": {
-     "after": 4
+     "after": 5
     }
    },
    {
@@ -4294,27 +4278,24 @@
     "kind": "paragraph",
     "spans": [
      {
-      "text": "{{debtor_name}}\nBy email, with notification by SMS"
-     }
-    ],
-    "spacing": {
-     "after": 4
-    }
-   },
-   {
-    "kind": "paragraph",
-    "spans": [
+      "text": "{{debtor_name}}",
+      "bold": true
+     },
      {
-      "text": "Identity number: {{debtor_id_masked}}"
+      "text": ", Identity number: {{debtor_id_masked}}"
+     },
+     {
+      "text": "\nBy email, with notification by SMS"
      }
     ],
     "spacing": {
-     "after": 4
+     "after": 5
     }
    },
    {
     "kind": "heading",
     "level": 1,
+    "align": "center",
     "spans": [
      {
       "text": "ACCOUNT DEEMED UNDISPUTED",
@@ -4333,8 +4314,9 @@
       "bold": true
      }
     ],
+    "align": "center",
     "spacing": {
-     "after": 4
+     "after": 5
     }
    },
    {
@@ -4676,27 +4658,24 @@
     "kind": "paragraph",
     "spans": [
      {
-      "text": "The Directors / {{debtor_name}}\nBy email, with notification by SMS"
-     }
-    ],
-    "spacing": {
-     "after": 4
-    }
-   },
-   {
-    "kind": "paragraph",
-    "spans": [
+      "text": "The Directors / {{debtor_name}}",
+      "bold": true
+     },
      {
-      "text": "Registration number: {{debtor_reg_no}}"
+      "text": ", Registration number: {{debtor_reg_no}}"
+     },
+     {
+      "text": "\nBy email, with notification by SMS"
      }
     ],
     "spacing": {
-     "after": 4
+     "after": 5
     }
    },
    {
     "kind": "heading",
     "level": 1,
+    "align": "center",
     "spans": [
      {
       "text": "FINAL NOTICE",
@@ -4715,8 +4694,9 @@
       "bold": true
      }
     ],
+    "align": "center",
     "spacing": {
-     "after": 4
+     "after": 5
     }
    },
    {
@@ -5272,27 +5252,24 @@
     "kind": "paragraph",
     "spans": [
      {
-      "text": "The Directors / {{debtor_name}}\nBy email"
-     }
-    ],
-    "spacing": {
-     "after": 4
-    }
-   },
-   {
-    "kind": "paragraph",
-    "spans": [
+      "text": "The Directors / {{debtor_name}}",
+      "bold": true
+     },
      {
-      "text": "Registration number: {{debtor_reg_no}}"
+      "text": ", Registration number: {{debtor_reg_no}}"
+     },
+     {
+      "text": "\nBy email"
      }
     ],
     "spacing": {
-     "after": 4
+     "after": 5
     }
    },
    {
     "kind": "heading",
     "level": 1,
+    "align": "center",
     "spans": [
      {
       "text": "ACCOUNT PAID UP AND CLOSED",
@@ -5311,8 +5288,9 @@
       "bold": true
      }
     ],
+    "align": "center",
     "spacing": {
-     "after": 4
+     "after": 5
     }
    },
    {
@@ -5526,27 +5504,24 @@
     "kind": "paragraph",
     "spans": [
      {
-      "text": "The Directors / {{debtor_name}}\nBy email"
-     }
-    ],
-    "spacing": {
-     "after": 4
-    }
-   },
-   {
-    "kind": "paragraph",
-    "spans": [
+      "text": "The Directors / {{debtor_name}}",
+      "bold": true
+     },
      {
-      "text": "Registration number: {{debtor_reg_no}}"
+      "text": ", Registration number: {{debtor_reg_no}}"
+     },
+     {
+      "text": "\nBy email"
      }
     ],
     "spacing": {
-     "after": 4
+     "after": 5
     }
    },
    {
     "kind": "heading",
     "level": 1,
+    "align": "center",
     "spans": [
      {
       "text": "FULL AND FINAL SETTLEMENT",
@@ -5565,8 +5540,9 @@
       "bold": true
      }
     ],
+    "align": "center",
     "spacing": {
-     "after": 4
+     "after": 5
     }
    },
    {
@@ -5780,27 +5756,24 @@
     "kind": "paragraph",
     "spans": [
      {
-      "text": "The Directors / {{debtor_name}}\nBy email"
-     }
-    ],
-    "spacing": {
-     "after": 4
-    }
-   },
-   {
-    "kind": "paragraph",
-    "spans": [
+      "text": "The Directors / {{debtor_name}}",
+      "bold": true
+     },
      {
-      "text": "Registration number: {{debtor_reg_no}}"
+      "text": ", Registration number: {{debtor_reg_no}}"
+     },
+     {
+      "text": "\nBy email"
      }
     ],
     "spacing": {
-     "after": 4
+     "after": 5
     }
    },
    {
     "kind": "heading",
     "level": 1,
+    "align": "center",
     "spans": [
      {
       "text": "SETTLEMENT OFFER ACCEPTED",
@@ -5819,8 +5792,9 @@
       "bold": true
      }
     ],
+    "align": "center",
     "spacing": {
-     "after": 4
+     "after": 5
     }
    },
    {
@@ -6131,27 +6105,24 @@
     "kind": "paragraph",
     "spans": [
      {
-      "text": "The Directors / {{debtor_name}}\nBy email"
-     }
-    ],
-    "spacing": {
-     "after": 4
-    }
-   },
-   {
-    "kind": "paragraph",
-    "spans": [
+      "text": "The Directors / {{debtor_name}}",
+      "bold": true
+     },
      {
-      "text": "Registration number: {{debtor_reg_no}}"
+      "text": ", Registration number: {{debtor_reg_no}}"
+     },
+     {
+      "text": "\nBy email"
      }
     ],
     "spacing": {
-     "after": 4
+     "after": 5
     }
    },
    {
     "kind": "heading",
     "level": 1,
+    "align": "center",
     "spans": [
      {
       "text": "SETTLEMENT COUNTER-OFFER",
@@ -6170,8 +6141,9 @@
       "bold": true
      }
     ],
+    "align": "center",
     "spacing": {
-     "after": 4
+     "after": 5
     }
    },
    {
@@ -6486,27 +6458,24 @@
     "kind": "paragraph",
     "spans": [
      {
-      "text": "The Directors / {{debtor_name}}\nBy email"
-     }
-    ],
-    "spacing": {
-     "after": 4
-    }
-   },
-   {
-    "kind": "paragraph",
-    "spans": [
+      "text": "The Directors / {{debtor_name}}",
+      "bold": true
+     },
      {
-      "text": "Registration number: {{debtor_reg_no}}"
+      "text": ", Registration number: {{debtor_reg_no}}"
+     },
+     {
+      "text": "\nBy email"
      }
     ],
     "spacing": {
-     "after": 4
+     "after": 5
     }
    },
    {
     "kind": "heading",
     "level": 1,
+    "align": "center",
     "spans": [
      {
       "text": "SETTLEMENT OFFER NOT ACCEPTED",
@@ -6525,8 +6494,9 @@
       "bold": true
      }
     ],
+    "align": "center",
     "spacing": {
-     "after": 4
+     "after": 5
     }
    },
    {
@@ -6826,27 +6796,24 @@
     "kind": "paragraph",
     "spans": [
      {
-      "text": "The Directors / {{debtor_name}}\nBy email, with notification by SMS"
-     }
-    ],
-    "spacing": {
-     "after": 4
-    }
-   },
-   {
-    "kind": "paragraph",
-    "spans": [
+      "text": "The Directors / {{debtor_name}}",
+      "bold": true
+     },
      {
-      "text": "Registration number: {{debtor_reg_no}}"
+      "text": ", Registration number: {{debtor_reg_no}}"
+     },
+     {
+      "text": "\nBy email, with notification by SMS"
      }
     ],
     "spacing": {
-     "after": 4
+     "after": 5
     }
    },
    {
     "kind": "heading",
     "level": 1,
+    "align": "center",
     "spans": [
      {
       "text": "NOTICE OF CREDIT BUREAU LISTING",
@@ -6865,8 +6832,9 @@
       "bold": true
      }
     ],
+    "align": "center",
     "spacing": {
-     "after": 4
+     "after": 5
     }
    },
    {
@@ -7283,27 +7251,24 @@
     "kind": "paragraph",
     "spans": [
      {
-      "text": "The Directors / {{debtor_name}}\nBy email, with notification by SMS"
-     }
-    ],
-    "spacing": {
-     "after": 4
-    }
-   },
-   {
-    "kind": "paragraph",
-    "spans": [
+      "text": "The Directors / {{debtor_name}}",
+      "bold": true
+     },
      {
-      "text": "Registration number: {{debtor_reg_no}}"
+      "text": ", Registration number: {{debtor_reg_no}}"
+     },
+     {
+      "text": "\nBy email, with notification by SMS"
      }
     ],
     "spacing": {
-     "after": 4
+     "after": 5
     }
    },
    {
     "kind": "heading",
     "level": 1,
+    "align": "center",
     "spans": [
      {
       "text": "NOTICE OF INTENDED LEGAL PROCEEDINGS",
@@ -7322,8 +7287,9 @@
       "bold": true
      }
     ],
+    "align": "center",
     "spacing": {
-     "after": 4
+     "after": 5
     }
    },
    {
@@ -7815,27 +7781,24 @@
     "kind": "paragraph",
     "spans": [
      {
-      "text": "The Directors / {{debtor_name}}\nBy email, with notification by SMS"
-     }
-    ],
-    "spacing": {
-     "after": 4
-    }
-   },
-   {
-    "kind": "paragraph",
-    "spans": [
+      "text": "The Directors / {{debtor_name}}",
+      "bold": true
+     },
      {
-      "text": "Registration number: {{debtor_reg_no}}"
+      "text": ", Registration number: {{debtor_reg_no}}"
+     },
+     {
+      "text": "\nBy email, with notification by SMS"
      }
     ],
     "spacing": {
-     "after": 4
+     "after": 5
     }
    },
    {
     "kind": "heading",
     "level": 1,
+    "align": "center",
     "spans": [
      {
       "text": "DEFAULT ON PAYMENT ARRANGEMENT",
@@ -7854,8 +7817,9 @@
       "bold": true
      }
     ],
+    "align": "center",
     "spacing": {
-     "after": 4
+     "after": 5
     }
    },
    {
@@ -8399,27 +8363,24 @@
     "kind": "paragraph",
     "spans": [
      {
-      "text": "The Directors / {{debtor_name}}\nBy email, with notification by SMS"
-     }
-    ],
-    "spacing": {
-     "after": 4
-    }
-   },
-   {
-    "kind": "paragraph",
-    "spans": [
+      "text": "The Directors / {{debtor_name}}",
+      "bold": true
+     },
      {
-      "text": "Registration number: {{debtor_reg_no}}"
+      "text": ", Registration number: {{debtor_reg_no}}"
+     },
+     {
+      "text": "\nBy email, with notification by SMS"
      }
     ],
     "spacing": {
-     "after": 4
+     "after": 5
     }
    },
    {
     "kind": "heading",
     "level": 1,
+    "align": "center",
     "spans": [
      {
       "text": "ACCOUNT DEEMED UNDISPUTED",
@@ -8438,8 +8399,9 @@
       "bold": true
      }
     ],
+    "align": "center",
     "spacing": {
-     "after": 4
+     "after": 5
     }
    },
    {
@@ -11889,27 +11851,24 @@
     "kind": "paragraph",
     "spans": [
      {
-      "text": "{{debtor_name}}\nBy email, with notification by SMS"
-     }
-    ],
-    "spacing": {
-     "after": 4
-    }
-   },
-   {
-    "kind": "paragraph",
-    "spans": [
+      "text": "{{debtor_name}}",
+      "bold": true
+     },
      {
-      "text": "Identity number: {{debtor_id_masked}}"
+      "text": ", Identity number: {{debtor_id_masked}}"
+     },
+     {
+      "text": "\nBy email, with notification by SMS"
      }
     ],
     "spacing": {
-     "after": 4
+     "after": 5
     }
    },
    {
     "kind": "heading",
     "level": 1,
+    "align": "center",
     "spans": [
      {
       "text": "NOTICE IN TERMS OF SECTION 129(1)(a)",
@@ -11928,8 +11887,9 @@
       "bold": true
      }
     ],
+    "align": "center",
     "spacing": {
-     "after": 4
+     "after": 5
     }
    },
    {
@@ -12512,27 +12472,24 @@
     "kind": "paragraph",
     "spans": [
      {
-      "text": "The Directors / {{debtor_name}}\nBy email, with notification by SMS"
-     }
-    ],
-    "spacing": {
-     "after": 4
-    }
-   },
-   {
-    "kind": "paragraph",
-    "spans": [
+      "text": "The Directors / {{debtor_name}}",
+      "bold": true
+     },
      {
-      "text": "Registration number: {{debtor_reg_no}}"
+      "text": ", Registration number: {{debtor_reg_no}}"
+     },
+     {
+      "text": "\nBy email, with notification by SMS"
      }
     ],
     "spacing": {
-     "after": 4
+     "after": 5
     }
    },
    {
     "kind": "heading",
     "level": 1,
+    "align": "center",
     "spans": [
      {
       "text": "NOTICE IN TERMS OF SECTION 129(1)(a)",
@@ -12551,8 +12508,9 @@
       "bold": true
      }
     ],
+    "align": "center",
     "spacing": {
-     "after": 4
+     "after": 5
     }
    },
    {

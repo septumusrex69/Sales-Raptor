@@ -90,6 +90,11 @@ the CC is fine."*
 - **Staging**: 24 letters updated by seed_key from `letters.json` (incl. `letter-demand-individual`, which is in the
   database and in no script -- wording only). **Production: none of this** -- waits with the rebuild below.
 - qa --fast green (24 923), build clean.
+- **A SAMPLE, WAITING FOR STEPHAN'S YES (3 Dec, on `claude/busy-shannon-g5eo18` only)**: the name and identity /
+  registration number on one line (`addresseeWithNumber`; the number is a span of its own ending its label in a colon,
+  so it leaves whole where the book has none) and the title centred. `letters.json` in that commit is AHEAD of
+  staging's templates and of the preview branch. If he approves: apply by seed_key to staging, merge to preview, and
+  pin both in a check. If not: revert that one commit.
 
 ## PRODUCTION IS BEHIND STAGING AGAIN (3 Dec inventory) -- NEXT: THE REBUILD
 

@@ -25,9 +25,8 @@ const bold = (text, rest) => F.para([{ text, bold: true }, { text: rest }])
 /** The top of every notice: the reference line, who it is to and how it went, and the number that identifies them. */
 const head = (who, delivery = 'By email, with notification by SMS') => [
   F.referenceLine(['{{today}}', 'Our reference: {{case_number}}', 'Account: {{account_number}}']),
-  F.addressee([who === 'company' ? 'The Directors / {{debtor_name}}' : '{{debtor_name}}', delivery]),
-  F.para(who === 'company' ? 'Registration number: {{debtor_reg_no}}' : 'Identity number: {{debtor_id_masked}}',
-    { spacing: { after: 4 } }),
+  who === 'company' ? F.addresseeWithNumber('The Directors / {{debtor_name}}', 'Registration number', '{{debtor_reg_no}}', delivery)
+    : F.addresseeWithNumber('{{debtor_name}}', 'Identity number', '{{debtor_id_masked}}', delivery),
 ]
 const dear = (who) => F.para(who === 'company' ? 'Dear Sirs / Madams' : 'Dear {{debtor_name}}')
 const sign = () => F.signOff({ name: '{{signatory_name}}', role: '{{signatory_title}} | {{firm_name}}', agentOf: '{{client_name}}' })
