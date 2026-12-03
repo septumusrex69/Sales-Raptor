@@ -69296,3 +69296,13 @@ alter table public.message_templates add constraint message_templates_summary_is
   check (attaches_summary = false or kind = 'email');
 update public.message_templates set attaches_summary = true
  where seed_key in ('email-s129-cover-individual', 'email-s129-cover-company');
+
+-- Raptor H22 (Stephan, 3 Dec): "REPRESENTATIVE", NOT "DULY AUTHORISED AGENT". "Don't say verified agent on behalf of
+-- Lord Farquad, just say like representative." The letters are data carried from scripts/letters/letters.json (all
+-- twenty-three notices redrawn in the one format the same day, by seed_key); this is the same wording on the
+-- covering emails that sign off the same way. Staging 3 Dec. Idempotent.
+update public.message_templates
+   set body = replace(replace(body, 'Duly authorised agent of', 'Representative of'),
+                      'duly authorised agent of', 'representative of'),
+       updated_at = now()
+ where body ilike '%duly authorised agent of%';

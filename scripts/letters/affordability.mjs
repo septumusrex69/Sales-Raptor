@@ -187,7 +187,7 @@ export function affordability(kind) {
       ? 'for {{debtor_name}} ({{debtor_reg_no}}), duly authorised'
       : '{{debtor_name}}')] },
 
-    P('{{firm_name}}, duly authorised agent of {{client_name}}'),
+    P('{{firm_name}}, representative of {{client_name}}'),
   ] }
 }
 

@@ -108,8 +108,12 @@ ok('...and every new compose clears that mark', /function startCompose\(\) \{[\s
 ok('...and what is filed is who it went to, not who it opened to', /const to = sentTo \|\| composeTo/.test(detail))
 
 const compose = stripped('src/components/ComposeEmailModal.tsx')
-ok('opened to somebody not on the file, the debtor is not ticked', /useState<string\[\]>\(\(\) => \(sendTo && toOnFile \? defaultSendTo\(sendTo, to\) : \[\]\)\)/.test(compose))
-ok('...and that somebody is in the box under the list', /useState\(\(\) => \(sendTo && !toOnFile \? \(to \?\? ''\) : ''\)\)/.test(compose))
+ok('opened to somebody not on the file, there is no list and the debtor is not ticked',
+  /const listed = !!sendTo && sendTo\.length > 0 && toOnFile/.test(compose)
+  && /useState<string\[\]>\(\(\) => \(listed && sendTo \? defaultSendTo\(sendTo, to\) : \[\]\)\)/.test(compose))
+/* Stephan, 3 Dec: "there's already a CC function ... just keep one of them, just the CC is fine." */
+ok('no second box under the list: anybody else goes on Cc', !/setExtra|Someone not on the file/.test(compose)
+  && /setAddress\(toLine\(chosen\)\)/.test(compose))
 ok('the To line is every address on it, checked each one', /const badTo = listed \? notAddresses\(address\) : \[\]/.test(compose))
 ok('the Cc box no longer offers the file\'s addresses beside the checklist', /contextual=\{listed \? \[\] : recipients\}/.test(compose))
 

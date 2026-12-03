@@ -54,7 +54,7 @@ const covering = (who) => [
   'Yours faithfully',
   '{{signatory_name}}',
   '{{firm_name}}',
-  'Duly authorised agent of {{client_name}}',
+  'Representative of {{client_name}}',
 ].join('\n')
 
 const out = ['begin;']

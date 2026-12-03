@@ -529,7 +529,7 @@ export function repaymentLetter(input: RepaymentLetterInput): LetterDocument {
     widthMm: 70,
     spans: [{
       text: '{{collector_name}}\nfor and on behalf of {{firm_name}}\n'
-        + 'duly authorised agent of {{client_name}}',
+        + 'representative of {{client_name}}',
     }],
   } as Block)
 

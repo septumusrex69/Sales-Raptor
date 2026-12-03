@@ -27,8 +27,8 @@ import { planLetter } from '../../src/lib/letterLayout.ts'
 import { printableForPdf } from '../../src/lib/winAnsi.ts'
 import { CHARTER_GAPS } from '../../src/lib/charter.ts'
 import { FORMAT_DEFAULTS } from '../../src/lib/letterFormat.ts'
-/** The notices already in the firm's simplified format (letterFormat.ts). The rest follow as the firm reviews each. */
-const SIMPLIFIED = new Set(['letter-demand-company', 'letter-s129-individual', 'letter-s129-company'])
+/** The one notice that addresses "The Directors / <company>" with no registration-number line (the specimen's own). */
+const NO_REG_LINE = new Set(['letter-demand-company'])
 
 let pass = 0
 const failures = []
@@ -64,6 +64,9 @@ const WANTED = [
   'letter-settlement-accepted-individual', 'letter-settlement-accepted-company',
   'letter-settlement-countered-individual', 'letter-settlement-countered-company',
   'letter-settlement-declined-individual', 'letter-settlement-declined-company',
+  /* Raptor H22: the two that lived only in schema.sql until every notice was drawn in the one format. */
+  'letter-ptp-default-individual', 'letter-ptp-default-company',
+  'letter-dispute-undisputed-individual', 'letter-dispute-undisputed-company',
 ]
 /*
  * AND THE FOUR THAT ARE NOT NOTICES. They live in the same file and are a different animal:
@@ -83,7 +86,7 @@ const BY_HAND = [
   'letter-affordability-individual', 'letter-affordability-company',
 ]
 
-check('the nineteen letters the workflow attaches are all there',
+check('the twenty-three letters the workflow attaches are all there',
   Object.keys(letters).filter((k) => !BY_HAND.includes(k)).sort(), [...WANTED].sort())
 /* AND THE FOUR SIGNED DOCUMENTS ARE BUILT. Asserted here as well as in check-aod and
    check-affordability, because this is the file that knows what letters.json should contain. */
@@ -112,11 +115,17 @@ for (const key of WANTED) {
   ok(`${key}: every block is one the renderer knows`,
     doc.blocks.every((b) => KINDS.has(b.kind)))
 
-  /* The firm asked for Charter off their own section 129, so that is what these are set in -- except a letter
-     already moved to the firm's simplified format (Stephan, 3 Dec, Raptor H22: the specimen is a plain
-     sans-serif; "we're going to look at the rest of the letters" after it). SIMPLIFIED lists those. */
-  if (SIMPLIFIED.has(key)) check(`${key}: is set in the simplified format's type`, doc.defaults, FORMAT_DEFAULTS)
-  else ok(`${key}: is set in Charter`, /charter/i.test(doc.defaults.font))
+  /* EVERY NOTICE IS IN THE ONE FORMAT (Raptor H22, Stephan, 3 Dec: "go through all of the letters and then we try
+     to simplify and unify all of them"). They were Charter with boxed grids; the specimen the firm sent is a plain
+     sans-serif, and a notice left behind in the old type is the letter that looks like it came from another firm. */
+  check(`${key}: is set in the one format's type`, doc.defaults, FORMAT_DEFAULTS)
+  ok(`${key}: carries the reference and page at every foot`, doc.runningFoot === '{{case_number}} | Page {{page}}')
+  ok(`${key}: has no boxed grid, signature rule or delivery note left from the old format`,
+    !doc.blocks.some((b) => b.kind === 'signature' || (b.kind === 'table' && b.borders === 'all'))
+    && !/Note on delivery/.test(JSON.stringify(doc)))
+  /* Stephan, 3 Dec: "Don't say verified agent on behalf of ..., just say like representative." */
+  ok(`${key}: signs as the client's representative, not its "duly authorised agent"`,
+    /Representative of \{\{client_name\}\}/.test(JSON.stringify(doc)) && !/authorised agent/i.test(JSON.stringify(doc)))
 
   /*
    * EVERY FIELD IT ASKS FOR EXISTS, AND IS ON THE COLLECTIONS SIDE. The business account is
@@ -136,7 +145,7 @@ for (const key of WANTED) {
   } else {
     /* The simplified letter addresses "The Directors / <company>" on one line, as the specimen does, with no
        registration-number line under it. */
-    if (!SIMPLIFIED.has(key)) ok(`${key}: identifies the company by registration number`, asked.includes('debtor_reg_no'))
+    if (!NO_REG_LINE.has(key)) ok(`${key}: identifies the company by registration number`, asked.includes('debtor_reg_no'))
     ok(`${key}: ...and never by an identity number`, !asked.includes('debtor_id_masked'))
   }
 

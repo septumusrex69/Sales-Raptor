@@ -93,8 +93,8 @@ export function ComposeEmailModal({
    * EVERY EMAIL ADDRESS ON THE ACCOUNT, OFFERED AS A LIST TO TICK (Raptor H22), where this is an account's email.
    *
    * Stephan: "can it immediately ask you which email addresses you want to send this email, from all the stuff that's
-   * loaded on." Given, the To line is a checklist of the file's addresses -- the primary ticked, nobody else -- with a
-   * box under it for somebody not on the file; absent (the mailbox, a client, a deal), To is the one text box it was.
+   * loaded on." Given, the To line is a checklist of the file's addresses -- the primary ticked, nobody else; anybody
+   * not on the file goes on the Cc line. Absent (the mailbox, a client, a deal), To is the one text box it was.
    * Everybody ticked goes on the one email, so it is one item 1(a) fee. See src/lib/sendTo.ts.
    */
   sendTo?: SendToOption[]
@@ -260,19 +260,23 @@ export function ComposeEmailModal({
     .filter((u) => u.status === 'Active' && !!u.email && u.id !== currentUser?.id)
     .map((u) => ({ email: u.email, name: u.name }))
   const [address, setAddress] = useState(to ?? recipients?.[0]?.email ?? '')
-  /* THE CHECKLIST'S TWO HALVES (Raptor H22): the file's addresses ticked, and anybody typed under them. `address`
-     stays the one string everything else reads (the draft, the title, the send), written from these two. */
-  const listed = !!sendTo && sendTo.length > 0
-  /* OPENED TO SOMEBODY NOT ON THE FILE (the client, a reply to their liaison), nothing is ticked and they are the box
-     under the list: the debtor is never added to a message that was opened for somebody else. Opened to nobody, or
-     to one of the file's own addresses, that address is ticked -- else the primary. */
+  /* THE FILE'S ADDRESSES, TICKED (Raptor H22). `address` stays the one string everything else reads (the draft, the
+     title, the send), written from the ticks.
+
+     ONE PLACE TO ADD SOMEBODY ELSE, AND IT IS Cc. There was a second box under the list for an address not on the
+     file; Stephan, 3 Dec: "there's already a CC function ... and there's another CC thing. Just keep one of them,
+     just the CC is fine." So the list is only ticks, and anybody else goes on the Cc line.
+
+     OPENED TO SOMEBODY NOT ON THE FILE (a reply to a stranger who wrote in about the account), there is no list:
+     To is the plain box it always was, holding that address. The debtor is never ticked onto a message that was
+     opened for somebody else. */
   const toOnFile = !to || (sendTo ?? []).some((o) => o.address.toLowerCase() === to.trim().toLowerCase())
-  const [chosen, setChosen] = useState<string[]>(() => (sendTo && toOnFile ? defaultSendTo(sendTo, to) : []))
-  const [extra, setExtra] = useState(() => (sendTo && !toOnFile ? (to ?? '') : ''))
+  const listed = !!sendTo && sendTo.length > 0 && toOnFile
+  const [chosen, setChosen] = useState<string[]>(() => (listed && sendTo ? defaultSendTo(sendTo, to) : []))
   useEffect(() => {
     if (!listed) return
-    setAddress(toLine([...chosen, ...(extra.trim() ? [extra.trim()] : [])]))
-  }, [listed, chosen, extra])
+    setAddress(toLine(chosen))
+  }, [listed, chosen])
   const [cc, setCc] = useState(initialCc ?? '')
   /*
    * Open on a reply-all, offered on everything else.
@@ -412,11 +416,9 @@ export function ComposeEmailModal({
     touched.current = true
     setAddress(d.to)
     if (listed && sendTo) {
-      /* A restored draft's To line split back into what is on the file and what was typed. */
+      /* A restored draft's To line, back as ticks. */
       const parts = recipientList(d.to)
-      const onFile = new Set(sendTo.map((o) => o.address.toLowerCase()))
       setChosen(sendTo.map((o) => o.address).filter((a) => parts.some((p) => p.toLowerCase() === a.toLowerCase())))
-      setExtra(parts.filter((p) => !onFile.has(p.toLowerCase())).join(', '))
     }
     setCc(d.cc); if (d.cc) setShowCc(true); setSubject(d.subject); setBody(d.body)
     if (d.quotedHtml && quoteRef.current) quoteRef.current.innerHTML = d.quotedHtml
@@ -698,14 +700,9 @@ export function ComposeEmailModal({
           </div>
         )}
         {listed && sendTo ? (
-          /* THE FILE'S ADDRESSES TO TICK, then a box for somebody who is not on it (Raptor H22). */
+          /* THE FILE'S ADDRESSES TO TICK (Raptor H22). Anybody else goes on the Cc line under it. */
           <FormField label="Send to" required>
             <SendToChecklist options={sendTo} chosen={chosen} onChange={setChosen} />
-            <div className="mt-2">
-              <RecipientField value={extra} onChange={setExtra}
-                contextual={[]} colleagues={colleagues} taken={[...chosen, ...recipientList(cc)]} />
-              <p className="mt-1 text-xs text-slate-400">Someone not on the file. Their address is not saved to the account.</p>
-            </div>
           </FormField>
         ) : (
           <FormField label="To" required>

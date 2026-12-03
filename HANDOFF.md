@@ -63,9 +63,43 @@ this, we're going to look at the rest of the letters."
 - The section number now takes its heading's own size (`letterDocument.ts`, `letterLayout.ts`).
 - Open: the specimen has no registration-number line under the addressee, so neither has the letter
   (`check-letters` exempts it via `SIMPLIFIED`); the letter is worded for a COMPANY ("The Directors /", liquidation) and
-  the builder now uses it for any debtor; **the other notices are next**, one at a time, in this format -- add each to
-  `SIMPLIFIED` as it moves.
+  the builder now uses it for any debtor. The other notices followed the same day (next section but one).
 - Checks: `check-letter-demand` (44), `e2e/letter-demand` (43), `check-letters`; qa --fast green (24 447), build clean.
+
+## EVERY NOTICE IN THE ONE FORMAT; "REPRESENTATIVE"; ONE PLACE TO ADD SOMEBODY, AND IT IS Cc (Raptor · Handover 22, Stephan, 3 Dec, late)
+
+*"Let's go through all of the letters and then we try to simplify and unify all of them. Don't say verified agent on
+behalf of Lord Farquad, just say like representative ... there's already a CC function ... just keep one of them, just
+the CC is fine."*
+- **All 23 notices are drawn from `letterFormat.ts`** -- `scripts/letters/notices.mjs` (new) holds the final notice,
+  listing, summons, paid-up, settlement, the three answers to an offer, and the two that lived only in `schema.sql`
+  (default on arrangement, deemed undisputed); `build.mjs` only assembles. Same shape as the demand and the s129:
+  reference line, title + one line, tiles, ruled facts, the column table, options, `payBlock`, plain sign-off. Gone:
+  boxed grids, capital banners, the signature rule, "Note on delivery". The final notice's four "what this means"
+  bullets are one paragraph. **What each notice asserts is unchanged** (periods, steps, statutes, merge fields).
+  Demands draw on 2 pages, confirmations and answers on 1 -- `check-notice-pages` (42) renders all of them.
+- **AoD and affordability keep their layout** (they are signed documents, Charter); only the wording changed. Not yet
+  looked at: the letters built in code (`repaymentLetter`, `settlementProposalLetter`, `queryLetters`, the mandate).
+- **"Representative of {{client_name}}"** under every signatory (`signOff`), in the AoD ("its representative"), the
+  affordability form, the repayment schedule, and 16 covering emails on staging (mirrored). `check-letters` refuses
+  "authorised agent" on any notice.
+- **Layout engine (`letterLayout.ts`), two rules**: a kept-together table's first unit is all of it, and a heading asks
+  for a keep-with-next paragraph under it plus what that keeps with. Found on "How to pay" stranded at a page foot.
+- **Compose: the box under the Send-to ticks is gone.** Anybody not on the file goes on Cc. Opened to an address that
+  is not on the file (a reply to a stranger), there is no checklist: To is the plain box.
+- **Staging**: 24 letters updated by seed_key from `letters.json` (incl. `letter-demand-individual`, which is in the
+  database and in no script -- wording only). **Production: none of this** -- waits with the rebuild below.
+- qa --fast green (24 923), build clean.
+
+## PRODUCTION IS BEHIND STAGING AGAIN (3 Dec inventory) -- NEXT: THE REBUILD
+
+Stephan, 3 Dec: "we should start trying to get all of the other things like in line." Inventory that day: staging has 5
+tables (`client_quote_lines`, `client_quotes`, `demand_letter_claims`, `document_numbers`, `service_prices`) and 12
+functions production lacks; 69 functions differ (many money functions); templates 97 only on staging, 9 old only on
+production, 4 differ; workflows 18 only on staging, 13 only on production; `Main` 21+ commits behind preview. The way
+is `scripts/production-rebuild/README.md`. **Nothing started**: the rehearsal (backup + dry runs, which roll back) was
+refused by the session's permission guard, and Stephan has been asked (a) to allow the rehearsal, (b) whether to copy
+templates, workflows and letterhead from staging. The real run still needs his "go ahead with the production rebuild".
 
 ## THE SECTION 129 ON TWO PAGES, WITH THE SUMMARY OF ACCOUNT (Raptor · Handover 22, Stephan, 3 Dec)
 
@@ -82,8 +116,10 @@ to pay, like put it in a little block ... when you send out a section 129 ... th
   position and attaches it **beside** the notice; if the account cannot fill it, it is left off (never the notice held)
   and the account note says so. **Only the workflow send does this** -- a section 129 sent by hand from the compose box
   with the template attaches the notice only.
-- Staging letters: individual `304e2b0a5a8a1611e1c0e81b046bc79b`, company `cbbda48671cfa3dca622a77c4c961432`.
-  **Production NOT updated** (letters, column, flags) -- the session's permission guard refuses production writes.
+- The md5s recorded here earlier are superseded: both letters were rebuilt later on 3 Dec for "Representative of" (below).
+  **Production has the two-page letters, the `email_to` and `attaches_summary` columns and Calibri (3 Dec, on Stephan's
+  "send it to production")** -- but with the OLD sign-off wording, and it has no section 129 covering emails or
+  workflow, so the summary flag matched nothing there.
 
 ## "SEND TO": EVERY ADDRESS ON THE FILE, TICKED AT THE PRESS (Raptor · Handover 22, Stephan, 3 Dec)
 

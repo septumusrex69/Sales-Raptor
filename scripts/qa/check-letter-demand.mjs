@@ -115,8 +115,8 @@ check('the central mailbox: an Administrator and the client liaisons, nobody els
     [true, ['The outstanding balance is due and payab', 'Pay only into our designated trust accou']])
   const text = L.documentText(built)
   ok('the builder\'s letter says what the form says', ['The Directors / Karoo Haulage', 'Sample Client', 'R106,000.00', '10 November 2026', 'Our reference: KAROO', 'Quote KAROO in all correspondence'].every((x) => text.includes(x)))
-  ok('...signed by Settings\' signatory, as the workflow\'s is', /Stephan Ferreira\nHead of Legal \| Bredell Ferreira\nDuly authorised agent of Sample Client/.test(text))
-  ok('...and by the firm where Settings names nobody', /Bredell Ferreira\nDuly authorised agent of Sample Client/.test(L.documentText(L.demandDocument(full()))))
+  ok('...signed by Settings\' signatory, as the workflow\'s is', /Stephan Ferreira\nHead of Legal \| Bredell Ferreira\nRepresentative of Sample Client/.test(text))
+  ok('...and by the firm where Settings names nobody', /Bredell Ferreira\nRepresentative of Sample Client/.test(L.documentText(L.demandDocument(full()))))
   ok('a gap prints in [brackets]', /Our reference: \[Reference\]/.test(L.documentText(L.demandDocument(full({ ref: '' })))) && /\[Amount\]/.test(L.documentText(L.demandDocument(full({ amount: '' })))))
   /* WHERE THE DEBTOR PAYS is the one difference (Stephan, 3 Dec): the trust account on Raptor's own, the client on a letter written as a service. */
   const autoText = L.documentText(auto)

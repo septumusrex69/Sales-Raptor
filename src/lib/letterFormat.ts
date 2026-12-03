@@ -112,13 +112,16 @@ export function option(name: string, text: Text): ParagraphBlock {
  * Yours faithfully, and who is behind it. No rule to sign on: these go by email, and an empty signature
  * line on an emailed letter reads as a letter nobody signed. Kept with the name, so "Yours faithfully"
  * never ends a page alone.
+ *
+ * "REPRESENTATIVE OF", NOT "DULY AUTHORISED AGENT OF" (Stephan, 3 Dec): "Don't say verified agent on behalf of
+ * Lord Farquad, just say like representative." One plain word under the signatory, on every letter.
  */
 export function signOff(x: { name: string; role?: string; agentOf?: string; delivery?: string }): Block[] {
   return [
     para('Yours faithfully', { keepWithNext: true, spacing: { after: 4 } }),
     para([
       { text: x.name, bold: true, size: SMALL_PT },
-      { text: [x.role ?? '', x.agentOf ? `Duly authorised agent of ${x.agentOf}` : ''].filter(Boolean).map((l) => `\n${l}`).join(''), size: SMALL_PT },
+      { text: [x.role ?? '', x.agentOf ? `Representative of ${x.agentOf}` : ''].filter(Boolean).map((l) => `\n${l}`).join(''), size: SMALL_PT },
     ]),
     ...(x.delivery ? [para([{ text: x.delivery, size: SMALL_PT }])] : []),
   ]
@@ -225,7 +228,7 @@ export function demandLetter(x: DemandLetter): LetterDocument {
  * one instruction that matters ("only this account") above it. Small type, because it is reference rather than
  * reading; every field the old ruled rows carried is still here.
  */
-function payBlock(): Block[] {
+export function payBlock(): Block[] {
   const cell = (label: string, value: string, strong = false): TableCell => cellOf([
     { text: `${label.toUpperCase()}\n`, bold: true, size: TILE_LABEL_PT },
     { text: value, bold: strong, size: SMALL_PT },
