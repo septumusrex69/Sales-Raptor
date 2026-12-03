@@ -165,6 +165,13 @@ its Swordfish figures have not been given.
   later than today). A failure there does not undo the import: it says the openings were not set and where to set
   them. The Trust settings screen stays, for a fresher report and for the list of what was held back.
   e2e/swordfish-import +7 (50).
+- **PRODUCTION HAS THE REST OF THE FINANCE REVIEW TOO (3 Dec, Stephan: "Push to production", the second time).**
+  `h22_left_to_take_knows_the_opening`, `h22_put_back_keeps_the_listing`, `h22_settlement_payment_default` and
+  `h22_fees_on_the_firm_day` were tried on production in a rolled-back transaction, applied in one, and the view, the
+  three functions, the two constraints and fee_split's grant then read the same on both databases. The code is on
+  Main (fc6d76dc, deployed) and merged into the preview line. Nothing of the finance review is staging-only now;
+  where a line below says "staging only" of these four, this line is the later one. Still open: the one-calculation
+  balance item (waits for the Swordfish book on staging) and the credit bureau lists (Corinda).
 - **A SETTLEMENT WHOSE PAYMENT BOUNCED READS "PAYMENT DEFAULT" (Stephan, 3 Dec; staging only).** *"A settlement whose
   payment bounced should read payment default, and it should be back ... the client needs to be informed."* Migration
   `h22_settlement_payment_default`: a stored status `defaulted` (never back to `approved`, which would let somebody
