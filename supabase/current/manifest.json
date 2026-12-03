@@ -1,7 +1,7 @@
 {
  "deployment": "staging",
  "project": "kvkajxpremantdkhmjvb",
- "taken": "2026-12-02",
+ "taken": "2026-12-03",
  "functions": [
   {
    "name": "account_charge_basis",
@@ -1696,7 +1696,12 @@
   {
    "name": "set_swordfish_opening_taken",
    "args": "p_account uuid, p_interest_taken numeric, p_fees_taken numeric, p_capital_paid numeric, p_as_at date",
-   "md5": "56e0d1282805baa1be2359131e840177"
+   "md5": "88a7d6c3124f7946c85e03107bd9d49a"
+  },
+  {
+   "name": "set_swordfish_openings",
+   "args": "p_rows jsonb, p_as_at date",
+   "md5": "8bf3c515a110a81732b3a9c18a35121f"
   },
   {
    "name": "set_trust_opening_balance",
@@ -1852,6 +1857,11 @@
    "name": "swordfish_holding_position",
    "args": "",
    "md5": "6cc4f22fbd2cff931784f90be852933d"
+  },
+  {
+   "name": "swordfish_opening_candidates",
+   "args": "p_refs text[], p_as_at date",
+   "md5": "1b9760f3b2d678a2806cd6e2e14da1f4"
   },
   {
    "name": "swordfish_remitted_leaks",

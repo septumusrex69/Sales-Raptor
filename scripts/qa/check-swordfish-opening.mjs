@@ -8,7 +8,10 @@
  *
  *   node --experimental-strip-types --import ./scripts/qa/tsresolve.mjs scripts/qa/check-swordfish-opening.mjs
  */
-import { missingHeadings, openingSums, openingVerdict } from '../../src/lib/swordfishOpening.ts'
+import fs from 'node:fs'
+import {
+  missingHeadings, openingPayload, openingSums, openingVerdict, planOpenings, planSummary,
+} from '../../src/lib/swordfishOpening.ts'
 
 let failed = 0
 let passed = 0
@@ -64,6 +67,54 @@ check('a figure that is not a number holds the account back', blank.problems, ['
 const none = openingSums([row({ 'Swordfish Reference': '' }), row({})])
 check('a row with no account on it is counted, not placed', [none.unplaced, none.accounts.length], [1, 1])
 check('references are one spelling', openingSums([row({ 'Swordfish Reference': ' abc0001 ' })]).accounts[0].reference, 'ABC0001')
+
+/* THE MONEY IS HELD AGAINST THE REPORT, NOT THE COUNT. A reversed payment is two rows on the report and one payment
+   marked reversed in Raptor, which counts it as none: two rows against none, and nothing is wrong. */
+check('a different count with the same money is still the same account', openingVerdict(reversed, { payments: 0, paid: 0 }), { open: true })
+
+/* ---------------- the plan the screen draws ---------------- */
+const cand = (o) => ({ reference: 'ABC0001', accountId: 'a1', matches: 1, swordfishPayments: 9, swordfishPaid: 9000, hasSplit: false, openingOn: null, capitalHandedOver: 6493.37, ...o })
+const one = (c) => planOpenings(nine, c)[0]
+check('it reconciles: it will be opened', [one([cand({})]).state, one([cand({})]).why], ['open', null])
+check('Raptor holds a tenth: held, and it says so', one([cand({ swordfishPayments: 10, swordfishPaid: 10000 })]).state, 'differs')
+check('no such account in Raptor', one([]).state, 'no_account')
+check('two accounts answer to the reference: nobody guesses', one([cand({ matches: 2 })]).state, 'ambiguous')
+check('Raptor has split a payment on it: the opening is history', one([cand({ hasSplit: true })]).state, 'split')
+check('more to the client than was handed over', one([cand({ capitalHandedOver: 4000 })]).state, 'capital')
+check('opened before: set again, and said', one([cand({ openingOn: '2026-12-01' })]).state, 'again')
+check('rows that do not add up come before anything Raptor says', planOpenings(openingSums([row({ 'Cost Retained': 'x' })]), [cand({})])[0].state, 'rows')
+check('an account nothing was taken on is not "opened"', planOpenings(openingSums([row({}), row({ 'Payover Payment ID': '2', 'Payment Amount': '-1000', 'Interest Retained': '-500', 'Cost Retained': '-500', 'Payment To Client After Cost Retained': '-500', 'Payment To Client (Trust Direct)': '-500' })]), [cand({ swordfishPayments: 0, swordfishPaid: 0 })])[0].state, 'nothing')
+
+const two = openingSums([
+  ...Array.from({ length: 9 }, (_, i) => row({ 'Payover Payment ID': String(i + 1) })),
+  row({ 'Swordfish Reference': 'XYZ0002', 'Payover Payment ID': '50' }),
+])
+const plan = planOpenings(two, [cand({}), cand({ reference: 'XYZ0002', accountId: 'a2', swordfishPayments: 2, swordfishPaid: 2000 })])
+const sum = planSummary(plan)
+check('the summary counts what will be opened and what is held', [sum.open, sum.held, sum.received, sum.interestTaken, sum.capitalPaid], [1, 1, 9000, 4500, 4500])
+check('only the accounts that reconcile are sent, and only their sums',
+  openingPayload(plan), [{ reference: 'ABC0001', received: 9000, interest_taken: 4500, fees_taken: 0, capital_paid: 4500 }])
+
+/* ---------------- the database decides again ---------------- */
+const sql = fs.readFileSync('supabase/schema.sql', 'utf8')
+const lastFn = (name) => { const at = sql.lastIndexOf(`create or replace function public.${name}(`); return at < 0 ? '' : sql.slice(at, sql.indexOf('$$;', at)).replace(/\/\*[\s\S]*?\*\//g, '') }
+const bulk = lastFn('set_swordfish_openings')
+check('set_swordfish_openings is in the schema', bulk.length > 800, true)
+check('...an Administrator with the trust account only', /current_user_role\(\) is distinct from 'Administrator' or not public\.has_capability\('finance\.view'\)/.test(bulk), true)
+check('...it holds the report\'s total against what Raptor holds, before it opens',
+  bulk.indexOf('if abs(v_paid - v_received) > 0.005 then') > 0 && bulk.indexOf('if abs(v_paid - v_received) > 0.005 then') < bulk.indexOf('perform public.set_swordfish_opening_taken('), true)
+check('...and one account\'s refusal does not stop the rest', /exception when others then\s+outcome := 'held'; detail := sqlerrm;/.test(bulk), true)
+const taken = lastFn('set_swordfish_opening_taken')
+check('an account is refused where Swordfish took more interest than it has on it', /if p_interest_taken > v_interest_had \+ 0\.005 then\s+raise exception/.test(taken), true)
+check('...or more fees, receipt fees included', /if p_fees_taken > v_fees_had \+ 0\.005 then\s+raise exception/.test(taken), true)
+const cands = lastFn('swordfish_opening_candidates')
+check('the preview is the Administrator\'s too', /where public\.current_user_role\(\) = 'Administrator' and public\.has_capability\('finance\.view'\)/.test(cands), true)
+
+/* ---------------- the screen ---------------- */
+const page = fs.readFileSync('src/pages/trust/SwordfishOpenings.tsx', 'utf8')
+check('the screen refuses a different report by its headings', /missingHeadings\(rows\[0\]\)/.test(page), true)
+check('...sends only what openingPayload gives it', /const rows = openingPayload\(plan\)/.test(page), true)
+check('...and is an Administrator\'s', /currentUser\.role !== 'Administrator'/.test(page), true)
 
 console.log(`\n${passed} passed, ${failed} failed`)
 process.exit(failed ? 1 : 0)

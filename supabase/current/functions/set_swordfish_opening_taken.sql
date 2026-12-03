@@ -1,4 +1,4 @@
--- LIVE on staging (kvkajxpremantdkhmjvb), taken 2026-12-02 with pg_get_functiondef. GENERATED: do not edit.
+-- LIVE on staging (kvkajxpremantdkhmjvb), as pg_get_functiondef gives it. GENERATED: do not edit.
 -- To change it, write a migration, apply it, mirror it into supabase/schema.sql, and run
 -- scripts/db-snapshot/snapshot.sh again.
 
@@ -17,6 +17,8 @@ declare
   v_n integer;
   v_paid numeric;
   b record;
+  v_interest_had numeric;
+  v_fees_had numeric;
 begin
   if public.current_user_role() is distinct from 'Administrator' or not public.has_capability('finance.view') then
     raise exception 'Only an Administrator with the trust account sets an opening position.' using errcode = '42501';
@@ -52,6 +54,26 @@ begin
 
   /* Interest up to the opening day is posted first, as set_swordfish_opening does and for its reason. */
   perform public.accrue_interest_to(p_account, v_day, null);
+
+  /* SWORDFISH CANNOT HAVE TAKEN MORE THAN THE ACCOUNT EVER HAD ON IT (3 Dec). Where it says it did, Swordfish's
+     interest or fees and Raptor's record of the account disagree -- and opened anyway, the interest left would be
+     below nought, which the split reads as nought: the difference would simply vanish from what the debtor owes.
+     Imported history is the firm's to correct, case by case (CLAUDE.md), so the account is refused with both
+     figures and a person looks. */
+  select coalesce(sum(a.amount_recoverable), 0) into v_interest_had
+    from public.account_interest_accruals a where a.account_id = p_account;
+  if p_interest_taken > v_interest_had + 0.005 then
+    raise exception 'Swordfish took R % in interest and Raptor has R % of interest on this account up to %. Look at the interest before it is opened.',
+      to_char(p_interest_taken, 'FM999999990.00'), to_char(v_interest_had, 'FM999999990.00'), to_char(v_day, 'DD Mon YYYY')
+      using errcode = '22023';
+  end if;
+  select coalesce(sum(f.amount_excl_vat + coalesce(f.vat_amount, 0)), 0) + coalesce(v_rf, 0) into v_fees_had
+    from public.account_fees f
+   where f.account_id = p_account and public.fee_stands(f.cancelled_at, f.legacy_name) and f.billed is not false;
+  if p_fees_taken > v_fees_had + 0.005 then
+    raise exception 'Swordfish took R % in fees and Raptor has R % of fees on this account, receipt fees included. Look at the fees before it is opened.',
+      to_char(p_fees_taken, 'FM999999990.00'), to_char(v_fees_had, 'FM999999990.00') using errcode = '22023';
+  end if;
   update public.debtor_accounts
      set swordfish_interest_taken = round(p_interest_taken, 2),
          swordfish_costs_taken = round(p_fees_taken, 2),

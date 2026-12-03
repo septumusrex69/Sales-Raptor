@@ -143,12 +143,25 @@ its Swordfish figures have not been given.
   (a refund to the debtor comes out of that one, on 4 400 rows). Over the real report (93 769 rows, never committed):
   **25 201 of 25 467 accounts add up**; 266 are held back for a person (248 with a payment that does not add up, 17
   with a payment listed twice, 3 with more reversed than taken); 26 rows carry no account.
-- **STILL TO BUILD: the screen that does it.** Read the report in the browser (`readXlsx`), match each reference to its
-  account, ask `openingVerdict` (it opens an account only where Raptor holds the same number of Swordfish payments
-  for the same total -- the report held nine of DCR2181's ten), call `set_swordfish_opening_taken`, and list what was
-  held back and why. It needs the real book on staging to be tried properly, and a report run up to the cut-over.
-  **No opening has been set on any account.** `swordfishImport.ts` still sets `capital_outstanding` to the capital
-  handed over (line ~848), which is right until an opening is set.
+- **THE SCREEN IS BUILT (3 Dec): Trust settings -> "Opening positions from Swordfish"** (`/trust/swordfish-openings`,
+  `SwordfishOpenings.tsx`, Administrator). It reads the report in the browser, adds it up per account, asks Raptor
+  what it holds (`swordfish_opening_candidates`), shows what will be opened and what is held back with the reason,
+  and sends only the accounts that reconcile -- reference and five sums, no names -- in batches to
+  `set_swordfish_openings`, which decides again for itself and answers account by account. The held-back list
+  downloads as a sheet. Migration `h22_swordfish_openings_in_bulk` (staging, mirrored, snapshot refreshed).
+  - **The MONEY is held against the report, not the count**: a reversed payment is two rows on the report and one
+    payment marked reversed in Raptor.
+  - **An account is refused where Swordfish took more interest, or more fees, than Raptor has on it**
+    (`set_swordfish_opening_taken`): opened anyway the difference would vanish from what the debtor owes. It comes
+    back on the screen with both figures.
+  - Tried in a real browser with the real report (never committed): 93 769 payments on 25 467 accounts read and
+    matched in about 42 seconds, database answers faked.
+  - check-swordfish-opening (39), e2e/swordfish-openings (25).
+- **NOT YET TRIED AGAINST A REAL BOOK. STAGING WAS CLEARED between 2 and 3 Dec (not by this session): 0 accounts, so
+  DCR2181 and its ten Swordfish payments are gone**, and the database functions were tested on a throwaway account made
+  and rolled back inside one transaction. The first real run needs the Swordfish book loaded on staging and a report
+  run up to the same day. **No opening has been set on any account, anywhere.** `swordfishImport.ts` still sets
+  `capital_outstanding` to the capital handed over (line ~848), which is right until an opening is set.
 - **The account PAGE still works its own balance** (computeBalance: capital + interest + fees - payments). Where
   Swordfish's figures and that arithmetic differ, the page and the engine will differ by the same amount. That is
   the "one calculation" item, and it can now be done: the engine's figure is right once an opening is set.
@@ -160,7 +173,8 @@ granted to every signed-in user with no capability check; the dead marginal-band
 capital handed over.
 
 **SECOND PASS OF THE REVIEW (2 Dec) -- ON STAGING AND THIS BRANCH (`claude/inspiring-fermat-n9dlew`), NOT ON PRODUCTION, NOT ON
-`Main`** (Stephan, 2 Dec: "We'll push to main later"). Production needs `h22_money_is_held_while_it_is_written` with it.
+`Main`** (Stephan, 2 Dec: "We'll push to main later"). Production needs `h22_money_is_held_while_it_is_written`,
+`h22_swordfish_opening_from_what_was_taken` and `h22_swordfish_openings_in_bulk` with it (all at the end of `schema.sql`).
 - **A function that moves money holds its row** (migration `h22_money_is_held_while_it_is_written`): reverse_payment,
   place_bank_line, split_bank_line, dispose_excess_credit, take_parked_credit, return_parked_credit, draw_from_trust
   checked "not already done" with nothing holding the row, so two people pressing at once both wrote. And

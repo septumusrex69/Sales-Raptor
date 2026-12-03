@@ -118,14 +118,18 @@ export type OpeningVerdict =
   | { open: false; why: string }
 
 /**
- * MAY THIS ACCOUNT BE OPENED ON THESE SUMS? Only where its rows are sound AND Raptor holds the same Swordfish
- * payments the report does -- the same count and the same total. `raptor` is what set_swordfish_opening_taken hands
- * back, or what the import counted before calling it.
+ * MAY THIS ACCOUNT BE OPENED ON THESE SUMS? Only where its rows are sound AND Raptor holds the same money from
+ * Swordfish that the report does.
+ *
+ * THE TOTAL IS WHAT IS HELD AGAINST THE REPORT, NOT THE COUNT. The report lists a reversed payment as two rows that
+ * net to nothing; Raptor holds it as one payment marked reversed and counts it as none. The counts differ on an
+ * account where nothing is wrong; the money does not. The counts are still SAID, because "nine against ten" is how a
+ * person sees at once that the report is a payment behind.
  */
 export function openingVerdict(a: OpeningSums, raptor: { payments: number; paid: number } | null): OpeningVerdict {
   if (a.problems.length > 0) return { open: false, why: a.problems[0] }
   if (!raptor) return { open: false, why: 'Raptor has no account with this reference.' }
-  if (raptor.payments !== a.payments || Math.abs(raptor.paid - a.received) > 0.005) {
+  if (Math.abs(raptor.paid - a.received) > 0.005) {
     return {
       open: false,
       why: `The report has ${a.payments} payment${a.payments === 1 ? '' : 's'} (R${a.received.toFixed(2)}) and Raptor holds `
@@ -133,4 +137,101 @@ export function openingVerdict(a: OpeningSums, raptor: { payments: number; paid:
     }
   }
   return { open: true }
+}
+
+/** What Raptor holds for a reference, as `swordfish_opening_candidates` answers. */
+export interface OpeningCandidate {
+  reference: string
+  accountId: string
+  /** How many accounts answer to the reference. More than one is nobody's to guess between. */
+  matches: number
+  swordfishPayments: number
+  swordfishPaid: number
+  /** Raptor has split a payment on it: the opening is history. */
+  hasSplit: boolean
+  openingOn: string | null
+  capitalHandedOver: number
+}
+
+/**
+ * WHAT HAPPENS TO EACH ACCOUNT ON THE REPORT, decided before anything is sent. `open` and `again` are sent;
+ * everything else is held back with its reason. The database decides again for itself (set_swordfish_openings) --
+ * this is so the person sees the whole picture first, and so the list of what was held back can be handed on.
+ */
+export type OpeningState = 'open' | 'again' | 'rows' | 'no_account' | 'ambiguous' | 'split' | 'differs' | 'capital' | 'nothing'
+
+export interface PlannedOpening extends OpeningSums {
+  state: OpeningState
+  why: string | null
+  raptorPayments: number | null
+  raptorPaid: number | null
+}
+
+export const OPENING_STATE: Record<OpeningState, string> = {
+  open: 'Will be opened',
+  again: 'Opened before, set again',
+  differs: 'Report and Raptor differ',
+  rows: 'A row does not add up',
+  no_account: 'Not in Raptor',
+  ambiguous: 'Two accounts, one reference',
+  split: 'Raptor has split a payment',
+  capital: 'More to the client than was handed over',
+  nothing: 'Nothing taken',
+}
+
+export function planOpenings(report: OpeningReport, candidates: OpeningCandidate[]): PlannedOpening[] {
+  const by = new Map(candidates.map((c) => [c.reference, c]))
+  return report.accounts.map((a): PlannedOpening => {
+    const c = by.get(a.reference) ?? null
+    const base = { ...a, raptorPayments: c?.swordfishPayments ?? null, raptorPaid: c?.swordfishPaid ?? null }
+    const held = (state: OpeningState, why: string): PlannedOpening => ({ ...base, state, why })
+    if (a.problems.length > 0) return held('rows', a.problems.join(' '))
+    if (!c) return held('no_account', 'Raptor has no account with this reference.')
+    if (c.matches > 1) return held('ambiguous', `${c.matches} accounts in Raptor answer to this reference.`)
+    if (c.hasSplit) return held('split', 'Raptor has already split a payment on this account, so its opening position cannot be reset.')
+    const v = openingVerdict(a, { payments: c.swordfishPayments, paid: c.swordfishPaid })
+    if (!v.open) return held('differs', v.why)
+    if (a.capitalPaid > c.capitalHandedOver + 0.005) {
+      return held('capital', `R${a.capitalPaid.toFixed(2)} went to the client and R${c.capitalHandedOver.toFixed(2)} of capital was handed over.`)
+    }
+    /* Every sum nought and nothing in Raptor either: the account is on the report and nothing was ever taken from
+       it. There is nothing to set, and saying "opened" of it would count an account nothing happened to. */
+    if (a.received === 0 && a.interestTaken === 0 && a.feesTaken === 0 && a.capitalPaid === 0) return held('nothing', 'Nothing was taken on this account.')
+    return c.openingOn
+      ? { ...base, state: 'again', why: `Opened before, as at ${c.openingOn}. It is set again from this report.` }
+      : { ...base, state: 'open', why: null }
+  })
+}
+
+export interface OpeningPlanSummary {
+  open: number
+  held: number
+  received: number
+  interestTaken: number
+  feesTaken: number
+  capitalPaid: number
+  byState: Partial<Record<OpeningState, number>>
+}
+
+export function planSummary(plan: PlannedOpening[]): OpeningPlanSummary {
+  const s: OpeningPlanSummary = { open: 0, held: 0, received: 0, interestTaken: 0, feesTaken: 0, capitalPaid: 0, byState: {} }
+  for (const p of plan) {
+    s.byState[p.state] = (s.byState[p.state] ?? 0) + 1
+    if (p.state === 'open' || p.state === 'again') {
+      s.open += 1
+      s.received = cents(s.received + p.received)
+      s.interestTaken = cents(s.interestTaken + p.interestTaken)
+      s.feesTaken = cents(s.feesTaken + p.feesTaken)
+      s.capitalPaid = cents(s.capitalPaid + p.capitalPaid)
+    } else if (p.state !== 'nothing') s.held += 1
+  }
+  return s
+}
+
+/** What is sent: the accounts that may be opened, and only their sums. No names leave the browser this way. */
+export function openingPayload(plan: PlannedOpening[]): Record<string, string | number>[] {
+  return plan.filter((p) => p.state === 'open' || p.state === 'again').map((p) => ({
+    reference: p.reference, received: p.received, interest_taken: p.interestTaken,
+    fees_taken: p.feesTaken, capital_paid: p.capitalPaid,
+  }))
 }
