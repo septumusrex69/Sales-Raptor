@@ -303,7 +303,7 @@ export interface PositionInput {
    * whole way, because nothing here knew a settlement existed. The live offer's state, as
    * `account_settlement` derives it (lapsed included). Paid and closed are the account's `closed`.
    */
-  settlement?: 'proposed' | 'approved' | 'lapsed' | 'declined' | 'withdrawn' | 'paid' | null
+  settlement?: 'proposed' | 'approved' | 'lapsed' | 'declined' | 'withdrawn' | 'paid' | 'defaulted' | null
 }
 
 /**
@@ -371,7 +371,8 @@ export function clientPosition(input: PositionInput): ClientPosition {
    */
   if (input.settlement === 'approved') return 'arranged'
   if (input.settlement === 'proposed') return 'negotiating'
-  if (input.settlement === 'lapsed') return 'broken_arrangement'
+  /* A payment default (Stephan, 3 Dec) is the same rung as a lapse: an arrangement that was made and not kept. */
+  if (input.settlement === 'lapsed' || input.settlement === 'defaulted') return 'broken_arrangement'
 
   if (input.paidInPeriod) return 'paying'
   if (/promise\s*to\s*pay|\bptp\b/i.test(sub)) return 'arranged'

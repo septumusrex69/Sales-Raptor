@@ -110,6 +110,20 @@ check('...sets the openings AFTER the book is written and recorded',
   importer.indexOf("step: 'Setting opening positions'") > importer.indexOf(".update({ completed_at: clockNow().toISOString() })"), true)
 check('...and a failure there does not claim the accounts were not imported', /The opening positions were NOT set/.test(importer) && /The accounts are imported/.test(importer), true)
 
+/* ---------------- "What is left to take" counts what Swordfish took (3 Dec) ---------------- */
+{
+  const all = fs.readFileSync('supabase/schema.sql', 'utf8')
+  const from = all.lastIndexOf('create or replace view public.account_money_position as')
+  const view = from < 0 ? '' : all.slice(from, all.indexOf('left join shut sh on sh.account_id = d.id;', from))
+  check('the panel\'s view is there', view.length > 3000, true)
+  check('...interest taken includes what Swordfish took, everywhere it is read',
+    [(view.match(/coalesce\(al\.interest_taken, 0\)/g) ?? []).length,
+     (view.match(/\(coalesce\(al\.interest_taken, 0\) \+ coalesce\(d\.swordfish_interest_taken, 0\)\)/g) ?? []).length], [4, 4])
+  check('...fees taken include what Swordfish took', /coalesce\(p\.taken, 0\) \+ coalesce\(rm\.swordfish_costs, 0\) - o\.settled_before/.test(view), true)
+  check('...and the receipt fees Swordfish charged are a charged item 9 line',
+    /union all\s+select d\.id,[\s\S]*?false, '9',[\s\S]*?d\.swordfish_receipt_fees,[\s\S]*?where coalesce\(d\.swordfish_receipt_fees, 0\) > 0/.test(view), true)
+}
+
 /* ---------------- the database decides again ---------------- */
 const sql = fs.readFileSync('supabase/schema.sql', 'utf8')
 const lastFn = (name) => { const at = sql.lastIndexOf(`create or replace function public.${name}(`); return at < 0 ? '' : sql.slice(at, sql.indexOf('$$;', at)).replace(/\/\*[\s\S]*?\*\//g, '') }

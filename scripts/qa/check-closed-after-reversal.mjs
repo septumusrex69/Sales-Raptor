@@ -54,5 +54,45 @@ ok('the decision is sent after the reversal, not before',
   && box.indexOf('reversePayment(row.paymentId, why))') < box.indexOf('decideClosedAccount(row.accountId, putBack, accountReason.trim())'))
 ok('...and a failure there says the payment WAS reversed', /The payment WAS reversed/.test(box))
 
+/* Raptor H22, 3 Dec: closing raised "Remove the credit bureau listing"; the debt is owed again, so the listing stands. */
+ok('a put-back withdraws the task to remove the credit bureau listing, with the reason',
+  /update public\.tasks t\s+set status = 'Cancelled'/.test(fn) && /so the listing stands/.test(fn)
+  && /t\.title like 'Remove the credit bureau listing on %'/.test(fn) && /t\.status in \('Not Started', 'In Progress'\)/.test(fn))
+ok('...only on the put-back, never where the account remains closed',
+  fn.indexOf("update public.tasks t") > fn.indexOf('if p_put_back then') && fn.indexOf("update public.tasks t") < fn.lastIndexOf('else'))
+ok('...and says so where the listing was ALREADY removed, because that cannot be undone from here', /ALREADY REMOVED after the close/.test(fn))
+
+/* Stephan, 3 Dec: "A settlement whose payment bounced should read payment default, and it should be back ... the
+   client needs to be informed." */
+ok('a settled account put back closes its settlement as a payment default, never back to approved',
+  /if v_a\.ended_as = 'settled' then[\s\S]*?set status = 'defaulted'[\s\S]*?where s\.account_id = p_account and s\.status = 'paid'/.test(fn)
+  && !/set status = 'approved'/.test(fn))
+ok('...says why', /closed_reason = 'Payment default: a payment towards it was reversed \(' \|\| v_why \|\| '\)'/.test(fn))
+ok('...and gives somebody the job of telling the client: the liaison, or whoever put it back',
+  /'Tell ' \|\| coalesce\(v_client, 'the client'\) \|\| ' the settlement on '/.test(fn) && /coalesce\(v_liaison, auth\.uid\(\)\)/.test(fn))
+ok('the table allows the status and makes it say why',
+  /check \(status in \('proposed', 'approved', 'declined', 'withdrawn', 'paid', 'defaulted'\)\)/.test(sql)
+  && /status not in \('declined', 'withdrawn', 'paid', 'defaulted'\)\s+or \(closed_at is not null/.test(sql))
+{
+  const { SETTLEMENT_STATE_LABEL, settlementDefaultMessage } = await import('../../src/lib/settlement.ts')
+  const { clientPosition } = await import('../../src/lib/clientPosition.ts')
+  ok('the card heads it in his words', SETTLEMENT_STATE_LABEL.defaulted === 'Payment default')
+  const msg = settlementDefaultMessage({ debtor: 'T Mokoena', reference: 'DRC0001', amount: 'R 1 500.00', instead: 'R 3 000.00', approvedOn: '28 Nov 2026' })
+  ok('the client is told the four things he named, in order',
+    msg.indexOf('offered to settle') > 0 && msg.indexOf('offered to settle') < msg.indexOf('You approved that settlement on 28 Nov 2026')
+    && msg.indexOf('You approved') < msg.indexOf('has been reversed') && msg.indexOf('has been reversed') < msg.indexOf('payment default')
+    && msg.indexOf('payment default') < msg.indexOf('the full balance is owing again'))
+  ok('...in paragraphs, with the account and both figures', msg.split('\n\n').length === 6 && /DRC0001/.test(msg) && /R 1 500\.00/.test(msg) && /R 3 000\.00/.test(msg))
+  const panel = fs.readFileSync('src/components/accounts/SettlementPanel.tsx', 'utf8')
+  ok('the card says the balance is owing again and offers the message', /s\?\.state === 'defaulted'/.test(panel)
+    && /the full balance is owing again/.test(panel) && /onTellClientDefault\(s\)/.test(panel))
+  const page = fs.readFileSync('src/pages/accounts/AccountDetail.tsx', 'utf8')
+  const at = page.indexOf('onTellClientDefault={')
+  ok('...addressed to the CLIENT, from the account\'s own compose box', at > 0 && /setComposeTo\(client\?\.email \?\? ''\)/.test(page.slice(at, at + 1600)))
+  let pos = null
+  try { pos = clientPosition({ status: 'Active: Activated', settlement: 'defaulted' }) } catch { pos = 'threw' }
+  ok(`a payment default is a Broken arrangement on the client's report (got ${pos})`, pos === 'broken_arrangement')
+}
+
 console.log(`\n${passed} passed, ${failed} failed`)
 process.exit(failed ? 1 : 0)

@@ -43,6 +43,7 @@ import { isQuotable, type Settlement } from '../../lib/settlement'
 import { fetchSettlement } from '../../lib/settlementApi'
 import { SettlementPanel } from '../../components/accounts/SettlementPanel'
 import { settlementProposalLetter } from '../../lib/settlementProposalLetter'
+import { settlementDefaultMessage } from '../../lib/settlement'
 import { letterPdfBytes } from '../../lib/letterAttachment.ts'
 import { letterFilename, toBase64 } from '../../lib/letterPdf.ts'
 import { fetchStatusChanges } from '../../lib/accountEndingApi'
@@ -306,7 +307,8 @@ function AccountPage() {
    * with the figures it was showing.
    */
   const [simulation, setSimulation] = useState<{
-    file: { filename: string; contentType: string; size: number; content: string }
+    /** Absent where the message is words only (the settlement default notice to the client). */
+    file?: { filename: string; contentType: string; size: number; content: string }
     values: Record<string, string>
     subject: string
     body: string
@@ -1582,6 +1584,29 @@ function AccountPage() {
         setComposeToClient(true)
         setComposeTo(client?.email ?? '')
       }}
+      /*
+       * THE CLIENT IS TOLD A SETTLEMENT WAS NOT HONOURED (Stephan, 3 Dec): "the client needs to be informed: there was
+       * a settlement, the settlement proposal was offered, he defaulted on the settlement." The same compose box as the
+       * proposal, so it is filed to this account and the client's reply comes back here. Words only: there is no
+       * figure to work out, the balance is simply owing again.
+       */
+      onTellClientDefault={(s) => {
+        const values = letterContext.values as Record<string, string>
+        const debtor = values.debtor_name || [account.debtorFirstName, account.debtorSurname].filter(Boolean).join(' ')
+        const ref = account.caseNumber ?? account.accountNumber ?? ''
+        startCompose()
+        setSimulation({
+          values,
+          subject: `Settlement not honoured: ${debtor}${ref ? ` (${ref})` : ''}`,
+          body: settlementDefaultMessage({
+            debtor, reference: ref, amount: formatMoney(s.amount), instead: formatMoney(s.balanceAtOffer),
+            approvedOn: s.approvedAt ? formatDate(s.approvedAt) : null,
+          }),
+          missing: [],
+          note: `This tells the client the settlement fell away. It goes to the client, from ${mailbox ?? 'your mailbox'}, and is charged R25 under item 1(a) as correspondence about this account.`,
+        })
+        setComposeTo(client?.email ?? '')
+      }}
     />
   )
   /* A DEBTOR'S ARRANGEMENT OFFER FROM THE DEBTOR PORTAL (Raptor H16), first in the side column while one waits. */
@@ -2742,7 +2767,7 @@ function AccountPage() {
            */
           /* The signed copy wins where there is one: it is the message's whole reason. */
           initialAttachments={signingEmail?.attachments
-            ?? (simulation ? [simulation.file] : undefined)}
+            ?? (simulation?.file ? [simulation.file] : undefined)}
           /* And whatever the firm's own covering template asked for that this account could
              not answer, named rather than left standing in the middle of a sentence. */
           initialMissing={simulation?.missing}
