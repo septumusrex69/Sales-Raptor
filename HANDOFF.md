@@ -184,6 +184,23 @@ its Swordfish figures have not been given.
   decide:** the anonymous error-report route can be made to send an alert email per distinct made-up message (no
   hourly cap); the owner-rights reporting functions (client_book_totals, client_money_by_day, collector_performance)
   give collected totals to anybody signed in, finance permission or not -- deliberate as far as the dashboards go.
+- **CODE REVIEW, PART 2: LOADING AND THE BOOK (3 Dec) -- three faults, fixed ON STAGING ONLY.** All three are "a
+  screen is not a rule": the browser asked the right question and the database let anybody skip it.
+  `h22_an_account_is_not_deleted_by_whoever_asks` -- any login could DELETE any account, and the delete cascades to
+  its fees, imported payments, notes, promises, diary and workflow runs. Now only somebody who may load accounts
+  for that client, and only while nothing has happened on it (`account_nothing_happened`: no payment, promise,
+  document, remittance line or trust entry). Promises and disputes lost their delete rule altogether; workflow
+  holds are written by the database only. `discardHandover` counts the rows that really went and refuses to mark a
+  half-gone batch discarded. `h22_account_money_is_not_typed_by_a_login` -- any login could set an account's
+  capital, commission rate, in duplum ceiling, interest, Swordfish figures, case number, client or ending directly
+  (tried as a Sales Representative, rolled back: it all took). `debtor_accounts_money_guard` raises for a login;
+  the engine, the closing functions and the import run with the owner's rights and pass. **If a screen ever needs
+  to write one of those columns it must go through an owner-rights function** -- check-access-locks scans for it.
+  `h22_the_import_clears_only_its_own` -- account_notes had no delete rule, so every re-run of the Swordfish debtor
+  export wrote the imported comments AGAIN (the clear deleted nothing, silently); an Administrator may now delete
+  a note or promise whose source is 'swordfish', nothing a person wrote. check-access-locks is now 67.
+  Staging held ONE account when this was tested, so the guard has met no real day's work yet: if a tester reports
+  "An account's figures are not changed directly", a screen writes a guarded column and I missed it.
 - **PRODUCTION HAS THE REST OF THE FINANCE REVIEW TOO (3 Dec, Stephan: "Push to production", the second time).**
   `h22_left_to_take_knows_the_opening`, `h22_put_back_keeps_the_listing`, `h22_settlement_payment_default` and
   `h22_fees_on_the_firm_day` were tried on production in a rolled-back transaction, applied in one, and the view, the

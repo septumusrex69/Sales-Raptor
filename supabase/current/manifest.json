@@ -44,6 +44,11 @@
    "md5": "c0bf8c4d88f7e3e80fc4c87cc02d778b"
   },
   {
+   "name": "account_nothing_happened",
+   "args": "p_account uuid",
+   "md5": "fa7c98ec082b331681c22a1ac72d31e6"
+  },
+  {
    "name": "account_query_stage_log",
    "args": "",
    "md5": "424dcd0db03f56ce2e72a1543668e757"
@@ -577,6 +582,11 @@
    "name": "debtor_accounts_desk_guard",
    "args": "",
    "md5": "eb29ed54fd82290ebb6847612cac4218"
+  },
+  {
+   "name": "debtor_accounts_money_guard",
+   "args": "",
+   "md5": "6e7b0bcc0870d28d075ad40397c6bc41"
   },
   {
    "name": "debtor_full_name",

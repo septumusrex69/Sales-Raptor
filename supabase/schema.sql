@@ -69051,3 +69051,139 @@ as $$
           and not (p_capability = any(coalesce(p.revokes, array[]::text[])))
      )
 $$;
+
+-- =====================================================================================
+-- Raptor H22 (migration h22_an_account_is_not_deleted_by_whoever_asks, staging 3 Dec) -- A SCREEN IS NOT A RULE.
+--
+-- Code review, loading and the book. debtor_accounts_delete was "anybody signed in", and the delete CASCADES: fees,
+-- imported payments, allocations, notes, emails, SMSs, promises, disputes, the diary and the workflow runs go with the
+-- account (a cascade is not stopped by the ledgers having no delete policy). The only thing between any login and the
+-- book was handoverDiscard.ts asking, in the browser, whether anything had happened on the batch. That question is
+-- now the database's:
+--   * an account goes only for somebody who may load accounts for its client (may_load_accounts -- the people the
+--     Discard button is drawn for), and only while NOTHING HAS HAPPENED on it: no payment, no promise, no document,
+--     no remittance line, no trust entry -- handoverDiscard's own four refusals, plus the trust ledger;
+--   * a promise and a dispute are never deleted by a login at all (the app never does; each is the record of what a
+--     debtor said) -- written and changed as before;
+--   * a workflow hold is written by the database's own functions only; the app reads it.
+-- discard_import_batch is owner-rights and Administrator-with-finance only, and is unchanged.
+create or replace function public.account_nothing_happened(p_account uuid)
+returns boolean
+language sql
+stable security definer
+set search_path to 'public'
+as $$
+  /* Owner's rights, because account_payments is finance-only to read: asked as the caller, somebody without
+     finance would count nought and be allowed to delete an account that holds money (S20 met this in the browser). */
+  select not exists (select 1 from public.account_payments where account_id = p_account)
+     and not exists (select 1 from public.promises_to_pay where account_id = p_account)
+     and not exists (select 1 from public.account_documents where account_id = p_account)
+     and not exists (select 1 from public.payover_run_lines where account_id = p_account)
+     and not exists (select 1 from public.trust_creditor_entries where account_id = p_account)
+$$;
+revoke execute on function public.account_nothing_happened(uuid) from public, anon;
+
+drop policy if exists debtor_accounts_delete on public.debtor_accounts;
+create policy debtor_accounts_delete on public.debtor_accounts for delete to authenticated
+  using (public.may_load_accounts(company_id) and public.account_nothing_happened(id));
+
+drop policy if exists promises_write on public.promises_to_pay;
+create policy promises_insert on public.promises_to_pay for insert with check (auth.uid() is not null);
+create policy promises_update on public.promises_to_pay for update using (auth.uid() is not null) with check (auth.uid() is not null);
+
+drop policy if exists account_queries_write on public.account_queries;
+create policy account_queries_insert on public.account_queries for insert with check (auth.uid() is not null);
+create policy account_queries_update on public.account_queries for update using (auth.uid() is not null) with check (auth.uid() is not null);
+
+drop policy if exists workflow_run_holds_write on public.workflow_run_holds;
+
+-- =====================================================================================
+-- Raptor H22 (migration h22_account_money_is_not_typed_by_a_login, staging 3 Dec) -- THE FIGURES ON AN ACCOUNT ARE THE
+-- ENGINE'S AND THE IMPORT'S, NOT A LOGIN'S.
+--
+-- Code review, loading and the book. debtor_accounts_update is "anybody signed in, any column", and has to stay wide:
+-- a collector changes the status, the comment, the debtor's names, the practitioner, the freeze. But the same rule
+-- let any login set capital_outstanding to R1, the commission rate to nought, the account closed as paid up and its
+-- case number to somebody else's, straight against the API (tried as a Sales Representative, rolled back: all of it
+-- took). Nothing the app does from the browser writes those columns -- they are written by the payment engine, the
+-- closing functions, the Swordfish opening and the import's INSERT, every one of which runs with the owner's rights.
+-- So a login may not change them, and the guard is the desk guard's: `current_user` is the login's role only when the
+-- statement is the login's own, and the owner inside a security definer function.
+--
+-- RAISED, NOT REVERTED: a silent revert reads as "saved" to whoever tried, and to a screen that one day starts
+-- writing one of these by mistake.
+create or replace function public.debtor_accounts_money_guard()
+returns trigger
+language plpgsql
+set search_path to 'public'
+as $$
+declare v_col text;
+begin
+  if current_user not in ('authenticated', 'anon') then
+    return new;
+  end if;
+  v_col := case
+    when new.company_id is distinct from old.company_id then 'the client'
+    when new.handover_id is distinct from old.handover_id then 'the batch'
+    when new.import_batch_id is distinct from old.import_batch_id then 'the import'
+    when new.source is distinct from old.source then 'where it came from'
+    when new.case_number is distinct from old.case_number then 'the case number'
+    when new.capital_handed_over is distinct from old.capital_handed_over then 'the capital handed over'
+    when new.capital_outstanding is distinct from old.capital_outstanding then 'the capital outstanding'
+    when new.in_duplum_ceiling is distinct from old.in_duplum_ceiling
+      or new.in_duplum is distinct from old.in_duplum then 'the in duplum ceiling'
+    when new.commission_rate is distinct from old.commission_rate then 'the commission rate'
+    when new.interest_rate_annual is distinct from old.interest_rate_annual
+      or new.interest_from is distinct from old.interest_from then 'the interest'
+    when new.default_date is distinct from old.default_date then 'the date of default'
+    when new.opening_as_at is distinct from old.opening_as_at
+      or new.opening_capital is distinct from old.opening_capital
+      or new.opening_fees is distinct from old.opening_fees
+      or new.opening_interest is distinct from old.opening_interest then 'the opening position'
+    when new.handover_date is distinct from old.handover_date
+      or new.handover_balance is distinct from old.handover_balance
+      or new.handover_interest is distinct from old.handover_interest
+      or new.handover_legal_fees is distinct from old.handover_legal_fees
+      or new.payments_to_date is distinct from old.payments_to_date then 'what was handed over'
+    when new.swordfish_balance_at_import is distinct from old.swordfish_balance_at_import
+      or new.swordfish_fees_at_import is distinct from old.swordfish_fees_at_import
+      or new.swordfish_interest_taken is distinct from old.swordfish_interest_taken
+      or new.swordfish_costs_taken is distinct from old.swordfish_costs_taken
+      or new.swordfish_opening_on is distinct from old.swordfish_opening_on
+      or new.swordfish_receipt_fees is distinct from old.swordfish_receipt_fees then 'the Swordfish figures'
+    when new.ended_as is distinct from old.ended_as
+      or new.ended_on is distinct from old.ended_on
+      or new.ended_at is distinct from old.ended_at
+      or new.ended_by is distinct from old.ended_by then 'how the account ended'
+    when new.is_test_account is distinct from old.is_test_account then 'the test mark'
+  end;
+  if v_col is not null then
+    raise exception 'An account''s figures are not changed directly: % is set by the payment, the closing or the import that owns it.', v_col
+      using errcode = '42501';
+  end if;
+  return new;
+end $$;
+
+drop trigger if exists debtor_accounts_money_guard on public.debtor_accounts;
+create trigger debtor_accounts_money_guard
+  before update on public.debtor_accounts
+  for each row execute function public.debtor_accounts_money_guard();
+
+-- =====================================================================================
+-- Raptor H22 (migration h22_the_import_clears_only_its_own, staging 3 Dec) -- A RE-IMPORT TAKES BACK WHAT IT BROUGHT.
+--
+-- Code review, loading and the book. The Swordfish debtor export is run more than once, and accountEnrich clears what
+-- the last run brought (source = 'swordfish') before writing it again. Two faults met there:
+--   * account_notes had NO delete rule, so "Clearing previously imported comments" deleted nothing and said nothing,
+--     and every re-run wrote the imported comments a second time;
+--   * promises_to_pay lost its delete rule an hour ago (h22_an_account_is_not_deleted_by_whoever_asks), which would
+--     have done the same to imported promises.
+-- So an Administrator -- the only role the import screen is drawn for -- may delete a note or a promise THE IMPORT
+-- WROTE, and nothing a person wrote: the source column is the line.
+drop policy if exists promises_delete_imported on public.promises_to_pay;
+create policy promises_delete_imported on public.promises_to_pay for delete to authenticated
+  using (source = 'swordfish' and public.current_user_role() = 'Administrator');
+
+drop policy if exists account_notes_delete_imported on public.account_notes;
+create policy account_notes_delete_imported on public.account_notes for delete to authenticated
+  using (source = 'swordfish' and public.current_user_role() = 'Administrator');

@@ -70,6 +70,58 @@ const cap = lastDef('has_capability')
 ok('a deactivated person holds no permission', /p\.id = auth\.uid\(\)\s+and p\.status is distinct from 'Inactive'/.test(cap))
 ok('...and a revoke still beats everything', /and not \(p_capability = any\(coalesce\(p\.revokes/.test(cap))
 
+/* ---------- 2b: an account is not deleted by whoever asks (the delete cascades to its whole record) ---------- */
+const lastPolicy = (name, table) => {
+  const re = new RegExp(`(create policy ${name} on public\\.${table}[^;]*;|drop policy if exists ${name} on public\\.${table};)`, 'gi')
+  let last = ''; let m
+  while ((m = re.exec(sql))) last = m[1]
+  return last.replace(/\s+/g, ' ')
+}
+const del = lastPolicy('debtor_accounts_delete', 'debtor_accounts')
+ok('deleting an account asks who and whether anything has happened',
+  /for delete to authenticated using \(public\.may_load_accounts\(company_id\) and public\.account_nothing_happened\(id\)\)/.test(del), del)
+const nothing = lastDef('account_nothing_happened')
+for (const t of ['account_payments', 'promises_to_pay', 'account_documents', 'payover_run_lines', 'trust_creditor_entries']) {
+  ok(`...and ${t} counts as something having happened`, new RegExp(`not exists \\(select 1 from public\\.${t} where account_id = p_account\\)`).test(nothing))
+}
+ok('...read with the owner\'s rights, or somebody without finance counts no payments', /security definer/i.test(nothing))
+for (const [name, table] of [['promises_write', 'promises_to_pay'], ['account_queries_write', 'account_queries'], ['workflow_run_holds_write', 'workflow_run_holds']]) {
+  ok(`${table} has no all-commands rule left`, lastPolicy(name, table).startsWith('drop policy'), lastPolicy(name, table))
+}
+/* ...except the import taking back what it brought: an Administrator, and only rows whose source is the import's. */
+const after = sql.slice(sql.lastIndexOf('drop policy if exists promises_write'))
+const dels = [...after.matchAll(/create policy ([a-z_]+) on public\.(promises_to_pay|account_queries|account_notes) for (delete|all)[^;]*;/gi)]
+ok('the only deletes on promises, disputes and notes are the import\'s own rows',
+  dels.length === 2 && dels.every((m) => /using \(source = 'swordfish' and public\.current_user_role\(\) = 'Administrator'\)/.test(m[0].replace(/\s+/g, ' '))),
+  dels.map((m) => m[1]).join(', '))
+ok('...and no dispute is deleted at all', !dels.some((m) => m[2] === 'account_queries'))
+const discard = read('src/lib/handoverDiscard.ts')
+ok('the discard counts what actually went', /\.delete\(\)\.in\('id', ids\)\.select\('id'\)/.test(discard) && /const left = ids\.length - \(gone\?\.length \?\? 0\)/.test(discard))
+
+/* ---------- 2c: the figures on an account are not typed by a login ---------- */
+const guard = lastDef('debtor_accounts_money_guard')
+ok('there is a guard on an account\'s figures', guard.length > 0)
+ok('...it stands aside only for the owner (the engine, the closing functions, the import)',
+  /if current_user not in \('authenticated', 'anon'\) then\s+return new;/.test(guard))
+for (const c of ['company_id', 'case_number', 'capital_handed_over', 'capital_outstanding', 'in_duplum_ceiling', 'commission_rate',
+  'interest_rate_annual', 'interest_from', 'default_date', 'opening_capital', 'handover_balance', 'swordfish_interest_taken',
+  'swordfish_costs_taken', 'swordfish_receipt_fees', 'ended_as', 'ended_on', 'is_test_account', 'source', 'import_batch_id']) {
+  ok(`...and holds ${c}`, new RegExp(`new\\.${c} is distinct from old\\.${c}`).test(guard))
+}
+ok('...it raises rather than reverting, so a refused change never reads as saved', /raise exception[\s\S]*errcode = '42501'/.test(guard) && !/new\.[a-z_]+ := old\./.test(guard))
+ok('...and it is on every update', /create trigger debtor_accounts_money_guard\s+before update on public\.debtor_accounts\s+for each row execute function public\.debtor_accounts_money_guard\(\)/.test(sql))
+/* The guard assumes the browser never writes these. If a screen starts to, it must go through an owner-rights
+   function instead -- found here, not by a collector on a Monday. */
+const GUARDED = /\b(company_id|case_number|capital_handed_over|capital_outstanding|in_duplum_ceiling|commission_rate|interest_rate_annual|interest_from|default_date|ended_as|ended_on|ended_at|is_test_account|import_batch_id)\s*:/
+const writers = []
+for (const [p, t] of app) {
+  if (!p.startsWith('src/')) continue
+  const re = /from\('debtor_accounts'\)\s*\.update\(\{([\s\S]*?)\}\)/g
+  let m
+  while ((m = re.exec(t))) if (GUARDED.test(m[1].replace(/\/\*[\s\S]*?\*\//g, ''))) writers.push(p)
+}
+ok('no screen writes a guarded figure', writers.length === 0, writers.join(', '))
+
 /* ---------- 3 ---------- */
 for (const r of ['email', 'workflow', 'sms', 'buzzbox']) {
   const t = read(`api/${r}/[action].ts`)
