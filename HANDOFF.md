@@ -165,6 +165,11 @@ its Swordfish figures have not been given.
   later than today). A failure there does not undo the import: it says the openings were not set and where to set
   them. The Trust settings screen stays, for a fresher report and for the list of what was held back.
   e2e/swordfish-import +7 (50).
+- **PRODUCTION HAS ALL OF IT (3 Dec, Stephan: "Push to production").** The four migrations that were staging-only
+  (`h22_money_is_held_while_it_is_written`, `h22_swordfish_opening_from_what_was_taken`,
+  `h22_swordfish_openings_in_bulk`, `h22_restatement_compares_the_same_days`) are applied to production, and every
+  one of the 433 functions there now matches staging with comments and white space taken out. The code went to Main
+  with them. Where a line below says "staging only" or "not on production" of these four, this line is the later one.
 - **THE REVIEW'S READING IS FINISHED (3 Dec): restatements and the trust reporting functions were the last unread.**
   One fault, fixed on staging (`h22_restatement_compares_the_same_days`, NOT on production): `restatement_compute`
   replayed interest only to each payment's day, while the Swordfish opening posts interest to the opening day with no
