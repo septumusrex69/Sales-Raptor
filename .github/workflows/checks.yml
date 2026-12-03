@@ -21,7 +21,11 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm test
+      # `npm test` was what this ran, and package.json has had no "test" script since the checks moved to
+      # `npm run qa` -- so every push on every branch failed in 19 seconds and emailed the firm, having checked
+      # nothing (Raptor H22, 3 Dec). The build, then the rule checks; the browser tests need Chromium and stay local.
+      - run: npm run build
+      - run: npm run qa -- --fast
 
   # The click-through-every-page robot. Only runs once the repo has these secrets
   # (Settings -> Secrets and variables -> Actions), and should point at a STAGING Supabase.
