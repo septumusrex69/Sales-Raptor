@@ -283,10 +283,11 @@ check('no other file reads the machine\'s clock', offenders, [])
    claim, and the Mail page's own row while the write is on its way. Stamped on the real clock exactly as
    read_at beside it is: mail arrives and is dealt with in real time, not on staging's day.
    58 since 8 Nov (S19): conversation mode's row for a message opened from the trail is marked read on the real
-   clock while markMailRead is on its way -- the same stamp toggleTo gives any message it opens. */
+   clock while markMailRead is on its way -- the same stamp toggleTo gives any message it opens.
+   59 since 3 Dec (Raptor H22): staleChunk.ts's reloadUnderWay, the same real 30 seconds its reload guard measures. */
 const realReads = [...ALLOWED].filter((f) => f !== 'src/lib/clock.ts')
   .reduce((n, f) => n + (stripTs(read(f)).match(/new Date\(\)|Date\.now\(\)/g) ?? []).length, 0)
-check('...and the allowed files keep exactly their real-world reads', realReads, 58)
+check('...and the allowed files keep exactly their real-world reads', realReads, 59)
 
 /* ---------- 7. the arithmetic ---------- */
 
