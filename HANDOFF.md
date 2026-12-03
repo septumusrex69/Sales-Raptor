@@ -254,6 +254,17 @@ its Swordfish figures have not been given.
   a note or promise whose source is 'swordfish', nothing a person wrote. check-access-locks is now 67.
   Staging held ONE account when this was tested, so the guard has met no real day's work yet: if a tester reports
   "An account's figures are not changed directly", a screen writes a guarded column and I missed it.
+- **PRODUCTION HAS THE CODE REVIEW'S PARTS 1 TO 4 (3 Dec, Stephan: "Push to production", the third time).** Nine
+  migrations that were staging-only -- `h22_workflow_internals_not_callable`, `h22_deactivated_is_locked_out`,
+  `h22_an_account_is_not_deleted_by_whoever_asks`, `h22_account_money_is_not_typed_by_a_login`,
+  `h22_the_import_clears_only_its_own`, `h22_a_run_is_written_by_the_runner`, `h22_a_step_is_claimed_before_it_is_sent`,
+  `h22_a_freeze_pauses_the_workflow`, `h22_a_signature_is_not_typed_by_a_login` -- were tried on production in one
+  rolled-back transaction, applied in one, and the eight functions, the policies on seven tables, the triggers, the
+  grants, `claimed_at` and the hold-cause check then fingerprint the same on both databases (48 items). The database
+  went first, then the code to Main. Where a line below says "staging only" of these nine, this line is the later
+  one. **Watch on the first real day:** `debtor_accounts_money_guard` and `companies_money_guard` have met no day's
+  work by the firm; a screen that legitimately writes a guarded column from the browser would now be refused with
+  a sentence (42501), and the fix is to move that write behind a function, not to loosen the guard.
 - **PRODUCTION HAS THE REST OF THE FINANCE REVIEW TOO (3 Dec, Stephan: "Push to production", the second time).**
   `h22_left_to_take_knows_the_opening`, `h22_put_back_keeps_the_listing`, `h22_settlement_payment_default` and
   `h22_fees_on_the_firm_day` were tried on production in a rolled-back transaction, applied in one, and the view, the
