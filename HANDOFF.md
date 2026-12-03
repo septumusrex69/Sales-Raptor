@@ -39,6 +39,34 @@ collected-to-10th paid on the 15th): **Prime Medical Casualty Group** (parent; m
   framed or worded). Code went first: the old code knows only the old 24 and would have shown Llandudno.
 - `Main` (the live site) and production's database: untouched. Staging: no schema change in S23.
 
+## THE LETTER OF DEMAND, SIMPLIFIED -- ONE LETTER, MADE IN TWO PLACES (Raptor · Handover 22, 3 Dec; branch `claude/busy-shannon-g5eo18`)
+
+Stephan sent a specimen ("Letter of Demand Refined", two pages) and: "they should look exactly the same and have the
+same format and everything ... currently it's just a little bit too busy. Let's simplify things. After we've simplified
+this, we're going to look at the rest of the letters."
+
+- **`src/lib/letterFormat.ts` (new)** is the format, by what each piece is on the page (reference line, title, two
+  shaded tiles, ruled fact rows, numbered sections at 12pt, bold-led options, a three-line sign-off with no rule, the
+  reference and page number at the foot; Arial/Helvetica 10pt) -- and **`demandLetter()`**, the letter itself. No
+  runtime imports, so `scripts/letters/build.mjs` (plain node) and the browser both import it as it stands.
+- **The workflow's letter** (`letter-demand-company`) is `F.demandLetter({...merge fields})`: two pages where there
+  were three, the specimen's wording, a hard page break before section 3. **Loaded on staging** (`message_templates`
+  c7a97979..., md5 `4f063c52...` = the build, compact JSON; the row was unedited before). **Production's copy is still
+  the old three-page letter** -- update it there on Stephan's word.
+- **The builder under Clients is the same function.** A first pass kept its invoice table, rewording and
+  acknowledgement page in the new format; Stephan: "The first one that you made was fine ... Now you're complicating
+  things", and asked, chose the IDENTICAL letter, **paid into the client's account** (not the trust account). So the
+  form asks six things (client, debtor, balance, date, deadline, reference), the preview is the PDF drawn with pdf.js,
+  and `demandLetterPdf.ts`, `letterOfDemand.css`, the Noto/Inter fonts, the invoice list, "Reword the letter" and the
+  acknowledgement of receipt are GONE (Ryno's; tell him). It leaves out what nobody typed: handover date, paid since
+  handover, the 2%-a-month interest sentence, the delivery note.
+- The section number now takes its heading's own size (`letterDocument.ts`, `letterLayout.ts`).
+- Open: the specimen has no registration-number line under the addressee, so neither has the letter
+  (`check-letters` exempts it via `SIMPLIFIED`); the letter is worded for a COMPANY ("The Directors /", liquidation) and
+  the builder now uses it for any debtor; **the other notices are next**, one at a time, in this format -- add each to
+  `SIMPLIFIED` as it moves.
+- Checks: `check-letter-demand` (44), `e2e/letter-demand` (43), `check-letters`; qa --fast green (24 447), build clean.
+
 ## START HERE (S24) -- what is open (Raptor · Handover 22, 30 Nov)
 
 1. **PRODUCTION IS REBUILT AND THE CODE IS ON `Main` (30 Nov - 1 Dec, on Stephan's "go ahead with the production

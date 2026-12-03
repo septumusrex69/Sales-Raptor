@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, Download, FileText, Link2, RotateCcw, Search, Send, X } from 'lucide-react'
 import { Button } from '../../components/ui/Button'
@@ -13,26 +13,44 @@ import { uploadDocument } from '../../lib/accountWorkspace'
 import { uploadClientDocument } from '../../lib/clientDocuments'
 import { saveFile } from '../../lib/fileSave'
 import {
-  STANDARD_WORDING, WORDING_FIELDS, WORDING_LABELS, amountDue, amountMismatch, blankRow, coveringEmail, debtorDisplayName,
-  fieldValues, fileName, fillFromAccount, formatAmount, freshLetter, invoiceTotal, maySendFromCentral, missingFor, parseAmount,
-  rankClients, sendBlockers, unknownFields, wordingSegments, FIELD_PLACEHOLDERS,
-  type DebtorChoice, type InvoiceRow, type LetterState, type Wording, type WordingField,
+  PLACEHOLDERS, amountDue, coveringEmail, debtorDisplayName, demandDocument, documentText, fileName, fillFromAccount,
+  formatAmount, freshLetter, maySendFromCentral, missingFor, parseAmount, rankClients, sendBlockers,
+  type DebtorChoice, type LetterFirm, type LetterState,
 } from '../../lib/letterOfDemand'
-import { BODY_BOTTOM, BODY_TOP, PAGE_H, PAGE_W, PT, bytesToBase64, readSheet, sheetToPdf } from '../../lib/demandLetterPdf'
-import './letterOfDemand.css'
+import { letterPdfBytes } from '../../lib/letterAttachment'
+import { defaultOf, fetchLetterheads, type Letterhead } from '../../lib/letterheads'
+import { A4_LETTERHEAD, type LetterDocument } from '../../lib/letterDocument'
+import { toBase64 } from '../../lib/letterPdf'
+import { fetchFirmSettings } from '../../lib/firmSettings'
+import { drawPages } from '../../components/letters/PreviewPdf'
 
 /**
  * THE LETTER OF DEMAND BUILDER, IN RAPTOR (S13 · Raptor · Handover 16, Ryno, 3 Nov).
  *
  * Opened from "New letter" on the Clients list and on a client's page. Ryno's own page, carried over: the
- * form on the left, the A4 letter and its acknowledgement of receipt on the right, updating as you type, and
- * a PDF that is the preview, word for word. What Raptor adds is where the details can come from (a client
- * and a debtor found as you type, or an account's reference), that every paragraph can be reworded, and that
- * the letter can be sent from here -- with a copy kept on the client and the account. The rules are in
+ * form on the left, the letter on the right, updating as you type. What Raptor adds is where the details
+ * can come from (a client and a debtor found as you type, or an account's reference) and that the letter
+ * can be sent from here -- with a copy kept on the client and the account. The rules are in
  * src/lib/letterOfDemand.ts.
+ *
+ * IT IS THE SAME LETTER AS THE COLLECTIONS WORKFLOW'S (Raptor · Handover 22, Stephan, 3 Dec: "they should
+ * look exactly the same ... Let's simplify things"; and of a version that kept this page's invoice table,
+ * rewording and acknowledgement page, "now you're complicating things"). So the form asks for six things,
+ * and what is on the right is the PDF itself, built by the collections notices' renderer from
+ * demandDocument() and drawn page by page (pdf.js on a canvas, which is what an iPad can show).
  */
 
-const DRAFT_KEY = 'raptor-lod-draft-v1'
+/**
+ * The paper when Settings has no letterhead uploaded: the firm's own, as the builder has always carried it.
+ * Measured as A4_LETTERHEAD is. A database that has not had its letterhead loaded still prints on it.
+ */
+const BUNDLED_LETTERHEAD: Letterhead = {
+  id: 'bundled', name: 'Bredell Ferreira', storagePath: '', url: '/letters/demand/letterhead.jpg',
+  page: A4_LETTERHEAD, isDefault: true, active: true, updatedAt: '',
+}
+
+/* v2: the letter's details changed shape on 3 Dec (no invoices, no wording), so an older draft is left behind. */
+const DRAFT_KEY = 'raptor-lod-draft-v2'
 const ACCOUNT_COLUMNS = 'id, company_id, account_number, client_reference, debtor_first_name, debtor_surname, debtor_kind, capital_handed_over, account_balances(balance)'
 
 type AccountRow = {
@@ -65,7 +83,7 @@ function readDraft(): LetterState | null {
     const raw = localStorage.getItem(DRAFT_KEY)
     if (!raw) return null
     const d = JSON.parse(raw) as LetterState
-    return d && Array.isArray(d.rows) ? d : null
+    return d && typeof d.debtor === 'string' ? d : null
   } catch { return null }
 }
 
@@ -84,7 +102,7 @@ export function LetterOfDemandPage() {
     const fresh = freshLetter(clockNow())
     const draft = readDraft()
     if (draft && !accountParam && (!clientParam || draft.clientId === clientParam)) {
-      return { ...fresh, ...draft, wording: { ...STANDARD_WORDING, ...draft.wording }, date: fresh.date }
+      return { ...fresh, ...draft, date: fresh.date }
     }
     const client = clientParam ? companies.find((c) => c.id === clientParam) : null
     return client ? { ...fresh, client: client.name, clientId: client.id } : fresh
@@ -92,15 +110,12 @@ export function LetterOfDemandPage() {
   const [status, setStatus] = useState('')
   const [debtorEmails, setDebtorEmails] = useState<string[]>([])
   const [notice, setNotice] = useState<{ text: string; actions?: [string, () => void, boolean?][] } | null>(null)
-  const [busy, setBusy] = useState<'letter' | 'ack' | null>(null)
+  const [busy, setBusy] = useState(false)
   const [sending, setSending] = useState(false)
-  const [wordingOpen, setWordingOpen] = useState(false)
-  const wordingRefs = useRef<Partial<Record<keyof Wording, HTMLTextAreaElement | null>>>({})
   /* What was last filed, so downloading the same letter twice files it once. */
   const filedRef = useRef<Set<string>>(new Set())
 
   const edit = (patch: Partial<LetterState>) => setS((x) => ({ ...x, ...patch }))
-  const editRow = (i: number, patch: Partial<InvoiceRow>) => setS((x) => ({ ...x, rows: x.rows.map((r, j) => (j === i ? { ...r, ...patch } : r)) }))
 
   useEffect(() => {
     const t = setTimeout(() => {
@@ -135,7 +150,7 @@ export function LetterOfDemandPage() {
       return filled
     })
     void loadEmails(d.id)
-    setStatus(`Filled from ${debtorDisplayName(d)}. Check the invoices against the client’s statement.`)
+    setStatus(`Filled from ${debtorDisplayName(d)}. Check the balance against the client’s statement.`)
   }, [companies, loadEmails])
 
   /* Opened from an account: fill it in once. */
@@ -146,113 +161,39 @@ export function LetterOfDemandPage() {
   }, [accountParam, choose])
   useEffect(() => { void loadEmails(s.accountId) }, [])  // eslint-disable-line react-hooks/exhaustive-deps
 
-  const values = useMemo(() => fieldValues(s), [s])
   const due = amountDue(s)
-  const mismatch = amountMismatch(s)
-  const unknown = unknownFields(s.wording)
   const bookIds = useMemo(() => (s.clientId ? [s.clientId, ...companies.filter((c) => c.parentCompanyId === s.clientId).map((c) => c.id)] : []), [s.clientId, companies])
 
-  /* ------------------------------------------ the preview's paper ------------------------------------------ */
-  const fitRef = useRef<HTMLDivElement>(null)
-  const stackRef = useRef<HTMLDivElement>(null)
-  const sheetRef = useRef<HTMLElement>(null)
-  const ackRef = useRef<HTMLElement>(null)
-
+  /* ------------------------------------------ the paper ------------------------------------------ */
   /*
-   * PAGES, as Ryno's page broke them: a block that would cross the bottom margin starts the next page, and
-   * an invoice table that runs over repeats its heading. Same breaks on screen and in the PDF, because the
-   * PDF is read off this very sheet. Spacers and repeated headings are put in after React has drawn, and
-   * taken out again before the next measurement.
+   * WHO SIGNS AND ON WHAT PAPER: Settings' signatory and default letterhead, the same two the collections
+   * notices print with. Read once; until they arrive (or where there is none) the letter is signed by the
+   * firm on the letterhead the builder carries.
    */
-  const scale = () => Number(stackRef.current?.dataset.scale) || 1
-  const paginate = useCallback((sh: HTMLElement) => {
-    sh.querySelectorAll('.pgsp,.threp,.pgmark').forEach((e) => e.remove())
-    sh.style.minHeight = ''
-    const at = (el: Element, edge: 'top' | 'bottom') => (el.getBoundingClientRect()[edge] - sh.getBoundingClientRect().top) / scale() * PT
-    const blocks = [...sh.querySelectorAll<HTMLElement>('.blk, .blk-th, .irow, .totrow')]
-    for (let i = 0; i < blocks.length; i += 1) {
-      const b = blocks[i]
-      const top = at(b, 'top')
-      let bot = at(b, 'bottom')
-      /* A heading never ends a page alone, nor does the last invoice leave its total behind. */
-      if (b.classList.contains('blk-th') && blocks[i + 1]) bot = at(blocks[i + 1], 'bottom')
-      if (b.classList.contains('irow') && blocks[i + 1]?.classList.contains('totrow')) bot = at(blocks[i + 1], 'bottom')
-      const page = Math.floor(top / PAGE_H)
-      if (bot > page * PAGE_H + BODY_BOTTOM && bot - top < BODY_BOTTOM - BODY_TOP) {
-        const sp = document.createElement('div')
-        sp.className = 'pgsp'
-        sp.style.height = `${(page + 1) * PAGE_H + BODY_TOP - top}pt`
-        const th = sh.querySelector('.blk-th')
-        if (th && ((b.classList.contains('irow') && b.previousElementSibling) || b.classList.contains('totrow'))) {
-          const h = th.cloneNode(true) as HTMLElement
-          h.classList.remove('blk-th'); h.classList.add('threp')
-          b.before(sp, h)
-        } else b.before(sp)
-      }
-    }
-    const last = sh.lastElementChild
-    const pages = last ? Math.max(1, Math.floor((at(last, 'bottom') - 1) / PAGE_H) + 1) : 1
-    sh.style.minHeight = `${pages * PAGE_H}pt`
-    for (let p = 1; p < pages; p += 1) {
-      const m = document.createElement('div')
-      m.className = 'pgmark'; m.style.top = `${p * PAGE_H}pt`
-      m.innerHTML = `<span>PAGE ${p + 1}</span>`
-      sh.appendChild(m)
-    }
-  }, [])
-  /* While a PDF is being read off the sheet, the sheet stays full size: no redraw may shrink it again. */
-  const exportingRef = useRef(false)
-  const rescale = useCallback(() => {
-    const fit = fitRef.current, stack = stackRef.current
-    if (!fit || !stack || !fit.parentElement || exportingRef.current) return
-    const w = PAGE_W / PT
-    const k = Math.min(1, fit.parentElement.clientWidth / w)
-    stack.style.transform = k < 1 ? `scale(${k})` : ''
-    stack.dataset.scale = String(k)
-    fit.style.width = `${w * k}px`
-    fit.style.height = `${stack.offsetHeight * k}px`
-  }, [])
-  const layout = useCallback(() => {
-    for (const sh of [sheetRef.current, ackRef.current]) if (sh) paginate(sh)
-    rescale()
-  }, [paginate, rescale])
-  useLayoutEffect(() => { layout() })
+  const [firm, setFirm] = useState<LetterFirm>({})
+  const [letterhead, setLetterhead] = useState<Letterhead>(BUNDLED_LETTERHEAD)
   useEffect(() => {
-    void document.fonts?.ready.then(layout)
-    const parent = fitRef.current?.parentElement
-    const ro = parent && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => rescale()) : null
-    if (ro && parent) ro.observe(parent)
-    return () => ro?.disconnect()
-  }, [layout, rescale])
+    void fetchFirmSettings().then((f) => setFirm({ firmName: f.firmName, signatoryName: f.signatoryName, signatoryTitle: f.signatoryTitle, phone: f.phone, email: f.email })).catch(() => {})
+    void fetchLetterheads().then((all) => { const d = defaultOf(all); if (d) setLetterhead(d) }).catch(() => {})
+  }, [])
+  const letterDoc = useMemo(() => demandDocument(s, firm), [s, firm])
 
   /* ------------------------------------------ the PDF ------------------------------------------ */
-  async function makePdf(which: 'letter' | 'ack'): Promise<Uint8Array> {
-    const stack = stackRef.current!
-    const target = (which === 'ack' ? ackRef.current : sheetRef.current)!
-    ;(document.activeElement as HTMLElement | null)?.blur()
-    exportingRef.current = true
-    stack.classList.add('exporting')
-    stack.style.transform = ''
-    stack.dataset.scale = '1'
-    try {
-      await document.fonts?.ready
-      for (const sh of [sheetRef.current, ackRef.current]) if (sh) paginate(sh)
-      const drawing = readSheet(target)
-      return await sheetToPdf(drawing, { title: `${which === 'ack' ? 'Acknowledgement of Receipt' : 'Letter of Demand'} – ${s.debtor || 'Debtor'}` })
-    } finally {
-      exportingRef.current = false
-      stack.classList.remove('exporting')
-      layout()
-    }
-  }
+  /*
+   * UNFILLED, because it is already filled: the values are the form's, written into the document by
+   * demandDocument, and there is no account's merge vocabulary to answer anything. So what somebody typed
+   * prints as they typed it.
+   */
+  const pdfOf = useCallback((doc: LetterDocument) => letterPdfBytes({ doc, scope: 'collections', values: {}, filled: false, letterhead }), [letterhead])
+  const makePdf = (): Promise<Uint8Array> => pdfOf(letterDoc)
 
   /** A copy on the client, and on the account where there is one -- once per letter, however often it is downloaded. */
-  async function fileCopy(bytes: Uint8Array, which: 'letter' | 'ack'): Promise<string | null> {
-    const key = `${which}:${JSON.stringify({ ...s, date: s.date })}`
+  async function fileCopy(bytes: Uint8Array): Promise<string | null> {
+    const key = JSON.stringify(s)
     if (filedRef.current.has(key)) return null
-    const file = new File([bytes as BlobPart], fileName(which, s), { type: 'application/pdf' })
+    const file = new File([bytes as BlobPart], fileName(s), { type: 'application/pdf' })
     const by = { uploadedBy: currentUser?.id ?? null, uploadedByName: currentUser?.name ?? null }
-    const kind = which === 'ack' ? 'Correspondence' : 'Letter of Demand'
+    const kind = 'Letter of Demand'
     const problems: string[] = []
     if (s.accountId) await uploadDocument({ accountId: s.accountId, file, kind, ...by }).catch((e: unknown) => { problems.push(`the account (${String((e as Error).message ?? e)})`) })
     if (s.clientId) await uploadClientDocument({ companyId: s.clientId, file, kind, ...by }).catch((e: unknown) => { problems.push(`the client (${String((e as Error).message ?? e)})`) })
@@ -260,39 +201,39 @@ export function LetterOfDemandPage() {
     return problems.length ? `The copy could not be filed on ${problems.join(' or ')}.` : null
   }
 
-  function ask(which: 'letter' | 'ack') {
-    const m = missingFor(which, s)
+  function ask() {
+    const m = missingFor(s)
     if (m.length) {
       setNotice({
         text: `Still to fill in: ${m.join(', ')}. Anything missing will print in [brackets].`,
-        actions: [['Download anyway', () => void download(which)], ['Keep editing', () => {}, true]],
+        actions: [['Download anyway', () => void download()], ['Keep editing', () => {}, true]],
       })
-    } else void download(which)
+    } else void download()
   }
 
-  async function download(which: 'letter' | 'ack') {
-    setBusy(which)
+  async function download() {
+    setBusy(true)
     try {
-      const bytes = await makePdf(which)
+      const bytes = await makePdf()
       /*
        * fileSave.ts is the one place a file is handed over: it knows the iPad's share sheet -- and that Safari
        * will not open it this long after the tap (the PDF took a moment), in which case one more tap does.
        */
       const blob = new Blob([bytes as BlobPart], { type: 'application/pdf' })
-      const name = fileName(which, s)
+      const name = fileName(s)
       if (await saveFile(blob, name) === 'needs-tap') {
         setNotice({ text: 'The PDF is ready.', actions: [[`Save ${name}`, () => void saveFile(blob, name, { fromTap: true }), true]] })
       }
-      const problem = await fileCopy(bytes, which)
-      setStatus(problem ?? `${which === 'ack' ? 'Acknowledgement' : 'Letter'} downloaded${s.clientId || s.accountId ? ', and a copy filed' : ''}`)
+      const problem = await fileCopy(bytes)
+      setStatus(problem ?? `Letter downloaded${s.clientId || s.accountId ? ', and a copy filed' : ''}`)
     } catch (e) {
       setNotice({ text: `The PDF could not be made: ${e instanceof Error ? e.message : String(e)}. Reload the page and try again.` })
-    } finally { setBusy(null) }
+    } finally { setBusy(false) }
   }
 
   function startAgain() {
     setNotice({
-      text: 'Start a new letter? This clears every detail and invoice.',
+      text: 'Start a new letter? This clears every detail.',
       actions: [['Clear everything', () => {
         const fresh = freshLetter(clockNow())
         setS(s.clientId ? { ...fresh, clientId: s.clientId, client: s.client } : fresh)
@@ -303,27 +244,8 @@ export function LetterOfDemandPage() {
     })
   }
 
-  const focusWording = (k: keyof Wording) => {
-    setWordingOpen(true)
-    requestAnimationFrame(() => { const el = wordingRefs.current[k]; el?.focus(); el?.scrollIntoView({ block: 'center', behavior: 'smooth' }) })
-  }
-
-  /* One paragraph of the letter, from its (possibly reworded) text. Click it to reword it. Plain functions, not
-     components, so a keystroke redraws the words without remounting the paragraph under the pagination. */
-  const para = (k: keyof Wording, className = 'blk') => (
-    <p className={`${className} editable`} onClick={() => focusWording(k)} title="Click to reword this paragraph" data-testid={`lod-para-${k}`}>
-      {wordingSegments(s.wording[k], values).map((seg, i) => {
-        const inner = seg.field ? <span className={`calc${seg.empty ? ' empty' : ''}`}>{seg.text}</span> : seg.text
-        return seg.bold ? <b key={i}>{inner}</b> : <Fragment key={i}>{inner}</Fragment>
-      })}
-    </p>
-  )
-  const calc = (f: WordingField) => <span className={`calc${values[f] ? '' : ' empty'}`}>{values[f] || FIELD_PLACEHOLDERS[f]}</span>
-  const col3 = (s.col3 || '').trim().toUpperCase() || 'REFERENCE'
-  const col3Label = col3.charAt(0) + col3.slice(1).toLowerCase()
-
   return (
-    <div className="lod space-y-3" data-testid="lod-page">
+    <div className="space-y-3" data-testid="lod-page">
       <div className="flex flex-wrap items-center gap-2">
         <Link to={s.clientId ? `/companies/${s.clientId}` : '/companies'} className="inline-flex items-center gap-1.5 text-sm text-slate-500 hover:text-slate-700">
           <ArrowLeft size={15} /> {s.clientId ? 'Back to the client' : 'Clients'}
@@ -331,13 +253,10 @@ export function LetterOfDemandPage() {
         <div className="ml-auto flex flex-wrap items-center gap-2">
           <span className="text-xs text-slate-500" aria-live="polite" data-testid="lod-status">{status}</span>
           <Button size="sm" icon={<RotateCcw size={14} />} onClick={startAgain}>New letter</Button>
-          <Button size="sm" icon={<Download size={14} />} disabled={!!busy} onClick={() => ask('ack')} data-testid="lod-download-ack">
-            {busy === 'ack' ? 'Preparing…' : 'Acknowledgement PDF'}
+          <Button size="sm" icon={<Download size={14} />} disabled={busy} onClick={ask} data-testid="lod-download">
+            {busy ? 'Preparing…' : 'Letter PDF'}
           </Button>
-          <Button size="sm" icon={<Download size={14} />} disabled={!!busy} onClick={() => ask('letter')} data-testid="lod-download">
-            {busy === 'letter' ? 'Preparing…' : 'Letter PDF'}
-          </Button>
-          <Button size="sm" variant="primary" icon={<Send size={14} />} disabled={!!busy} onClick={() => setSending(true)} data-testid="lod-send">Send to the debtor</Button>
+          <Button size="sm" variant="primary" icon={<Send size={14} />} disabled={busy} onClick={() => setSending(true)} data-testid="lod-send">Send to the debtor</Button>
         </div>
       </div>
 
@@ -356,7 +275,7 @@ export function LetterOfDemandPage() {
           onSubmit={(e) => e.preventDefault()} autoComplete="off" data-testid="lod-form">
           <div>
             <h2 className="text-lg font-semibold text-slate-900 flex items-center gap-2"><FileText size={18} className="text-gold-600" /> Letter of demand</h2>
-            <p className="text-xs text-slate-500">Find the client and the debtor to fill it in, or type everything yourself. The letter and the acknowledgement update as you type.</p>
+            <p className="text-xs text-slate-500">Find the client and the debtor to fill it in, or type everything yourself. The letter updates as you type.</p>
           </div>
 
           <Section title="PARTIES">
@@ -371,186 +290,25 @@ export function LetterOfDemandPage() {
           </Section>
 
           <Section title="LETTER">
-            <div className="grid grid-cols-2 gap-2.5">
-              <Field label="Date of letter"><input className={inputClass} value={s.date} onChange={(e) => edit({ date: e.target.value })} /></Field>
-              <Field label="Statement date"><input className={inputClass} value={s.stmt} placeholder="e.g. 27 October 2026" onChange={(e) => edit({ stmt: e.target.value })} data-testid="lod-stmt" /></Field>
-            </div>
-            <Field label="Description of services" hint={`Reads “…who rendered ${s.services.trim() || 'services'} to your company.” Leave as “services” or make it specific, like “transport services”.`}>
-              <input className={inputClass} value={s.services} onChange={(e) => edit({ services: e.target.value })} />
-            </Field>
-          </Section>
-
-          <Section title="PAYMENT">
-            <div className="grid grid-cols-2 gap-2.5">
-              <Field label="Payment reference"><input className={inputClass} value={s.ref} placeholder="e.g. KAROO" onChange={(e) => edit({ ref: e.target.value })} data-testid="lod-ref" /></Field>
-              <Field label="Days to pay"><input className={inputClass} value={s.days} inputMode="numeric" onChange={(e) => edit({ days: e.target.value.replace(/[^\d]/g, '').slice(0, 2) })} /></Field>
-            </div>
-            <Field label="Amount due" hint={mismatch ?? 'Adds itself up from the invoices below. Type an amount only if it should be different.'} warn={!!mismatch}>
-              <input className={inputClass} value={s.amount} inputMode="decimal" data-testid="lod-amount"
-                placeholder={s.rows.some((r) => parseAmount(r.amt) !== null) ? `${formatAmount(invoiceTotal(s.rows))} (from invoices)` : 'Adds up from the invoices'}
+            <Field label="Outstanding balance">
+              <input className={inputClass} value={s.amount} inputMode="decimal" placeholder="R106,000.00" data-testid="lod-amount"
                 onChange={(e) => edit({ amount: e.target.value })}
                 onBlur={(e) => { const n = parseAmount(e.target.value); edit({ amount: n === null ? '' : formatAmount(n) }) }} />
             </Field>
-          </Section>
-
-          <Section title="INVOICES">
-            <Field label="Third column heading" hint="For transport clients, use LOADCON.">
-              <input className={inputClass} value={s.col3} placeholder="REFERENCE" onChange={(e) => edit({ col3: e.target.value })} />
+            <div className="grid grid-cols-2 gap-2.5">
+              <Field label="Date of letter"><input className={inputClass} value={s.date} onChange={(e) => edit({ date: e.target.value })} /></Field>
+              <Field label="Payment deadline"><input className={inputClass} value={s.deadline} placeholder="e.g. 10 November 2026" onChange={(e) => edit({ deadline: e.target.value })} data-testid="lod-deadline" /></Field>
+            </div>
+            <Field label="Payment reference" hint="The debtor pays into the client’s own account and quotes this.">
+              <input className={inputClass} value={s.ref} placeholder="e.g. KAROO" onChange={(e) => edit({ ref: e.target.value })} data-testid="lod-ref" />
             </Field>
-            <div className="space-y-2.5" data-testid="lod-invoices">
-              {s.rows.map((r, i) => (
-                <div key={i} className="rounded-lg border border-slate-200 bg-slate-50 p-2.5" data-testid="lod-invoice">
-                  <div className="flex items-center justify-between mb-1.5">
-                    <b className="text-xs tracking-wide text-slate-600">INVOICE {i + 1}</b>
-                    <button type="button" className="text-xs text-slate-500 hover:text-red-600" aria-label={`Remove invoice ${i + 1}`}
-                      onClick={() => setS((x) => ({ ...x, rows: x.rows.length > 1 ? x.rows.filter((_, j) => j !== i) : [blankRow()] }))}>Remove</button>
-                  </div>
-                  <div className="grid grid-cols-2 gap-2">
-                    <Field label="Invoice no."><input className={inputClass} value={r.inv} placeholder="INV-0002" onChange={(e) => editRow(i, { inv: e.target.value })} data-testid="lod-inv-no" /></Field>
-                    <Field label="Invoice date"><input className={inputClass} value={r.date} placeholder="11 Aug 2026" onChange={(e) => editRow(i, { date: e.target.value })} /></Field>
-                    <Field label={col3Label}><input className={inputClass} value={r.ref} placeholder="LC-1001" onChange={(e) => editRow(i, { ref: e.target.value })} /></Field>
-                    <Field label="Amount"><input className={inputClass} value={r.amt} inputMode="decimal" placeholder="R106,000.00" data-testid="lod-inv-amt"
-                      onChange={(e) => editRow(i, { amt: e.target.value })}
-                      onBlur={(e) => { const n = parseAmount(e.target.value); editRow(i, { amt: n === null ? '' : formatAmount(n) }) }} /></Field>
-                    <div className="col-span-2"><Field label="Description"><input className={inputClass} value={r.desc} placeholder="Delivery of goods" onChange={(e) => editRow(i, { desc: e.target.value })} /></Field></div>
-                  </div>
-                </div>
-              ))}
-            </div>
-            <button type="button" className="w-full rounded-lg border border-dashed border-slate-300 py-2 text-sm font-medium text-slate-600 hover:border-gold-500"
-              onClick={() => setS((x) => ({ ...x, rows: [...x.rows, blankRow()] }))} data-testid="lod-add-invoice">+ Add invoice</button>
-            <div className="flex items-baseline justify-between border-t border-slate-200 pt-2 text-sm">
-              <span className="text-slate-600">Invoice total</span><b className="font-serif text-lg tabular-nums" data-testid="lod-invoice-total">{formatAmount(invoiceTotal(s.rows))}</b>
-            </div>
-          </Section>
-
-          <Section title="WORDING" right={(
-            <button type="button" className="text-xs text-brand-700 hover:underline" onClick={() => setWordingOpen((o) => !o)} data-testid="lod-wording-toggle">
-              {wordingOpen ? 'Hide' : 'Reword the letter'}
-            </button>
-          )}>
-            {!wordingOpen ? (
-              <p className="text-xs text-slate-500">Click any paragraph on the letter to reword it, or open the wording here.</p>
-            ) : (
-              <div className="space-y-2.5" data-testid="lod-wording">
-                <p className="text-xs text-slate-500">
-                  Words in braces are filled in for you: {WORDING_FIELDS.map((f) => `{${f}}`).join(' ')}. Put **two asterisks** around words to make them bold.
-                </p>
-                {WORDING_LABELS.map(([k, label]) => (
-                  <Field key={k} label={label}>
-                    <textarea ref={(el) => { wordingRefs.current[k] = el }} className={`${inputClass} min-h-[5.5rem] text-[13px] leading-snug`}
-                      value={s.wording[k]} onChange={(e) => setS((x) => ({ ...x, wording: { ...x.wording, [k]: e.target.value } }))} data-testid={`lod-wording-${k}`} />
-                  </Field>
-                ))}
-                {unknown.length > 0 && <p className="text-xs text-red-600">Raptor does not know {unknown.map((u) => `{${u}}`).join(', ')}: it prints as typed.</p>}
-                <Button size="sm" onClick={() => edit({ wording: { ...STANDARD_WORDING } })}>Back to the standard wording</Button>
-              </div>
-            )}
           </Section>
         </form>
 
         {/* ------------------------------------------ the paper ------------------------------------------ */}
-        <section className="preview" aria-label="Preview">
-          <div className="fit" ref={fitRef}>
-            <div className="stack" ref={stackRef}>
-              <div className="doclab ui">DOCUMENT 1 · LETTER OF DEMAND</div>
-              <article className="sheet" ref={sheetRef} aria-label="Letter of demand" data-testid="lod-sheet">
-                <div className="blk meta">
-                  <div><div className="lab">DATE</div><div className="v">{calc('date')}</div></div>
-                  <div><div className="lab">TO</div><div className="v b">{calc('debtor')}</div></div>
-                  <div><div className="lab">ON BEHALF OF</div><div className="v b">{calc('client')}</div></div>
-                </div>
-                <div className="blk">
-                  <div className="title">Letter of Demand</div>
-                  <div className="lab sub">OUTSTANDING INVOICES</div>
-                  <div className="rule" />
-                </div>
-                <div className="blk panel">
-                  <div><div className="lab">AMOUNT DUE</div><div className="big" data-testid="lod-sheet-total">{calc('total')}</div></div>
-                  <div><div className="lab">PAYMENT DEADLINE</div><div className="mid">{calc('days')} calendar days</div><div className="note">from receipt of this letter</div></div>
-                  <div><div className="lab">PAYMENT REFERENCE</div><div className="mid">{calc('ref')}</div><div className="note">on all payments</div></div>
-                </div>
-                <p className="blk">Dear Sir/Madam,</p>
-                {para('intro')}
-                <div className="inv">
-                  <div className="row th blk-th"><div>INVOICE</div><div>DATE</div><div>{col3}</div><div>DESCRIPTION</div><div>AMOUNT</div></div>
-                  <div>
-                    {s.rows.map((r, i) => {
-                      const n = parseAmount(r.amt)
-                      const cells: [string, string][] = [[r.inv, '[Invoice no.]'], [r.date, '[Date]'], [r.ref, '[Ref. no.]'], [r.desc, '[Description]'], [n === null ? '' : formatAmount(n), '[Amount]']]
-                      return (
-                        <div key={i} className={`row irow${i % 2 ? ' alt' : ''}`}>
-                          {cells.map(([v, ph], j) => <div key={j}><span className={`calc${v.trim() ? '' : ' empty'}`}>{v.trim() || ph}</span></div>)}
-                        </div>
-                      )
-                    })}
-                    <div className="tot totrow"><span className="lab">TOTAL OUTSTANDING</span><span className="amt">{calc('total')}</span></div>
-                  </div>
-                </div>
-                {para('demand')}
-                <div className="blk need">
-                  <div className="lab">WHAT WE NEED FROM YOU</div>
-                  <div className="opts">
-                    <div><div className="n">01</div><h3>Pay in full</h3>{para('pay', '')}</div>
-                    <div><div className="n">02</div><h3>Already paid?</h3>{para('paid', '')}</div>
-                    <div><div className="n">03</div><h3>Disputing an amount?</h3>{para('dispute', '')}</div>
-                  </div>
-                </div>
-                {para('reserve')}
-                {para('closing')}
-                <div className="blk sig">
-                  <div>Yours faithfully,</div>
-                  <div className="name">Bredell Ferreira</div>
-                  <div className="for">On behalf of {calc('client')}</div>
-                </div>
-              </article>
-
-              <div className="doclab ui">DOCUMENT 2 · ACKNOWLEDGEMENT OF RECEIPT</div>
-              <article className="sheet ack" ref={ackRef} aria-label="Acknowledgement of receipt" data-testid="lod-ack">
-                <div className="blk meta">
-                  <div><div className="lab">LETTER DATED</div><div className="v">{calc('date')}</div></div>
-                  <div><div className="lab">DEBTOR</div><div className="v b">{calc('debtor')}</div></div>
-                  <div><div className="lab">CREDITOR</div><div className="v b">{calc('client')}</div></div>
-                </div>
-                <div className="blk">
-                  <div className="title">Acknowledgement of Receipt</div>
-                  <div className="lab sub">LETTER OF DEMAND</div>
-                  <div className="rule" />
-                </div>
-                <div className="blk panel">
-                  <div><div className="lab">AMOUNT CLAIMED</div><div className="big">{calc('total')}</div></div>
-                  <div><div className="lab">RETURN THIS PAGE WITHIN</div><div className="mid">{calc('days')} calendar days</div><div className="note">from receipt of the letter</div></div>
-                  <div><div className="lab">PAYMENT REFERENCE</div><div className="mid">{calc('ref')}</div><div className="note">quote on all payments</div></div>
-                </div>
-                <p className="blk intro">Please complete, sign and return this page to Bredell Ferreira at <b>info@bredellferreira.co.za</b> within the period above.</p>
-                <p className="blk">I, the undersigned, being duly authorised to sign on behalf of <b>{calc('debtor')}</b>, acknowledge receipt of the letter of demand dated {calc('date')}, issued by Bredell Ferreira on behalf of <b>{calc('client')}</b>, claiming payment of <b>{calc('total')}</b>.</p>
-                <div className="blk">
-                  <div className="lab" style={{ fontSize: '7pt', letterSpacing: '1.8pt' }}>THE DEBTOR’S RESPONSE · TICK ONE</div>
-                  <div className="ticks">
-                    <div className="tick"><div className="box" /><div><b>We will pay</b> the full amount of {calc('total')} within {calc('days')} calendar days of receipt, using the reference {calc('ref')}.</div></div>
-                    <div className="tick"><div className="box" /><div><b>We have already paid.</b> Proof of payment is attached.</div></div>
-                    <div className="tick"><div className="box" /><div><b>We dispute the amount claimed.</b> The basis of the dispute is set out below, with supporting documents attached.</div></div>
-                  </div>
-                </div>
-                <div className="blk lines">
-                  <div className="lab" style={{ fontSize: '7pt', letterSpacing: '1.8pt' }}>DETAILS OF DISPUTE OR COMMENTS</div>
-                  <div className="line" /><div className="line" /><div className="line" />
-                </div>
-                <div className="blk">
-                  <div className="lab" style={{ fontSize: '7pt', letterSpacing: '1.8pt', marginBottom: '4pt' }}>SIGNED FOR AND ON BEHALF OF THE DEBTOR</div>
-                  <div className="signed">
-                    <div className="fields">
-                      {['FULL NAME', 'DESIGNATION / CAPACITY', 'SIGNATURE', 'DATE RECEIVED', 'CONTACT NUMBER', 'EMAIL ADDRESS'].map((l) => (
-                        <div key={l}><div className="line" /><div className="lab" style={{ marginTop: '3pt' }}>{l}</div></div>
-                      ))}
-                    </div>
-                    <div className="stamp"><div className="lab">COMPANY STAMP</div></div>
-                  </div>
-                </div>
-                <p className="blk fineprint">Signing this page confirms receipt of the letter of demand only. It is not an admission of liability and does not affect the debtor’s right to dispute the claim.</p>
-              </article>
-            </div>
-          </div>
+        <section className="min-w-0 space-y-5" aria-label="Preview">
+          <Sheets label="LETTER OF DEMAND" doc={letterDoc} pdfOf={pdfOf} testid="lod-sheet"
+            right={<span className="text-xs text-slate-500">Outstanding balance <b className="text-slate-900 tabular-nums" data-testid="lod-sheet-total">{due === null ? PLACEHOLDERS.amount : formatAmount(due)}</b></span>} />
         </section>
       </div>
 
@@ -558,7 +316,7 @@ export function LetterOfDemandPage() {
         <SendLetterModal letter={s} debtorEmails={debtorEmails} amount={due} accessToken={session?.access_token ?? null}
           role={currentUser?.role ?? null} makePdf={makePdf}
           onClose={() => setSending(false)}
-          onSent={async ({ to, from, subject, body, messageId, letterPdf, ackPdf }) => {
+          onSent={async ({ to, from, subject, body, messageId, letterPdf }) => {
             setSending(false)
             /*
              * THE LETTER HAS GONE: what follows is the record, and a record that fails is said, never a reason
@@ -572,13 +330,59 @@ export function LetterOfDemandPage() {
                 actor: { id: currentUser?.id ?? null, name: currentUser?.name ?? null },
               }).catch((e: unknown) => { problems.push(`the account’s email record (${e instanceof Error ? e.message : String(e)})`) })
             }
-            const one = await fileCopy(letterPdf, 'letter')
+            const one = await fileCopy(letterPdf)
             if (one) problems.push(one)
-            if (ackPdf) { const two = await fileCopy(ackPdf, 'ack'); if (two) problems.push(two) }
             if (s.clientId) addActivity({ type: 'Email', subject: `Letter of demand sent to ${s.debtor || to}`, notes: `To ${to}${from ? ` from ${from}` : ''}. ${body}`, companyId: s.clientId })
             setStatus(problems.length ? `Sent to ${to}. ${problems.join(' ')}` : `Sent to ${to}${from ? ` from ${from}` : ''}. A copy is filed${s.accountId ? ' on the account' : ''}${s.clientId ? ' on the client' : ''}.`)
           }} />
       )}
+    </div>
+  )
+}
+
+/* ------------------------------------------ the pages ------------------------------------------ */
+
+/**
+ * ONE DOCUMENT, AS THE PDF IT IS. Built a moment after the last keystroke and drawn into a spare node, then
+ * swapped in whole -- drawing straight into the pane blanks it on every letter typed. The words are also
+ * there as text, off screen: a canvas says nothing to a screen reader, and a check cannot read one.
+ */
+function Sheets({ label, doc, pdfOf, right, testid }: {
+  label: string; doc: LetterDocument; pdfOf: (doc: LetterDocument) => Promise<Uint8Array>; right?: ReactNode; testid: string
+}) {
+  const host = useRef<HTMLDivElement>(null)
+  const [pages, setPages] = useState(0)
+  const [error, setError] = useState<string | null>(null)
+  useEffect(() => {
+    let stale = false
+    const t = setTimeout(() => {
+      void (async () => {
+        try {
+          const bytes = await pdfOf(doc)
+          const spare = { current: document.createElement('div') }
+          await drawPages(bytes, spare, () => stale)
+          if (stale || !host.current) return
+          const drawn = [...spare.current.children]
+          host.current.replaceChildren(...drawn)
+          setPages(drawn.length)
+          setError(null)
+        } catch (e) {
+          if (!stale) setError(e instanceof Error ? e.message : String(e))
+        }
+      })()
+    }, 250)
+    return () => { stale = true; clearTimeout(t) }
+  }, [doc, pdfOf])
+  return (
+    <div>
+      <div className="mb-2 flex flex-wrap items-center gap-3">
+        <span className="text-[11px] font-semibold tracking-[.14em] text-slate-500">{label}</span>
+        {pages > 0 && <span className="text-xs text-slate-400" data-testid={`${testid}-pages`}>{pages === 1 ? '1 page' : `${pages} pages`}</span>}
+        {right && <span className="ml-auto">{right}</span>}
+      </div>
+      {error && <p className="mb-2 text-sm text-red-600">The letter could not be drawn: {error}</p>}
+      <div ref={host} className="space-y-4" aria-hidden="true" />
+      <div className="sr-only whitespace-pre-line" data-testid={testid}>{documentText(doc)}</div>
     </div>
   )
 }
@@ -754,7 +558,7 @@ function ReferenceField({ bookIds, onFound }: { bookIds: string[]; onFound: (d: 
 
 /* ------------------------------------------ sending ------------------------------------------ */
 
-interface Sent { to: string; from: string | null; subject: string; body: string; messageId: string | null; letterPdf: Uint8Array; ackPdf: Uint8Array | null }
+interface Sent { to: string; from: string | null; subject: string; body: string; messageId: string | null; letterPdf: Uint8Array }
 
 /**
  * SEND IT FROM RAPTOR (Ryno: "we can get the debtor's email address and then Raptor can send it ... controlled
@@ -763,11 +567,10 @@ interface Sent { to: string; from: string | null; subject: string; body: string;
  */
 function SendLetterModal({ letter, debtorEmails, amount, accessToken, role, makePdf, onClose, onSent }: {
   letter: LetterState; debtorEmails: string[]; amount: number | null; accessToken: string | null; role: string | null
-  makePdf: (which: 'letter' | 'ack') => Promise<Uint8Array>; onClose: () => void; onSent: (s: Sent) => Promise<void>
+  makePdf: () => Promise<Uint8Array>; onClose: () => void; onSent: (s: Sent) => Promise<void>
 }) {
   const [to, setTo] = useState(debtorEmails[0] ?? '')
-  const [withAck, setWithAck] = useState(true)
-  const initial = coveringEmail(letter, true)
+  const initial = coveringEmail(letter)
   const [subject, setSubject] = useState(initial.subject)
   const [body, setBody] = useState(initial.body)
   const [mailbox, setMailbox] = useState<'own' | 'central'>('own')
@@ -787,9 +590,6 @@ function SendLetterModal({ letter, debtorEmails, amount, accessToken, role, make
     void ask('').then(setOwn)
     if (maySendFromCentral(role)) void ask('?mailbox=central').then(setCentral)
   }, [accessToken, role])
-  /* The covering note follows whether the acknowledgement goes, unless somebody has already rewritten it. */
-  useEffect(() => { setBody((b) => (b === coveringEmail(letter, !withAck).body ? coveringEmail(letter, withAck).body : b)) }, [withAck])  // eslint-disable-line react-hooks/exhaustive-deps
-
   const fromAddress = mailbox === 'central' ? central : own
   const valid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to.trim())
   const canSend = !busy && !blockers.length && valid && !!fromAddress && !!subject.trim() && !!accessToken
@@ -797,12 +597,8 @@ function SendLetterModal({ letter, debtorEmails, amount, accessToken, role, make
   async function send() {
     setBusy(true); setError(null)
     try {
-      const letterPdf = await makePdf('letter')
-      const ackPdf = withAck ? await makePdf('ack') : null
-      const attachments = [
-        { filename: fileName('letter', letter), contentType: 'application/pdf', content: bytesToBase64(letterPdf) },
-        ...(ackPdf ? [{ filename: fileName('ack', letter), contentType: 'application/pdf', content: bytesToBase64(ackPdf) }] : []),
-      ]
+      const letterPdf = await makePdf()
+      const attachments = [{ filename: fileName(letter), contentType: 'application/pdf', content: toBase64(letterPdf) }]
       const res = await fetch('/api/email/send', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}` },
@@ -810,7 +606,7 @@ function SendLetterModal({ letter, debtorEmails, amount, accessToken, role, make
       })
       const j = (await res.json().catch(() => ({}))) as { error?: string; messageId?: string; from?: string }
       if (!res.ok) { setError(res.status === 413 ? 'The letter is too large to send. Download it and send it yourself.' : j.error ?? 'It could not be sent.'); setBusy(false); return }
-      await onSent({ to: to.trim(), from: j.from ?? fromAddress ?? null, subject: subject.trim(), body: body.trim(), messageId: j.messageId ?? null, letterPdf, ackPdf })
+      await onSent({ to: to.trim(), from: j.from ?? fromAddress ?? null, subject: subject.trim(), body: body.trim(), messageId: j.messageId ?? null, letterPdf })
     } catch (e) {
       setError(`It could not be sent: ${e instanceof Error ? e.message : String(e)}`)
       setBusy(false)
@@ -852,9 +648,6 @@ function SendLetterModal({ letter, debtorEmails, amount, accessToken, role, make
         {mailbox === 'own' && own === null && <p className="-mt-1 text-xs text-red-600">Connect your mailbox under Settings → Integrations to send from it, or download the letter and send it yourself.</p>}
         <Field label="Subject"><input className={inputClass} value={subject} onChange={(e) => setSubject(e.target.value)} data-testid="lod-send-subject" /></Field>
         <Field label="Message"><textarea className={`${inputClass} min-h-[9rem]`} value={body} onChange={(e) => setBody(e.target.value)} /></Field>
-        <label className="flex items-center gap-2 text-sm text-slate-700">
-          <input type="checkbox" checked={withAck} onChange={(e) => setWithAck(e.target.checked)} data-testid="lod-send-ack" /> Attach the acknowledgement of receipt
-        </label>
         <p className="text-xs text-slate-500" data-testid="lod-send-note">
           The letter goes as a PDF, with your signature under the message.{' '}
           {letter.accountId || letter.clientId

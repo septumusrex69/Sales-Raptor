@@ -4,6 +4,7 @@ import { affordability } from './affordability.mjs'
 import {
   t, p, h, cell, row, headerStrip, addressee, howToPay, signOff, whereItStands, paidSoFar,
 } from './blocks.mjs'
+import * as F from '../../src/lib/letterFormat.ts'
 
 const DEFAULTS = { font: '"Charter", "Bitstream Charter", Georgia, serif', size: 10.5, colour: '#1f2937', lineHeight: 1.45 }
 const doc = (blocks) => ({ defaults: DEFAULTS, blocks })
@@ -30,71 +31,38 @@ const INTEREST_GROWS = 'Interest accrues on the overdue amount at 2% per month u
 const out = {}
 
 /* ------------------------------------------------- letter of demand (company), day 1 */
-out['letter-demand-company'] = doc([
-  headerStrip(), ...addressee('company'),
-  h(1, 'LETTER OF DEMAND — FINAL NOTICE BEFORE LIQUIDATION PROCEEDINGS, AND NOTICE OF THE '
-    + 'PERSONAL LIABILITY OF DIRECTORS AND SURETIES'),
-  p('Dear Sirs / Madams — we act on behalf of {{client_name}}, the creditor, and are duly '
-    + 'authorised to issue this demand. It is addressed to the company and to each of its '
-    + 'directors. This is a formal legal demand. Please read all of it.'),
-  h(2, 'The debt', { numbered: true }),
-  p('The company is indebted to the creditor as set out below, and the amount is due and payable in full.'),
-  whereItStands('This notice issued'),
-  ...standing('Interest accrues on the overdue amount at 2% per month, as provided for in the '
-    + 'agreement, until the account is paid in full.'),
-  h(2, 'Demand', { numbered: true }),
-  p('We demand payment of {{balance}} by {{respond_by}}. A company that keeps incurring debts it '
-    + 'has no reasonable prospect of paying may be carrying on business recklessly, which Section '
-    + '22 of the Companies Act 71 of 2008 prohibits. The directors should consider the company’s '
-    + 'position with that in mind.'),
-  h(2, 'How the company may deal with us', { numbered: true }),
-  { kind: 'list', ordered: false, items: [
-    [t('Settle the account. ', { bold: true }), t('Payment of {{balance}} settles the account in '
-      + 'full. A settlement figure to the intended date of payment is available on request.')],
-    [t('Propose a payment arrangement. ', { bold: true }), t('Send it in writing with amounts and '
-      + 'dates, together with the company’s latest management accounts or bank statements. '
-      + 'Nothing is agreed until we confirm it in writing.')],
-    [t('Dispute the debt. ', { bold: true }), t('If there is any dispute regarding this matter, '
-      + 'tell us in writing with the grounds and supporting documents. We will investigate and '
-      + 'give a written finding.')],
-  ] },
-  p([t('Sureties. ', { bold: true }), t('Where any person has signed as surety and co-principal '
-    + 'debtor for the company’s obligations, this demand is also directed at that person, and '
-    + 'the creditor may proceed against every surety personally.')]),
-  p('Where the National Credit Act applies to the agreement, this is also a notice in terms of '
-    + 'Section 129(1)(a) of that Act, and the company may refer the agreement to an ADR agent, an '
-    + 'ombud with jurisdiction or a consumer court within 10 (ten) business days of delivery.'),
-  h(2, 'What happens if the company does not respond', { numbered: true }),
-  p([t('WHAT FOLLOWS IF WE DO NOT HEAR FROM THE COMPANY', { bold: true })]),
-  p('If the company has not paid by {{respond_by}}, our client’s attorneys will be instructed '
-    + 'to take the following steps:'),
-  { kind: 'table', borders: 'all', widths: [30, 70], rows: [
-    row(cell([t('Credit bureau listing', { bold: true })]),
-      'Reported to the registered credit bureaus against the company’s registration number, '
-      + 'where suppliers and lenders who assess the company can see it.'),
-    row(cell([t('Statutory demand', { bold: true })]),
-      'Our client’s attorneys serve a demand on the company in terms of Section 345 of the '
-      + 'Companies Act 61 of 1973. If it is not paid within three weeks, the company is deemed '
-      + 'unable to pay its debts.'),
-    row(cell([t('Liquidation', { bold: true })]),
-      'An application is brought in the High Court for the company to be wound up. Control of the '
-      + 'company and its assets passes from the directors to a liquidator.'),
-    row(cell([t('Directors held liable', { bold: true })]),
-      'An application is brought under Section 424 of that Act for an order declaring every '
-      + 'director who allowed the company to trade recklessly personally liable for its debts.'),
-    row(cell([t('Sureties sued', { bold: true })]),
-      'Every person who signed as surety is sued in their personal capacity, and their personal '
-      + 'assets may be attached and sold.'),
-    row(cell([t('Legal costs', { bold: true })]),
-      'Reasonable legal and collection costs are claimed and added to what is owed.'),
-  ] },
-  p('The company can still avoid this. Pay, or contact {{collector_name}} on {{collector_phone}} '
-    + 'or {{collector_email}} with a written proposal, before {{respond_by}}, quoting reference '
-    + '{{case_number}}.'),
-  ...howToPay(),
-  ...signOff('We would prefer to resolve this matter without an application to court, and '
-    + 'appreciate the company’s cooperation in doing so.'),
-])
+/*
+ * IN THE FIRM'S FORMAT (Raptor · Handover 22, Stephan, 3 Dec, with the specimen "Letter of Demand Refined"):
+ * "currently it's just a little bit too busy. Let's simplify things." Two pages where there were three, and
+ * the wording is the specimen's. The pieces are src/lib/letterFormat.ts, which the builder under Clients
+ * draws with too -- "they should look exactly the same". The other notices keep the old blocks until the
+ * firm has looked at each ("we're going to look at the rest of the letters"). The letter itself is
+ * F.demandLetter: one function, so the builder's cannot differ from this one.
+ */
+out['letter-demand-company'] = F.demandLetter({
+  date: '{{today}}', reference: '{{case_number}}', account: '{{account_number}}',
+  debtor: '{{debtor_name}}', delivery: 'By email, with notification by SMS',
+  client: '{{client_name}}', balance: '{{balance}}', deadline: '{{respond_by}}',
+  facts: [
+    { label: 'Account handed over', value: '{{handover_date}}' },
+    { label: 'Paid since handover', value: '{{paid_to_date}}' },
+  ],
+  interest: 'Interest accrues at 2% per month in terms of the agreement until payment in full. A settlement '
+    + 'figure for the intended payment date is available on request.',
+  payment: {
+    intro: 'Pay only into our designated trust account. Payments are verified on the day received.',
+    rows: [
+      { label: 'Bank / account name', value: '{{firm_bank_name}} / {{firm_bank_holder}}' },
+      { label: 'Branch code', value: '{{firm_bank_branch}}' },
+      { label: 'Account number', value: '{{firm_bank_account}}' },
+      { label: 'Payment reference', value: '{{case_number}}', strong: true },
+      { label: 'Proof of payment', value: '{{firm_email}} (on the day of payment)' },
+    ],
+  },
+  contact: '{{collector_name}} | {{firm_phone}} | {{collector_email}}',
+  signatory: { name: '{{signatory_name}}', role: '{{signatory_title}} | {{firm_name}}' },
+  deliveryNote: 'Delivery: Email with SMS notification. Proof of sending is retained on file.',
+})
 
 /* ------------------------------------------------- final notice, day 12 */
 const finalNotice = (who) => doc([
