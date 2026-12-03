@@ -226,8 +226,9 @@ its Swordfish figures have not been given.
   sales/liaison manager could change commission and the bank columns remittance is paid OUT to; the commission card
   asked for `finance.view`, the database for nothing. Trigger `companies_money_guard` asks for the same tick.
   Both tested rolled back (rep refused, administrator allowed, signer still signs); `check-access-locks` 2g, 113.
-  **LEFT FOR STEPHAN:** a client with no accounts can be DELETED by its owner, and the delete cascades its
-  `client_documents` (a signed mandate), deals, proposals and SMS history -- accounts block it, nothing else does.
+  **ANSWERED (Stephan, 3 Dec: "only an administrator can delete a client"):** `companies_delete` is now
+  Administrator only, STAGING ONLY (`h22_a_client_is_deleted_by_an_administrator`), check-access-locks 2h. The screen
+  already drew the button for an Administrator alone. Not on production yet.
   **NOT READ in part 4:** the sales screens themselves line by line (pipeline, lead capture, proposals), `emailSync.ts`,
   letter/PDF rendering.
 - **CODE REVIEW, PART 3, THE REST OF SENDING READ (3 Dec), nothing further to fix:** debtor campaigns

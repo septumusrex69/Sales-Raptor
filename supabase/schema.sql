@@ -69414,3 +69414,17 @@ comment on function public.signing_request_guard() is
   'A login sends a document out unsigned and attaches its terms once; the signature is the signer''s (Raptor H22).';
 comment on function public.companies_money_guard() is
   'A client''s commission and bank details change only for somebody with finance.view (Raptor H22).';
+
+
+-- ---------------------------------------------------------------------------------------------
+-- raptor h22: a client is deleted by an administrator
+--
+-- Stephan, 3 Dec: "only an administrator can delete a client." The screen already draws the button
+-- for an Administrator alone; the rule in the database let the client's owner -- a sales
+-- representative -- and the sales and liaison managers do it too, and a delete takes the client's
+-- signed mandate, its deals, its proposals and its SMS history with it. Accounts still block a
+-- delete outright, for anybody.
+-- ---------------------------------------------------------------------------------------------
+drop policy if exists companies_delete on public.companies;
+create policy companies_delete on public.companies
+  for delete using (public.current_user_role() = 'Administrator');
