@@ -237,8 +237,7 @@ export function section129Letter(who: 'individual' | 'company'): LetterDocument 
     ? {
       dear: 'Dear Sirs / Madams', default: 'The company is in default under its agreement, and the full balance is due and payable.',
       rights: 'What the company may do: its rights under section 129(1)(a)',
-      refer: 'The National Credit Act entitles the company to refer this agreement to any of the bodies below, so that the parties may resolve any dispute or agree a plan to bring the payments up to date.',
-      adr: 'An alternative dispute resolution agent accredited in terms of the Act, the consumer court of the company’s province, or the National Consumer Tribunal.',
+      refer: 'The National Credit Act entitles the company to refer this agreement to a debt counsellor registered with the National Credit Regulator (0860 627 627, www.ncr.org.za), the ombud with jurisdiction (the National Financial Ombud Scheme South Africa, credit division: 0860 800 900, www.nfosa.co.za), an alternative dispute resolution agent accredited in terms of the Act, the consumer court of the company’s province, or the National Consumer Tribunal, so that the parties may resolve any dispute or agree a plan to bring the payments up to date.',
       within: 'If the company intends to make such a referral it must do so within 10 (ten) business days of the date this notice is delivered.',
       direct: 'The company may also deal with us directly',
       directIntro: 'The company does not have to make a referral. It may resolve this matter with us on any of the following bases:',
@@ -248,21 +247,18 @@ export function section129Letter(who: 'individual' | 'company'): LetterDocument 
       reinstate: 'The company may also bring the agreement up to date. At any time before the creditor has cancelled the agreement the company may reinstate it by paying all amounts that are overdue, together with the creditor’s permitted default charges and the reasonable costs of enforcement to the date of payment.',
       next: 'What happens if the company does not respond',
       nextIntro: 'Once the company has not responded within 10 (ten) business days of delivery, and has been in default for at least 20 (twenty) business days, the creditor may approach a court in terms of Section 130 to enforce the agreement. That may result in:',
-      steps: [
-        { step: 'Credit bureau listing', text: 'Reported to the registered credit bureaus against the company’s registration number.' },
-        { step: 'Summons', text: 'Issued and served on the company at its registered office or its principal place of business.' },
-        { step: 'Judgment', text: 'Granted against the company for the full {{balance}}, plus interest, and recorded against its name.' },
-        { step: 'The company’s assets', text: 'A warrant of execution allows the sheriff to attach and sell the company’s movable or immovable property.' },
-        { step: 'Legal costs', text: 'Reasonable legal and collection costs are claimed and added to what is owed.' },
-      ],
+      results: 'the company’s default being reported to the registered credit bureaus against its registration number; a '
+        + 'summons served on the company at its registered office or its principal place of business; judgment against the '
+        + 'company for the full {{balance}}, plus interest, recorded against its name; a warrant of execution allowing the '
+        + 'sheriff to attach and sell the company’s movable or immovable property; and reasonable legal and collection '
+        + 'costs claimed and added to what is owed.',
       avoid: 'The company can avoid all of this. Contact {{collector_name}} on {{collector_phone}} or {{collector_email}} before {{respond_by}}, quoting reference {{case_number}}. We would rather agree something workable than litigate.',
       close: 'We intend to settle this matter amicably and appreciate the company’s cooperation in doing the same.',
     }
     : {
       dear: 'Dear {{debtor_name}}', default: 'You are in default under your agreement with the creditor, and the full outstanding balance is due and payable.',
       rights: 'What you may do: your rights under section 129(1)(a)',
-      refer: 'The National Credit Act entitles you to refer this agreement to any of the bodies below, so that the parties may resolve any dispute or agree a plan to bring the payments up to date, at no cost to you.',
-      adr: 'An alternative dispute resolution agent accredited in terms of the Act, your province’s consumer court, or the National Consumer Tribunal.',
+      refer: 'The National Credit Act entitles you to refer this agreement to a debt counsellor registered with the National Credit Regulator (0860 627 627, www.ncr.org.za), the ombud with jurisdiction (the National Financial Ombud Scheme South Africa, credit division: 0860 800 900, www.nfosa.co.za), an alternative dispute resolution agent accredited in terms of the Act, your province’s consumer court, or the National Consumer Tribunal, so that the parties may resolve any dispute or agree a plan to bring the payments up to date, at no cost to you.',
       within: 'If you intend to make such a referral you must do so within 10 (ten) business days of the date this notice is delivered to you.',
       direct: 'You may also deal with us directly',
       directIntro: 'You do not have to make a referral. You may resolve this matter with us on any of the following bases:',
@@ -272,14 +268,11 @@ export function section129Letter(who: 'individual' | 'company'): LetterDocument 
       reinstate: 'You may also bring the agreement up to date. At any time before the creditor has cancelled the agreement you may reinstate it by paying all amounts that are overdue, together with the creditor’s permitted default charges and the reasonable costs of enforcement to the date of payment.',
       next: 'What happens if you do not respond',
       nextIntro: 'Once you have not responded within 10 (ten) business days of delivery, and have been in default for at least 20 (twenty) business days, the creditor may approach a court in terms of Section 130 to enforce the agreement. That may result in:',
-      steps: [
-        { step: 'Credit bureau listing', text: 'Your default is reported to the registered credit bureaus, where every credit provider who assesses you can see it.' },
-        { step: 'Summons', text: 'Issued and served on you at your home or your place of work.' },
-        { step: 'Judgment', text: 'Granted against you for the full {{balance}}, plus interest, and recorded against your name.' },
-        { step: 'Your possessions', text: 'A warrant of execution allows the sheriff to attach and sell your movable or immovable property.' },
-        { step: 'Your salary', text: 'An emoluments attachment order requires your employer to deduct before you are paid.' },
-        { step: 'Legal costs', text: 'Reasonable legal and collection costs are added to what you already owe.' },
-      ],
+      results: 'your default being reported to the registered credit bureaus, where every credit provider who assesses you '
+        + 'can see it; a summons served on you at your home or your place of work; judgment against you for the full '
+        + '{{balance}}, plus interest, recorded against your name; a warrant of execution allowing the sheriff to attach '
+        + 'and sell your movable or immovable property; an emoluments attachment order requiring your employer to deduct '
+        + 'before you are paid; and reasonable legal and collection costs added to what you already owe.',
       avoid: 'You can avoid all of this. Contact {{collector_name}} on {{collector_phone}} or {{collector_email}} before {{respond_by}}, quoting reference {{case_number}}. We would rather agree something workable with you than litigate.',
       close: 'We intend to settle this matter amicably and appreciate your cooperation in doing the same.',
     }
@@ -304,13 +297,9 @@ export function section129Letter(who: 'individual' | 'company'): LetterDocument 
     para(`${w.default} Interest accrues on the overdue amount at 2% per month, the maximum rate for incidental credit `
       + 'agreements under the National Credit Act, and will not exceed the limits set by Section 103(5) of the Act.'),
     section(w.rights),
-    para(w.refer),
-    steps([
-      { step: 'Debt counsellor', text: 'Registered with the National Credit Regulator. 0860 627 627 · www.ncr.org.za' },
-      { step: 'Ombud with jurisdiction', text: 'National Financial Ombud Scheme South Africa, credit division. 0860 800 900 · www.nfosa.co.za' },
-      { step: 'ADR agent or consumer court', text: w.adr },
-    ]),
-    para(w.within),
+    /* ONE PARAGRAPH, NOT A TABLE (Stephan, 3 Dec: "put that in a sentence rather than have like a little table thing
+       going on there" -- and the notice onto two pages). The five bodies and their numbers are the same words. */
+    para(`${w.refer} ${w.within}`),
     section(w.direct),
     para(w.directIntro),
     option('Settle the account', w.settle),
@@ -318,15 +307,16 @@ export function section129Letter(who: 'individual' | 'company'): LetterDocument 
     option('Dispute the debt', w.dispute),
     para(w.reinstate),
     section(w.next),
-    para(w.nextIntro, { keepWithNext: true }),
-    steps(w.steps),
+    /* ONE PARAGRAPH, as the rights became (Stephan, 3 Dec): the same consequences, in the same words, without the
+       six-row table -- which is what lets How to pay and the signature sit on page 2. */
+    para(`${w.nextIntro} ${w.results}`),
     para(w.avoid),
-    /* PAGE 3 OPENS ON HOW TO PAY, as page 2 of the letter of demand opens on its consequences: the heading, its
-       sentence and the bank details read together, and page 2 is full by then whatever the debtor's name. */
-    { kind: 'pagebreak' },
+    /* NO PAGE BREAK BEFORE IT ANY MORE (Stephan, 3 Dec: "let's try to put it in 2 pages"). The heading keeps with its
+       sentence and the bank details stay in one piece, so the section moves whole if it does not fit. */
     section('How to pay'),
     para([{ text: 'Pay only into our legal practitioner trust account. ', bold: true, size: SMALL_PT },
-      { text: 'A payment into it is verified on the day it reaches us. Do not pay any other account.', size: SMALL_PT }],
+      { text: 'A payment into it is verified on the day it reaches us. Do not pay any other account. Email proof of '
+        + 'payment to {{firm_email}} on the day you pay.', size: SMALL_PT }],
     { spacing: { after: 1.5 }, keepWithNext: true }),
     /* KEPT TOGETHER: an account number on one page and its branch code on the next is how money goes astray. */
     { ...facts([
@@ -335,10 +325,11 @@ export function section129Letter(who: 'individual' | 'company'): LetterDocument 
       { label: 'Branch code', value: '{{firm_bank_branch}}' },
       { label: 'Account number', value: '{{firm_bank_account}}' },
       { label: 'Payment reference', value: '{{case_number}}', strong: true },
-      { label: 'Proof of payment', value: 'Email it to {{firm_email}} on the day you pay' },
     ]), keepTogether: true },
-    para(w.close),
-    ...signOff({ name: '{{signatory_name}}', role: '{{signatory_title}} | {{firm_name}}', agentOf: '{{client_name}}',
-      delivery: 'Delivery: Email with SMS notification. Proof of sending is retained on file.' }),
+    /* NO CLOSING PLEASANTRY: "we would rather agree something workable than litigate" already said it, two
+       paragraphs up, and the line it took was the one that pushed the signature onto a third page. */
+    /* NO DELIVERY LINE: "By email, with notification by SMS" stands under the debtor's name at the top, and proof of
+       sending is the filed email itself -- the line said it twice and cost the second page its signature. */
+    ...signOff({ name: '{{signatory_name}}', role: '{{signatory_title}} | {{firm_name}}', agentOf: '{{client_name}}' }),
   ], '{{case_number}} | Page {{page}}')
 }

@@ -67,6 +67,16 @@ this, we're going to look at the rest of the letters."
   `SIMPLIFIED` as it moves.
 - Checks: `check-letter-demand` (44), `e2e/letter-demand` (43), `check-letters`; qa --fast green (24 447), build clean.
 
+## THE SECTION 129 ON TWO PAGES (Raptor · Handover 22, Stephan, 3 Dec)
+
+*"Put that in a sentence rather than have like a little table thing ... let's try to put it in 2 pages."* The rights
+(debt counsellor, ombud, ADR/consumer court/Tribunal + the 10 business days) and the consequences of not responding are
+now **one paragraph each**, the same words; the forced page break before How to pay is gone; "proof of payment" folded
+into the sentence over the bank details; the closing pleasantry and the delivery line (both said twice) removed. Both
+notices render on **2 pages** in the real PDF, also with a long name, an ID/registration number and a long client name.
+**Staging updated** (md5 individual `cfb5d606281f98454deaa2b39a0c69ff`, company `2dc19a3a17874c2144bc2be9fc3011a9`).
+**Production NOT updated** -- refused by the session's permission guard; `scripts/letters/letters.json` holds the body.
+
 ## "SEND TO": EVERY ADDRESS ON THE FILE, TICKED AT THE PRESS (Raptor · Handover 22, Stephan, 3 Dec)
 
 *"If you want to send a section 129 and there are multiple email addresses on the account ... can it immediately ask

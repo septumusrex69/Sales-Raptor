@@ -11620,82 +11620,7 @@
     "kind": "paragraph",
     "spans": [
      {
-      "text": "The National Credit Act entitles you to refer this agreement to any of the bodies below, so that the parties may resolve any dispute or agree a plan to bring the payments up to date, at no cost to you."
-     }
-    ]
-   },
-   {
-    "kind": "table",
-    "borders": "rows",
-    "widths": [
-     26,
-     74
-    ],
-    "rows": [
-     [
-      {
-       "spans": [
-        {
-         "text": "Debt counsellor",
-         "bold": true,
-         "size": 9
-        }
-       ]
-      },
-      {
-       "spans": [
-        {
-         "text": "Registered with the National Credit Regulator. 0860 627 627 · www.ncr.org.za",
-         "size": 9
-        }
-       ]
-      }
-     ],
-     [
-      {
-       "spans": [
-        {
-         "text": "Ombud with jurisdiction",
-         "bold": true,
-         "size": 9
-        }
-       ]
-      },
-      {
-       "spans": [
-        {
-         "text": "National Financial Ombud Scheme South Africa, credit division. 0860 800 900 · www.nfosa.co.za",
-         "size": 9
-        }
-       ]
-      }
-     ],
-     [
-      {
-       "spans": [
-        {
-         "text": "ADR agent or consumer court",
-         "bold": true,
-         "size": 9
-        }
-       ]
-      },
-      {
-       "spans": [
-        {
-         "text": "An alternative dispute resolution agent accredited in terms of the Act, your province’s consumer court, or the National Consumer Tribunal.",
-         "size": 9
-        }
-       ]
-      }
-     ]
-    ]
-   },
-   {
-    "kind": "paragraph",
-    "spans": [
-     {
-      "text": "If you intend to make such a referral you must do so within 10 (ten) business days of the date this notice is delivered to you."
+      "text": "The National Credit Act entitles you to refer this agreement to a debt counsellor registered with the National Credit Regulator (0860 627 627, www.ncr.org.za), the ombud with jurisdiction (the National Financial Ombud Scheme South Africa, credit division: 0860 800 900, www.nfosa.co.za), an alternative dispute resolution agent accredited in terms of the Act, your province’s consumer court, or the National Consumer Tribunal, so that the parties may resolve any dispute or agree a plan to bring the payments up to date, at no cost to you. If you intend to make such a referral you must do so within 10 (ten) business days of the date this notice is delivered to you."
      }
     ]
    },
@@ -11777,133 +11702,8 @@
     "kind": "paragraph",
     "spans": [
      {
-      "text": "Once you have not responded within 10 (ten) business days of delivery, and have been in default for at least 20 (twenty) business days, the creditor may approach a court in terms of Section 130 to enforce the agreement. That may result in:"
+      "text": "Once you have not responded within 10 (ten) business days of delivery, and have been in default for at least 20 (twenty) business days, the creditor may approach a court in terms of Section 130 to enforce the agreement. That may result in: your default being reported to the registered credit bureaus, where every credit provider who assesses you can see it; a summons served on you at your home or your place of work; judgment against you for the full {{balance}}, plus interest, recorded against your name; a warrant of execution allowing the sheriff to attach and sell your movable or immovable property; an emoluments attachment order requiring your employer to deduct before you are paid; and reasonable legal and collection costs added to what you already owe."
      }
-    ],
-    "keepWithNext": true
-   },
-   {
-    "kind": "table",
-    "borders": "rows",
-    "widths": [
-     26,
-     74
-    ],
-    "rows": [
-     [
-      {
-       "spans": [
-        {
-         "text": "Credit bureau listing",
-         "bold": true,
-         "size": 9
-        }
-       ]
-      },
-      {
-       "spans": [
-        {
-         "text": "Your default is reported to the registered credit bureaus, where every credit provider who assesses you can see it.",
-         "size": 9
-        }
-       ]
-      }
-     ],
-     [
-      {
-       "spans": [
-        {
-         "text": "Summons",
-         "bold": true,
-         "size": 9
-        }
-       ]
-      },
-      {
-       "spans": [
-        {
-         "text": "Issued and served on you at your home or your place of work.",
-         "size": 9
-        }
-       ]
-      }
-     ],
-     [
-      {
-       "spans": [
-        {
-         "text": "Judgment",
-         "bold": true,
-         "size": 9
-        }
-       ]
-      },
-      {
-       "spans": [
-        {
-         "text": "Granted against you for the full {{balance}}, plus interest, and recorded against your name.",
-         "size": 9
-        }
-       ]
-      }
-     ],
-     [
-      {
-       "spans": [
-        {
-         "text": "Your possessions",
-         "bold": true,
-         "size": 9
-        }
-       ]
-      },
-      {
-       "spans": [
-        {
-         "text": "A warrant of execution allows the sheriff to attach and sell your movable or immovable property.",
-         "size": 9
-        }
-       ]
-      }
-     ],
-     [
-      {
-       "spans": [
-        {
-         "text": "Your salary",
-         "bold": true,
-         "size": 9
-        }
-       ]
-      },
-      {
-       "spans": [
-        {
-         "text": "An emoluments attachment order requires your employer to deduct before you are paid.",
-         "size": 9
-        }
-       ]
-      }
-     ],
-     [
-      {
-       "spans": [
-        {
-         "text": "Legal costs",
-         "bold": true,
-         "size": 9
-        }
-       ]
-      },
-      {
-       "spans": [
-        {
-         "text": "Reasonable legal and collection costs are added to what you already owe.",
-         "size": 9
-        }
-       ]
-      }
-     ]
     ]
    },
    {
@@ -11913,9 +11713,6 @@
       "text": "You can avoid all of this. Contact {{collector_name}} on {{collector_phone}} or {{collector_email}} before {{respond_by}}, quoting reference {{case_number}}. We would rather agree something workable with you than litigate."
      }
     ]
-   },
-   {
-    "kind": "pagebreak"
    },
    {
     "kind": "heading",
@@ -11937,7 +11734,7 @@
       "size": 9
      },
      {
-      "text": "A payment into it is verified on the day it reaches us. Do not pay any other account.",
+      "text": "A payment into it is verified on the day it reaches us. Do not pay any other account. Email proof of payment to {{firm_email}} on the day you pay.",
       "size": 9
      }
     ],
@@ -12034,33 +11831,9 @@
         }
        ]
       }
-     ],
-     [
-      {
-       "spans": [
-        {
-         "text": "Proof of payment"
-        }
-       ]
-      },
-      {
-       "spans": [
-        {
-         "text": "Email it to {{firm_email}} on the day you pay"
-        }
-       ]
-      }
      ]
     ],
     "keepTogether": true
-   },
-   {
-    "kind": "paragraph",
-    "spans": [
-     {
-      "text": "We intend to settle this matter amicably and appreciate your cooperation in doing the same."
-     }
-    ]
    },
    {
     "kind": "paragraph",
@@ -12084,15 +11857,6 @@
      },
      {
       "text": "\n{{signatory_title}} | {{firm_name}}\nDuly authorised agent of {{client_name}}",
-      "size": 9
-     }
-    ]
-   },
-   {
-    "kind": "paragraph",
-    "spans": [
-     {
-      "text": "Delivery: Email with SMS notification. Proof of sending is retained on file.",
       "size": 9
      }
     ]
@@ -12344,82 +12108,7 @@
     "kind": "paragraph",
     "spans": [
      {
-      "text": "The National Credit Act entitles the company to refer this agreement to any of the bodies below, so that the parties may resolve any dispute or agree a plan to bring the payments up to date."
-     }
-    ]
-   },
-   {
-    "kind": "table",
-    "borders": "rows",
-    "widths": [
-     26,
-     74
-    ],
-    "rows": [
-     [
-      {
-       "spans": [
-        {
-         "text": "Debt counsellor",
-         "bold": true,
-         "size": 9
-        }
-       ]
-      },
-      {
-       "spans": [
-        {
-         "text": "Registered with the National Credit Regulator. 0860 627 627 · www.ncr.org.za",
-         "size": 9
-        }
-       ]
-      }
-     ],
-     [
-      {
-       "spans": [
-        {
-         "text": "Ombud with jurisdiction",
-         "bold": true,
-         "size": 9
-        }
-       ]
-      },
-      {
-       "spans": [
-        {
-         "text": "National Financial Ombud Scheme South Africa, credit division. 0860 800 900 · www.nfosa.co.za",
-         "size": 9
-        }
-       ]
-      }
-     ],
-     [
-      {
-       "spans": [
-        {
-         "text": "ADR agent or consumer court",
-         "bold": true,
-         "size": 9
-        }
-       ]
-      },
-      {
-       "spans": [
-        {
-         "text": "An alternative dispute resolution agent accredited in terms of the Act, the consumer court of the company’s province, or the National Consumer Tribunal.",
-         "size": 9
-        }
-       ]
-      }
-     ]
-    ]
-   },
-   {
-    "kind": "paragraph",
-    "spans": [
-     {
-      "text": "If the company intends to make such a referral it must do so within 10 (ten) business days of the date this notice is delivered."
+      "text": "The National Credit Act entitles the company to refer this agreement to a debt counsellor registered with the National Credit Regulator (0860 627 627, www.ncr.org.za), the ombud with jurisdiction (the National Financial Ombud Scheme South Africa, credit division: 0860 800 900, www.nfosa.co.za), an alternative dispute resolution agent accredited in terms of the Act, the consumer court of the company’s province, or the National Consumer Tribunal, so that the parties may resolve any dispute or agree a plan to bring the payments up to date. If the company intends to make such a referral it must do so within 10 (ten) business days of the date this notice is delivered."
      }
     ]
    },
@@ -12501,114 +12190,8 @@
     "kind": "paragraph",
     "spans": [
      {
-      "text": "Once the company has not responded within 10 (ten) business days of delivery, and has been in default for at least 20 (twenty) business days, the creditor may approach a court in terms of Section 130 to enforce the agreement. That may result in:"
+      "text": "Once the company has not responded within 10 (ten) business days of delivery, and has been in default for at least 20 (twenty) business days, the creditor may approach a court in terms of Section 130 to enforce the agreement. That may result in: the company’s default being reported to the registered credit bureaus against its registration number; a summons served on the company at its registered office or its principal place of business; judgment against the company for the full {{balance}}, plus interest, recorded against its name; a warrant of execution allowing the sheriff to attach and sell the company’s movable or immovable property; and reasonable legal and collection costs claimed and added to what is owed."
      }
-    ],
-    "keepWithNext": true
-   },
-   {
-    "kind": "table",
-    "borders": "rows",
-    "widths": [
-     26,
-     74
-    ],
-    "rows": [
-     [
-      {
-       "spans": [
-        {
-         "text": "Credit bureau listing",
-         "bold": true,
-         "size": 9
-        }
-       ]
-      },
-      {
-       "spans": [
-        {
-         "text": "Reported to the registered credit bureaus against the company’s registration number.",
-         "size": 9
-        }
-       ]
-      }
-     ],
-     [
-      {
-       "spans": [
-        {
-         "text": "Summons",
-         "bold": true,
-         "size": 9
-        }
-       ]
-      },
-      {
-       "spans": [
-        {
-         "text": "Issued and served on the company at its registered office or its principal place of business.",
-         "size": 9
-        }
-       ]
-      }
-     ],
-     [
-      {
-       "spans": [
-        {
-         "text": "Judgment",
-         "bold": true,
-         "size": 9
-        }
-       ]
-      },
-      {
-       "spans": [
-        {
-         "text": "Granted against the company for the full {{balance}}, plus interest, and recorded against its name.",
-         "size": 9
-        }
-       ]
-      }
-     ],
-     [
-      {
-       "spans": [
-        {
-         "text": "The company’s assets",
-         "bold": true,
-         "size": 9
-        }
-       ]
-      },
-      {
-       "spans": [
-        {
-         "text": "A warrant of execution allows the sheriff to attach and sell the company’s movable or immovable property.",
-         "size": 9
-        }
-       ]
-      }
-     ],
-     [
-      {
-       "spans": [
-        {
-         "text": "Legal costs",
-         "bold": true,
-         "size": 9
-        }
-       ]
-      },
-      {
-       "spans": [
-        {
-         "text": "Reasonable legal and collection costs are claimed and added to what is owed.",
-         "size": 9
-        }
-       ]
-      }
-     ]
     ]
    },
    {
@@ -12618,9 +12201,6 @@
       "text": "The company can avoid all of this. Contact {{collector_name}} on {{collector_phone}} or {{collector_email}} before {{respond_by}}, quoting reference {{case_number}}. We would rather agree something workable than litigate."
      }
     ]
-   },
-   {
-    "kind": "pagebreak"
    },
    {
     "kind": "heading",
@@ -12642,7 +12222,7 @@
       "size": 9
      },
      {
-      "text": "A payment into it is verified on the day it reaches us. Do not pay any other account.",
+      "text": "A payment into it is verified on the day it reaches us. Do not pay any other account. Email proof of payment to {{firm_email}} on the day you pay.",
       "size": 9
      }
     ],
@@ -12739,33 +12319,9 @@
         }
        ]
       }
-     ],
-     [
-      {
-       "spans": [
-        {
-         "text": "Proof of payment"
-        }
-       ]
-      },
-      {
-       "spans": [
-        {
-         "text": "Email it to {{firm_email}} on the day you pay"
-        }
-       ]
-      }
      ]
     ],
     "keepTogether": true
-   },
-   {
-    "kind": "paragraph",
-    "spans": [
-     {
-      "text": "We intend to settle this matter amicably and appreciate the company’s cooperation in doing the same."
-     }
-    ]
    },
    {
     "kind": "paragraph",
@@ -12789,15 +12345,6 @@
      },
      {
       "text": "\n{{signatory_title}} | {{firm_name}}\nDuly authorised agent of {{client_name}}",
-      "size": 9
-     }
-    ]
-   },
-   {
-    "kind": "paragraph",
-    "spans": [
-     {
-      "text": "Delivery: Email with SMS notification. Proof of sending is retained on file.",
       "size": 9
      }
     ]
