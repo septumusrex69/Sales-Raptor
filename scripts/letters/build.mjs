@@ -96,6 +96,191 @@ out['letter-demand-company'] = doc([
     + 'appreciate the company’s cooperation in doing so.'),
 ])
 
+/* ------------------------------------------------- letter of demand (individual)
+ * Raptor H22, 3 Dec. Ryno, looking at Attach a letter: "there is no Letter of demand for individuals and
+ * also [no] section 129 notice for companies." The day-1 pair had been written one each way -- a person
+ * got the section 129, a company the demand -- which leaves nothing to send a PERSON whose debt is not a
+ * credit agreement (a medical account, a services invoice), and nothing for a small COMPANY the Act does
+ * cover.
+ *
+ * SET OUT AS RYNO'S LETTER OF DEMAND (COMPANY) IS, NOT AS THE OTHER NOTICES ARE. He redrew the company
+ * demand in the library on 3 Dec -- Arial, the two figures in tiles, four numbered sections over two pages
+ * -- and the two demands sit next to each other in the picker, so this one follows his layout rather than
+ * the Charter house style. It is the one notice check-letters does not ask Charter of. (His company
+ * version lives in the database; the one above in this file is the earlier draft.)
+ *
+ * WHAT A PERSON IS TOLD IS THE SECTION 129's LIST, NOT THE COMPANY's: listing, summons, judgment,
+ * execution, an emoluments order. Nothing about liquidation, directors or sureties. */
+const DEMAND_DEFAULTS = { font: 'Arial, Helvetica, sans-serif', size: 10, colour: '#1f2937', lineHeight: 1.4 }
+const small = (text, over = {}) => t(text, { size: 9, ...over })
+const step = (label, text) => row(cell([small(label, { bold: true })]), cell([small(text)]))
+out['letter-demand-individual'] = {
+  defaults: DEMAND_DEFAULTS,
+  runningFoot: '{{case_number}} | Page {{page}}',
+  blocks: [
+    p('{{today}} | Our reference: {{case_number}} | Account: {{account_number}}', { spacing: { after: 2 } }),
+    p([t('{{debtor_name}}', { bold: true })], { spacing: { after: 0.5 } }),
+    /* A paragraph of its own, so documentWithoutOptional takes the whole line out for the 97% of the
+       book with no identity number on file. */
+    p('Identity number: {{debtor_id_masked}}', { spacing: { after: 0.5 } }),
+    p('By email, with notification by SMS', { spacing: { after: 4 } }),
+    { kind: 'heading', level: 1, spans: [t('LETTER OF DEMAND', { size: 18 })], spacing: { after: 1.5 } },
+    p([t('Formal demand for payment before possible credit bureau listing and legal action', { bold: true })],
+      { spacing: { after: 4 } }),
+    p('Dear {{debtor_name}}'),
+    p('We act on behalf of {{client_name}} and are duly authorised to issue this formal demand to you.'),
+    { kind: 'heading', level: 2, numbered: true, spans: [t('Outstanding debt and demand', { size: 12 })] },
+    { kind: 'table', borders: 'none', widths: [49, 2, 49], keepTogether: true, rows: [[
+      cell([t('OUTSTANDING BALANCE\n', { bold: true, size: 8 }), t('{{balance}}', { bold: true, size: 16 })],
+        { fill: '#f1f3f5' }),
+      cell(''),
+      cell([t('PAYMENT DEADLINE\n', { bold: true, size: 8 }), t('{{respond_by}}', { bold: true, size: 16 })],
+        { fill: '#f1f3f5' }),
+    ]], spacing: { after: 1.5 } },
+    { kind: 'table', borders: 'rows', widths: [42, 58], rows: [
+      row('Creditor', '{{client_name}}'),
+      row('Account handed over', '{{handover_date}}'),
+      row('Paid since handover', '{{paid_to_date}}'),
+    ] },
+    p('The outstanding balance is due and payable in full. We demand payment by the deadline above. '
+      + 'Interest accrues at 2% per month in terms of the agreement until payment in full. A settlement '
+      + 'figure for the intended payment date is available on request.'),
+    { kind: 'heading', level: 2, numbered: true, spans: [t('How to resolve this matter', { size: 12 })] },
+    p([t('Settle the account: ', { bold: true }),
+      t('Pay the full outstanding amount using the banking details in section 4.')]),
+    p([t('Propose a payment arrangement: ', { bold: true }),
+      t('Tell us in writing what you can afford and when, with proof of income for the last three months '
+        + 'and a breakdown of your expenses. No arrangement is binding until confirmed by us in writing.')]),
+    p([t('Dispute the debt: ', { bold: true }),
+      t('Submit your reasons and supporting documents in writing. We will investigate and provide a '
+        + 'written finding.')]),
+    p('Where the National Credit Act applies, this is also a notice under section 129(1)(a). You may refer '
+      + 'the agreement to a debt counsellor, alternative dispute resolution agent, consumer court or ombud '
+      + 'with jurisdiction, as applicable. Please respond within 10 business days of delivery. Statutory '
+      + 'enforcement requirements remain applicable.'),
+    { kind: 'pagebreak' },
+    { kind: 'heading', level: 2, numbered: true, spans: [t('Consequences of non-payment', { size: 12 })] },
+    p('If payment is not received by {{respond_by}} and no alternative resolution is agreed, the creditor '
+      + 'may instruct its attorneys to pursue the following steps, where legally applicable:'),
+    { kind: 'table', borders: 'rows', widths: [26, 74], rows: [
+      step('Credit bureau listing',
+        'Report your default to registered credit bureaus, subject to applicable requirements.'),
+      step('Summons', 'Issue a summons and have it served on you at your home or your place of work.'),
+      step('Judgment',
+        'Ask the court for judgment against you for the outstanding balance, plus interest. A judgment is '
+        + 'recorded against your name.'),
+      step('Your possessions',
+        'After judgment, a warrant of execution allows the sheriff to attach and sell movable or immovable '
+        + 'property.'),
+      step('Your salary',
+        'After judgment, the court may grant an emoluments attachment order, under which your employer '
+        + 'deducts from your salary before you are paid.'),
+      step('Legal costs', 'Claim reasonable legal and collection costs to the extent legally recoverable.'),
+    ] },
+    { kind: 'heading', level: 2, numbered: true, spans: [t('Payment instructions', { size: 12 })] },
+    p([small('Pay only into our designated trust account. Payments are verified on the day received.')],
+      { spacing: { after: 1.5 } }),
+    { kind: 'table', borders: 'rows', widths: [32, 68], rows: [
+      row('Bank / account name', '{{firm_bank_name}} / {{firm_bank_holder}}'),
+      row('Branch code', '{{firm_bank_branch}}'),
+      row('Account number', '{{firm_bank_account}}'),
+      row('Payment reference', cell([t('{{case_number}}', { bold: true })])),
+      row('Proof of payment', '{{firm_email}} (on the day of payment)'),
+    ] },
+    p([t('Contact: ', { bold: true }),
+      t('{{collector_name}} | {{firm_phone}} | {{collector_email}}\nQuote {{case_number}} in all '
+        + 'correspondence. We prefer to resolve this matter without court proceedings.')]),
+    p([t('Yours faithfully')], { keepWithNext: true, spacing: { after: 4 } }),
+    p([small('{{signatory_name}}', { bold: true }),
+      small('\n{{signatory_title}} | {{firm_name}}\nDuly authorised agent of {{client_name}}')]),
+    p([small('Delivery: Email with SMS notification. Proof of sending is retained on file.')]),
+  ],
+}
+
+/* ------------------------------------------------- section 129 (company)
+ * The other half of the same request. The section 129 (individual) said again to a company: the same
+ * statutory notice, the same ten and twenty business days, the same Section 103(5) ceiling -- addressed to
+ * the directors, identified by registration number, asking for management accounts rather than proof of
+ * income, and with a company's consequences (its assets; no emoluments order).
+ *
+ * NOT THE DEMAND's LIST. Liquidation and Section 424 belong to the letter of demand; this notice says
+ * only what Section 130 leads to. */
+out['letter-s129-company'] = doc([
+  headerStrip(), ...addressee('company'),
+  h(1, 'NOTICE IN TERMS OF SECTION 129(1)(a) READ WITH SECTION 130 OF THE NATIONAL CREDIT ACT 34 OF 2005'),
+  p('Dear Sirs / Madams — we act on behalf of {{client_name}}, the creditor, and are duly authorised '
+    + 'to issue this notice. This is a formal legal notice. Please read all of it.'),
+  h(2, 'The company’s default', { numbered: true }),
+  /* One line, where the individual notice has two: "The Directors" above the name costs a line the
+     person's notice does not spend, and that line was the delivery note alone on a fourth page. */
+  p('The company is in default under its agreement, and the full balance is due and payable.'),
+  paidSoFar(),
+  whereItStands('This notice issued'),
+  { kind: 'table', borders: 'rows', widths: [40, 60], rows: [
+    row('Creditor', '{{client_name}}'),
+    row('Account number', '{{account_number}}'),
+    row('Our case reference', '{{case_number}}'),
+    row('Position as at', '{{position_as_at}}'),
+    row(cell([t('Total outstanding balance', { bold: true })]), cell([t('{{balance}}', { bold: true })])),
+  ] },
+  p([t(INTEREST_NCA, { size: 9 })]),
+  h(2, 'What the company may do — its rights under Section 129(1)(a)', { numbered: true }),
+  p('The National Credit Act entitles the company to refer this agreement to any of the bodies below, '
+    + 'so that the parties may resolve any dispute or agree a plan to bring the payments up to date.'),
+  { kind: 'table', borders: 'rows', widths: [34, 66], rows: [
+    row(cell([t('Debt counsellor', { bold: true })]),
+      'Registered with the National Credit Regulator. 0860 627 627 · www.ncr.org.za'),
+    row(cell([t('Ombud with jurisdiction', { bold: true })]),
+      'National Financial Ombud Scheme South Africa, credit division. 0860 800 900 · www.nfosa.co.za'),
+    row(cell([t('ADR agent or consumer court', { bold: true })]),
+      'An alternative dispute resolution agent accredited in terms of the Act, the consumer court of '
+      + 'the company’s province, or the National Consumer Tribunal.'),
+  ] },
+  p('If the company intends to make such a referral it must do so within 10 (ten) business days of the '
+    + 'date this notice is delivered.'),
+  h(2, 'The company may also deal with us directly', { numbered: true }),
+  p('The company does not have to make a referral. It may resolve this matter with us on any of the '
+    + 'following bases:'),
+  { kind: 'list', ordered: false, items: [
+    [t('Settle the account. ', { bold: true }), t('Payment of {{balance}} settles the account in '
+      + 'full. A settlement figure to the intended date of payment is available on request.')],
+    [t('Propose a payment arrangement. ', { bold: true }), t('Send it in writing with amounts and '
+      + 'dates, together with the company’s latest management accounts or bank statements. '
+      + 'Nothing is agreed until we confirm it in writing.')],
+    [t('Dispute the debt. ', { bold: true }), t('If the amount is wrong, or the company is not liable, '
+      + 'tell us in writing with the grounds and supporting documents. We will give a written finding.')],
+  ] },
+  p('The company may also bring the agreement up to date. At any time before the creditor has cancelled '
+    + 'the agreement the company may reinstate it by paying all amounts that are overdue, together with '
+    + 'the creditor’s permitted default charges and the reasonable costs of enforcement to the date '
+    + 'of payment.'),
+  /* NOTHING ABOUT SURETIES, which the demand has twice. A surety is a debtor in their own right and gets
+     their own notice; and with it this one ran to a fourth page holding nothing but the signature. */
+  h(2, 'What happens if the company does not respond', { numbered: true }),
+  p('Once the company has not responded within 10 (ten) business days of delivery, and has been in '
+    + 'default for at least 20 (twenty) business days, the creditor may approach a court in terms of '
+    + 'Section 130 to enforce the agreement. That may result in:'),
+  { kind: 'table', borders: 'all', widths: [30, 70], rows: [
+    row(cell([t('Credit bureau listing', { bold: true })]),
+      'Reported to the registered credit bureaus against the company’s registration number.'),
+    row(cell([t('Summons', { bold: true })]),
+      'Issued and served on the company at its registered office or its principal place of business.'),
+    row(cell([t('Judgment', { bold: true })]),
+      'Granted against the company for the full {{balance}}, plus interest, and recorded against its name.'),
+    row(cell([t('The company’s assets', { bold: true })]),
+      'A warrant of execution allows the sheriff to attach and sell the company’s movable or '
+      + 'immovable property.'),
+    row(cell([t('Legal costs', { bold: true })]),
+      'Reasonable legal and collection costs are claimed and added to what is owed.'),
+  ] },
+  p('The company can avoid all of this. Contact {{collector_name}} on {{collector_phone}} or '
+    + '{{collector_email}} before {{respond_by}}, quoting reference {{case_number}}. We would rather '
+    + 'agree something workable than litigate.'),
+  ...howToPay(),
+  ...signOff('We intend to settle this matter amicably and appreciate the company’s cooperation in '
+    + 'doing the same.'),
+])
+
 /* ------------------------------------------------- final notice, day 12 */
 const finalNotice = (who) => doc([
   headerStrip(), ...addressee(who),

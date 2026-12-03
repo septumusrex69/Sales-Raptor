@@ -803,6 +803,1439 @@
    }
   ]
  },
+ "letter-demand-individual": {
+  "defaults": {
+   "font": "Arial, Helvetica, sans-serif",
+   "size": 10,
+   "colour": "#1f2937",
+   "lineHeight": 1.4
+  },
+  "runningFoot": "{{case_number}} | Page {{page}}",
+  "blocks": [
+   {
+    "kind": "paragraph",
+    "spans": [
+     {
+      "text": "{{today}} | Our reference: {{case_number}} | Account: {{account_number}}"
+     }
+    ],
+    "spacing": {
+     "after": 2
+    }
+   },
+   {
+    "kind": "paragraph",
+    "spans": [
+     {
+      "text": "{{debtor_name}}",
+      "bold": true
+     }
+    ],
+    "spacing": {
+     "after": 0.5
+    }
+   },
+   {
+    "kind": "paragraph",
+    "spans": [
+     {
+      "text": "Identity number: {{debtor_id_masked}}"
+     }
+    ],
+    "spacing": {
+     "after": 0.5
+    }
+   },
+   {
+    "kind": "paragraph",
+    "spans": [
+     {
+      "text": "By email, with notification by SMS"
+     }
+    ],
+    "spacing": {
+     "after": 4
+    }
+   },
+   {
+    "kind": "heading",
+    "level": 1,
+    "spans": [
+     {
+      "text": "LETTER OF DEMAND",
+      "size": 18
+     }
+    ],
+    "spacing": {
+     "after": 1.5
+    }
+   },
+   {
+    "kind": "paragraph",
+    "spans": [
+     {
+      "text": "Formal demand for payment before possible credit bureau listing and legal action",
+      "bold": true
+     }
+    ],
+    "spacing": {
+     "after": 4
+    }
+   },
+   {
+    "kind": "paragraph",
+    "spans": [
+     {
+      "text": "Dear {{debtor_name}}"
+     }
+    ]
+   },
+   {
+    "kind": "paragraph",
+    "spans": [
+     {
+      "text": "We act on behalf of {{client_name}} and are duly authorised to issue this formal demand to you."
+     }
+    ]
+   },
+   {
+    "kind": "heading",
+    "level": 2,
+    "numbered": true,
+    "spans": [
+     {
+      "text": "Outstanding debt and demand",
+      "size": 12
+     }
+    ]
+   },
+   {
+    "kind": "table",
+    "borders": "none",
+    "widths": [
+     49,
+     2,
+     49
+    ],
+    "keepTogether": true,
+    "rows": [
+     [
+      {
+       "spans": [
+        {
+         "text": "OUTSTANDING BALANCE\n",
+         "bold": true,
+         "size": 8
+        },
+        {
+         "text": "{{balance}}",
+         "bold": true,
+         "size": 16
+        }
+       ],
+       "fill": "#f1f3f5"
+      },
+      {
+       "spans": [
+        {
+         "text": ""
+        }
+       ]
+      },
+      {
+       "spans": [
+        {
+         "text": "PAYMENT DEADLINE\n",
+         "bold": true,
+         "size": 8
+        },
+        {
+         "text": "{{respond_by}}",
+         "bold": true,
+         "size": 16
+        }
+       ],
+       "fill": "#f1f3f5"
+      }
+     ]
+    ],
+    "spacing": {
+     "after": 1.5
+    }
+   },
+   {
+    "kind": "table",
+    "borders": "rows",
+    "widths": [
+     42,
+     58
+    ],
+    "rows": [
+     [
+      {
+       "spans": [
+        {
+         "text": "Creditor"
+        }
+       ]
+      },
+      {
+       "spans": [
+        {
+         "text": "{{client_name}}"
+        }
+       ]
+      }
+     ],
+     [
+      {
+       "spans": [
+        {
+         "text": "Account handed over"
+        }
+       ]
+      },
+      {
+       "spans": [
+        {
+         "text": "{{handover_date}}"
+        }
+       ]
+      }
+     ],
+     [
+      {
+       "spans": [
+        {
+         "text": "Paid since handover"
+        }
+       ]
+      },
+      {
+       "spans": [
+        {
+         "text": "{{paid_to_date}}"
+        }
+       ]
+      }
+     ]
+    ]
+   },
+   {
+    "kind": "paragraph",
+    "spans": [
+     {
+      "text": "The outstanding balance is due and payable in full. We demand payment by the deadline above. Interest accrues at 2% per month in terms of the agreement until payment in full. A settlement figure for the intended payment date is available on request."
+     }
+    ]
+   },
+   {
+    "kind": "heading",
+    "level": 2,
+    "numbered": true,
+    "spans": [
+     {
+      "text": "How to resolve this matter",
+      "size": 12
+     }
+    ]
+   },
+   {
+    "kind": "paragraph",
+    "spans": [
+     {
+      "text": "Settle the account: ",
+      "bold": true
+     },
+     {
+      "text": "Pay the full outstanding amount using the banking details in section 4."
+     }
+    ]
+   },
+   {
+    "kind": "paragraph",
+    "spans": [
+     {
+      "text": "Propose a payment arrangement: ",
+      "bold": true
+     },
+     {
+      "text": "Tell us in writing what you can afford and when, with proof of income for the last three months and a breakdown of your expenses. No arrangement is binding until confirmed by us in writing."
+     }
+    ]
+   },
+   {
+    "kind": "paragraph",
+    "spans": [
+     {
+      "text": "Dispute the debt: ",
+      "bold": true
+     },
+     {
+      "text": "Submit your reasons and supporting documents in writing. We will investigate and provide a written finding."
+     }
+    ]
+   },
+   {
+    "kind": "paragraph",
+    "spans": [
+     {
+      "text": "Where the National Credit Act applies, this is also a notice under section 129(1)(a). You may refer the agreement to a debt counsellor, alternative dispute resolution agent, consumer court or ombud with jurisdiction, as applicable. Please respond within 10 business days of delivery. Statutory enforcement requirements remain applicable."
+     }
+    ]
+   },
+   {
+    "kind": "pagebreak"
+   },
+   {
+    "kind": "heading",
+    "level": 2,
+    "numbered": true,
+    "spans": [
+     {
+      "text": "Consequences of non-payment",
+      "size": 12
+     }
+    ]
+   },
+   {
+    "kind": "paragraph",
+    "spans": [
+     {
+      "text": "If payment is not received by {{respond_by}} and no alternative resolution is agreed, the creditor may instruct its attorneys to pursue the following steps, where legally applicable:"
+     }
+    ]
+   },
+   {
+    "kind": "table",
+    "borders": "rows",
+    "widths": [
+     26,
+     74
+    ],
+    "rows": [
+     [
+      {
+       "spans": [
+        {
+         "text": "Credit bureau listing",
+         "size": 9,
+         "bold": true
+        }
+       ]
+      },
+      {
+       "spans": [
+        {
+         "text": "Report your default to registered credit bureaus, subject to applicable requirements.",
+         "size": 9
+        }
+       ]
+      }
+     ],
+     [
+      {
+       "spans": [
+        {
+         "text": "Summons",
+         "size": 9,
+         "bold": true
+        }
+       ]
+      },
+      {
+       "spans": [
+        {
+         "text": "Issue a summons and have it served on you at your home or your place of work.",
+         "size": 9
+        }
+       ]
+      }
+     ],
+     [
+      {
+       "spans": [
+        {
+         "text": "Judgment",
+         "size": 9,
+         "bold": true
+        }
+       ]
+      },
+      {
+       "spans": [
+        {
+         "text": "Ask the court for judgment against you for the outstanding balance, plus interest. A judgment is recorded against your name.",
+         "size": 9
+        }
+       ]
+      }
+     ],
+     [
+      {
+       "spans": [
+        {
+         "text": "Your possessions",
+         "size": 9,
+         "bold": true
+        }
+       ]
+      },
+      {
+       "spans": [
+        {
+         "text": "After judgment, a warrant of execution allows the sheriff to attach and sell movable or immovable property.",
+         "size": 9
+        }
+       ]
+      }
+     ],
+     [
+      {
+       "spans": [
+        {
+         "text": "Your salary",
+         "size": 9,
+         "bold": true
+        }
+       ]
+      },
+      {
+       "spans": [
+        {
+         "text": "After judgment, the court may grant an emoluments attachment order, under which your employer deducts from your salary before you are paid.",
+         "size": 9
+        }
+       ]
+      }
+     ],
+     [
+      {
+       "spans": [
+        {
+         "text": "Legal costs",
+         "size": 9,
+         "bold": true
+        }
+       ]
+      },
+      {
+       "spans": [
+        {
+         "text": "Claim reasonable legal and collection costs to the extent legally recoverable.",
+         "size": 9
+        }
+       ]
+      }
+     ]
+    ]
+   },
+   {
+    "kind": "heading",
+    "level": 2,
+    "numbered": true,
+    "spans": [
+     {
+      "text": "Payment instructions",
+      "size": 12
+     }
+    ]
+   },
+   {
+    "kind": "paragraph",
+    "spans": [
+     {
+      "text": "Pay only into our designated trust account. Payments are verified on the day received.",
+      "size": 9
+     }
+    ],
+    "spacing": {
+     "after": 1.5
+    }
+   },
+   {
+    "kind": "table",
+    "borders": "rows",
+    "widths": [
+     32,
+     68
+    ],
+    "rows": [
+     [
+      {
+       "spans": [
+        {
+         "text": "Bank / account name"
+        }
+       ]
+      },
+      {
+       "spans": [
+        {
+         "text": "{{firm_bank_name}} / {{firm_bank_holder}}"
+        }
+       ]
+      }
+     ],
+     [
+      {
+       "spans": [
+        {
+         "text": "Branch code"
+        }
+       ]
+      },
+      {
+       "spans": [
+        {
+         "text": "{{firm_bank_branch}}"
+        }
+       ]
+      }
+     ],
+     [
+      {
+       "spans": [
+        {
+         "text": "Account number"
+        }
+       ]
+      },
+      {
+       "spans": [
+        {
+         "text": "{{firm_bank_account}}"
+        }
+       ]
+      }
+     ],
+     [
+      {
+       "spans": [
+        {
+         "text": "Payment reference"
+        }
+       ]
+      },
+      {
+       "spans": [
+        {
+         "text": "{{case_number}}",
+         "bold": true
+        }
+       ]
+      }
+     ],
+     [
+      {
+       "spans": [
+        {
+         "text": "Proof of payment"
+        }
+       ]
+      },
+      {
+       "spans": [
+        {
+         "text": "{{firm_email}} (on the day of payment)"
+        }
+       ]
+      }
+     ]
+    ]
+   },
+   {
+    "kind": "paragraph",
+    "spans": [
+     {
+      "text": "Contact: ",
+      "bold": true
+     },
+     {
+      "text": "{{collector_name}} | {{firm_phone}} | {{collector_email}}\nQuote {{case_number}} in all correspondence. We prefer to resolve this matter without court proceedings."
+     }
+    ]
+   },
+   {
+    "kind": "paragraph",
+    "spans": [
+     {
+      "text": "Yours faithfully"
+     }
+    ],
+    "keepWithNext": true,
+    "spacing": {
+     "after": 4
+    }
+   },
+   {
+    "kind": "paragraph",
+    "spans": [
+     {
+      "text": "{{signatory_name}}",
+      "size": 9,
+      "bold": true
+     },
+     {
+      "text": "\n{{signatory_title}} | {{firm_name}}\nDuly authorised agent of {{client_name}}",
+      "size": 9
+     }
+    ]
+   },
+   {
+    "kind": "paragraph",
+    "spans": [
+     {
+      "text": "Delivery: Email with SMS notification. Proof of sending is retained on file.",
+      "size": 9
+     }
+    ]
+   }
+  ]
+ },
+ "letter-s129-company": {
+  "defaults": {
+   "font": "\"Charter\", \"Bitstream Charter\", Georgia, serif",
+   "size": 10.5,
+   "colour": "#1f2937",
+   "lineHeight": 1.45
+  },
+  "blocks": [
+   {
+    "kind": "table",
+    "borders": "none",
+    "widths": [
+     28,
+     72
+    ],
+    "rows": [
+     [
+      {
+       "spans": [
+        {
+         "text": "DATE",
+         "bold": true
+        }
+       ]
+      },
+      {
+       "spans": [
+        {
+         "text": "{{today}}"
+        }
+       ]
+      }
+     ],
+     [
+      {
+       "spans": [
+        {
+         "text": "OUR REFERENCE",
+         "bold": true
+        }
+       ]
+      },
+      {
+       "spans": [
+        {
+         "text": "{{case_number}}"
+        }
+       ]
+      }
+     ],
+     [
+      {
+       "spans": [
+        {
+         "text": "ACCOUNT",
+         "bold": true
+        }
+       ]
+      },
+      {
+       "spans": [
+        {
+         "text": "{{account_number}}"
+        }
+       ]
+      }
+     ],
+     [
+      {
+       "spans": [
+        {
+         "text": "DELIVERY",
+         "bold": true
+        }
+       ]
+      },
+      {
+       "spans": [
+        {
+         "text": "By email, with notification by SMS"
+        }
+       ]
+      }
+     ]
+    ]
+   },
+   {
+    "kind": "paragraph",
+    "spans": [
+     {
+      "text": "The Directors"
+     }
+    ]
+   },
+   {
+    "kind": "paragraph",
+    "spans": [
+     {
+      "text": "{{debtor_name}}",
+      "bold": true
+     }
+    ]
+   },
+   {
+    "kind": "paragraph",
+    "spans": [
+     {
+      "text": "Registration number: {{debtor_reg_no}}"
+     }
+    ]
+   },
+   {
+    "kind": "heading",
+    "level": 1,
+    "spans": [
+     {
+      "text": "NOTICE IN TERMS OF SECTION 129(1)(a) READ WITH SECTION 130 OF THE NATIONAL CREDIT ACT 34 OF 2005"
+     }
+    ]
+   },
+   {
+    "kind": "paragraph",
+    "spans": [
+     {
+      "text": "Dear Sirs / Madams — we act on behalf of {{client_name}}, the creditor, and are duly authorised to issue this notice. This is a formal legal notice. Please read all of it."
+     }
+    ]
+   },
+   {
+    "kind": "heading",
+    "level": 2,
+    "spans": [
+     {
+      "text": "The company’s default"
+     }
+    ],
+    "numbered": true
+   },
+   {
+    "kind": "paragraph",
+    "spans": [
+     {
+      "text": "The company is in default under its agreement, and the full balance is due and payable."
+     }
+    ]
+   },
+   {
+    "kind": "table",
+    "borders": "all",
+    "widths": [
+     50,
+     50
+    ],
+    "headerRow": true,
+    "rows": [
+     [
+      {
+       "spans": [
+        {
+         "text": "WHAT HAS BEEN PAID SINCE THIS ACCOUNT WAS HANDED TO US",
+         "bold": true
+        }
+       ]
+      },
+      {
+       "spans": [
+        {
+         "text": ""
+        }
+       ]
+      }
+     ],
+     [
+      {
+       "spans": [
+        {
+         "text": "Paid since handover"
+        }
+       ]
+      },
+      {
+       "spans": [
+        {
+         "text": "{{paid_to_date}}"
+        }
+       ]
+      }
+     ],
+     [
+      {
+       "spans": [
+        {
+         "text": "Still outstanding and due in full",
+         "bold": true
+        }
+       ]
+      },
+      {
+       "spans": [
+        {
+         "text": "{{balance}}",
+         "bold": true
+        }
+       ]
+      }
+     ]
+    ]
+   },
+   {
+    "kind": "table",
+    "borders": "all",
+    "widths": [
+     40,
+     60
+    ],
+    "headerRow": true,
+    "rows": [
+     [
+      {
+       "spans": [
+        {
+         "text": "WHERE THIS ACCOUNT STANDS",
+         "bold": true
+        }
+       ]
+      },
+      {
+       "spans": [
+        {
+         "text": ""
+        }
+       ]
+      }
+     ],
+     [
+      {
+       "spans": [
+        {
+         "text": "Account handed to us"
+        }
+       ]
+      },
+      {
+       "spans": [
+        {
+         "text": "{{handover_date}}"
+        }
+       ]
+      }
+     ],
+     [
+      {
+       "spans": [
+        {
+         "text": "This notice issued"
+        }
+       ]
+      },
+      {
+       "spans": [
+        {
+         "text": "{{today}}"
+        }
+       ]
+      }
+     ],
+     [
+      {
+       "spans": [
+        {
+         "text": "You must respond by"
+        }
+       ]
+      },
+      {
+       "spans": [
+        {
+         "text": "{{respond_by}}"
+        }
+       ]
+      }
+     ]
+    ]
+   },
+   {
+    "kind": "table",
+    "borders": "rows",
+    "widths": [
+     40,
+     60
+    ],
+    "rows": [
+     [
+      {
+       "spans": [
+        {
+         "text": "Creditor"
+        }
+       ]
+      },
+      {
+       "spans": [
+        {
+         "text": "{{client_name}}"
+        }
+       ]
+      }
+     ],
+     [
+      {
+       "spans": [
+        {
+         "text": "Account number"
+        }
+       ]
+      },
+      {
+       "spans": [
+        {
+         "text": "{{account_number}}"
+        }
+       ]
+      }
+     ],
+     [
+      {
+       "spans": [
+        {
+         "text": "Our case reference"
+        }
+       ]
+      },
+      {
+       "spans": [
+        {
+         "text": "{{case_number}}"
+        }
+       ]
+      }
+     ],
+     [
+      {
+       "spans": [
+        {
+         "text": "Position as at"
+        }
+       ]
+      },
+      {
+       "spans": [
+        {
+         "text": "{{position_as_at}}"
+        }
+       ]
+      }
+     ],
+     [
+      {
+       "spans": [
+        {
+         "text": "Total outstanding balance",
+         "bold": true
+        }
+       ]
+      },
+      {
+       "spans": [
+        {
+         "text": "{{balance}}",
+         "bold": true
+        }
+       ]
+      }
+     ]
+    ]
+   },
+   {
+    "kind": "paragraph",
+    "spans": [
+     {
+      "text": "Interest accrues on the overdue amount at 2% per month, the maximum rate for incidental credit agreements under the National Credit Act, and will not exceed the limits set by Section 103(5) of the Act.",
+      "size": 9
+     }
+    ]
+   },
+   {
+    "kind": "heading",
+    "level": 2,
+    "spans": [
+     {
+      "text": "What the company may do — its rights under Section 129(1)(a)"
+     }
+    ],
+    "numbered": true
+   },
+   {
+    "kind": "paragraph",
+    "spans": [
+     {
+      "text": "The National Credit Act entitles the company to refer this agreement to any of the bodies below, so that the parties may resolve any dispute or agree a plan to bring the payments up to date."
+     }
+    ]
+   },
+   {
+    "kind": "table",
+    "borders": "rows",
+    "widths": [
+     34,
+     66
+    ],
+    "rows": [
+     [
+      {
+       "spans": [
+        {
+         "text": "Debt counsellor",
+         "bold": true
+        }
+       ]
+      },
+      {
+       "spans": [
+        {
+         "text": "Registered with the National Credit Regulator. 0860 627 627 · www.ncr.org.za"
+        }
+       ]
+      }
+     ],
+     [
+      {
+       "spans": [
+        {
+         "text": "Ombud with jurisdiction",
+         "bold": true
+        }
+       ]
+      },
+      {
+       "spans": [
+        {
+         "text": "National Financial Ombud Scheme South Africa, credit division. 0860 800 900 · www.nfosa.co.za"
+        }
+       ]
+      }
+     ],
+     [
+      {
+       "spans": [
+        {
+         "text": "ADR agent or consumer court",
+         "bold": true
+        }
+       ]
+      },
+      {
+       "spans": [
+        {
+         "text": "An alternative dispute resolution agent accredited in terms of the Act, the consumer court of the company’s province, or the National Consumer Tribunal."
+        }
+       ]
+      }
+     ]
+    ]
+   },
+   {
+    "kind": "paragraph",
+    "spans": [
+     {
+      "text": "If the company intends to make such a referral it must do so within 10 (ten) business days of the date this notice is delivered."
+     }
+    ]
+   },
+   {
+    "kind": "heading",
+    "level": 2,
+    "spans": [
+     {
+      "text": "The company may also deal with us directly"
+     }
+    ],
+    "numbered": true
+   },
+   {
+    "kind": "paragraph",
+    "spans": [
+     {
+      "text": "The company does not have to make a referral. It may resolve this matter with us on any of the following bases:"
+     }
+    ]
+   },
+   {
+    "kind": "list",
+    "ordered": false,
+    "items": [
+     [
+      {
+       "text": "Settle the account. ",
+       "bold": true
+      },
+      {
+       "text": "Payment of {{balance}} settles the account in full. A settlement figure to the intended date of payment is available on request."
+      }
+     ],
+     [
+      {
+       "text": "Propose a payment arrangement. ",
+       "bold": true
+      },
+      {
+       "text": "Send it in writing with amounts and dates, together with the company’s latest management accounts or bank statements. Nothing is agreed until we confirm it in writing."
+      }
+     ],
+     [
+      {
+       "text": "Dispute the debt. ",
+       "bold": true
+      },
+      {
+       "text": "If the amount is wrong, or the company is not liable, tell us in writing with the grounds and supporting documents. We will give a written finding."
+      }
+     ]
+    ]
+   },
+   {
+    "kind": "paragraph",
+    "spans": [
+     {
+      "text": "The company may also bring the agreement up to date. At any time before the creditor has cancelled the agreement the company may reinstate it by paying all amounts that are overdue, together with the creditor’s permitted default charges and the reasonable costs of enforcement to the date of payment."
+     }
+    ]
+   },
+   {
+    "kind": "heading",
+    "level": 2,
+    "spans": [
+     {
+      "text": "What happens if the company does not respond"
+     }
+    ],
+    "numbered": true
+   },
+   {
+    "kind": "paragraph",
+    "spans": [
+     {
+      "text": "Once the company has not responded within 10 (ten) business days of delivery, and has been in default for at least 20 (twenty) business days, the creditor may approach a court in terms of Section 130 to enforce the agreement. That may result in:"
+     }
+    ]
+   },
+   {
+    "kind": "table",
+    "borders": "all",
+    "widths": [
+     30,
+     70
+    ],
+    "rows": [
+     [
+      {
+       "spans": [
+        {
+         "text": "Credit bureau listing",
+         "bold": true
+        }
+       ]
+      },
+      {
+       "spans": [
+        {
+         "text": "Reported to the registered credit bureaus against the company’s registration number."
+        }
+       ]
+      }
+     ],
+     [
+      {
+       "spans": [
+        {
+         "text": "Summons",
+         "bold": true
+        }
+       ]
+      },
+      {
+       "spans": [
+        {
+         "text": "Issued and served on the company at its registered office or its principal place of business."
+        }
+       ]
+      }
+     ],
+     [
+      {
+       "spans": [
+        {
+         "text": "Judgment",
+         "bold": true
+        }
+       ]
+      },
+      {
+       "spans": [
+        {
+         "text": "Granted against the company for the full {{balance}}, plus interest, and recorded against its name."
+        }
+       ]
+      }
+     ],
+     [
+      {
+       "spans": [
+        {
+         "text": "The company’s assets",
+         "bold": true
+        }
+       ]
+      },
+      {
+       "spans": [
+        {
+         "text": "A warrant of execution allows the sheriff to attach and sell the company’s movable or immovable property."
+        }
+       ]
+      }
+     ],
+     [
+      {
+       "spans": [
+        {
+         "text": "Legal costs",
+         "bold": true
+        }
+       ]
+      },
+      {
+       "spans": [
+        {
+         "text": "Reasonable legal and collection costs are claimed and added to what is owed."
+        }
+       ]
+      }
+     ]
+    ]
+   },
+   {
+    "kind": "paragraph",
+    "spans": [
+     {
+      "text": "The company can avoid all of this. Contact {{collector_name}} on {{collector_phone}} or {{collector_email}} before {{respond_by}}, quoting reference {{case_number}}. We would rather agree something workable than litigate."
+     }
+    ]
+   },
+   {
+    "kind": "heading",
+    "level": 2,
+    "spans": [
+     {
+      "text": "How to pay"
+     }
+    ]
+   },
+   {
+    "kind": "paragraph",
+    "spans": [
+     {
+      "text": "PAYMENT MUST BE MADE INTO OUR LEGAL PRACTITIONER TRUST ACCOUNT",
+      "bold": true
+     }
+    ]
+   },
+   {
+    "kind": "paragraph",
+    "spans": [
+     {
+      "text": "A payment into our trust account is verified on the day it reaches us. Do not pay any other account."
+     }
+    ]
+   },
+   {
+    "kind": "table",
+    "borders": "rows",
+    "widths": [
+     34,
+     66
+    ],
+    "rows": [
+     [
+      {
+       "spans": [
+        {
+         "text": "BANK",
+         "bold": true
+        }
+       ]
+      },
+      {
+       "spans": [
+        {
+         "text": "{{firm_bank_name}}"
+        }
+       ]
+      }
+     ],
+     [
+      {
+       "spans": [
+        {
+         "text": "ACCOUNT NAME",
+         "bold": true
+        }
+       ]
+      },
+      {
+       "spans": [
+        {
+         "text": "{{firm_bank_holder}}"
+        }
+       ]
+      }
+     ],
+     [
+      {
+       "spans": [
+        {
+         "text": "BRANCH CODE",
+         "bold": true
+        }
+       ]
+      },
+      {
+       "spans": [
+        {
+         "text": "{{firm_bank_branch}}"
+        }
+       ]
+      }
+     ],
+     [
+      {
+       "spans": [
+        {
+         "text": "ACCOUNT NUMBER",
+         "bold": true
+        }
+       ]
+      },
+      {
+       "spans": [
+        {
+         "text": "{{firm_bank_account}}"
+        }
+       ]
+      }
+     ],
+     [
+      {
+       "spans": [
+        {
+         "text": "PAYMENT REFERENCE",
+         "bold": true
+        }
+       ]
+      },
+      {
+       "spans": [
+        {
+         "text": "{{case_number}}"
+        }
+       ]
+      }
+     ],
+     [
+      {
+       "spans": [
+        {
+         "text": "PROOF OF PAYMENT",
+         "bold": true
+        }
+       ]
+      },
+      {
+       "spans": [
+        {
+         "text": "Email it to {{firm_email}} on the day you pay"
+        }
+       ]
+      }
+     ],
+     [
+      {
+       "spans": [
+        {
+         "text": "QUESTIONS",
+         "bold": true
+        }
+       ]
+      },
+      {
+       "spans": [
+        {
+         "text": "Speak to {{collector_name}}, who handles this account, on {{firm_phone}}"
+        }
+       ]
+      }
+     ]
+    ]
+   },
+   {
+    "kind": "paragraph",
+    "spans": [
+     {
+      "text": "We intend to settle this matter amicably and appreciate the company’s cooperation in doing the same."
+     }
+    ]
+   },
+   {
+    "kind": "paragraph",
+    "spans": [
+     {
+      "text": "Yours faithfully"
+     }
+    ],
+    "keepWithNext": true
+   },
+   {
+    "kind": "signature",
+    "spans": [
+     {
+      "text": "{{signatory_name}}\n{{signatory_title}}\nfor and on behalf of {{firm_name}}\nduly authorised agent of {{client_name}}"
+     }
+    ]
+   },
+   {
+    "kind": "paragraph",
+    "spans": [
+     {
+      "text": "Note on delivery. Sent by email, with notification by SMS. Proof of sending is retained on our file.",
+      "size": 8.5
+     }
+    ]
+   }
+  ]
+ },
  "letter-final-notice-individual": {
   "defaults": {
    "font": "\"Charter\", \"Bitstream Charter\", Georgia, serif",

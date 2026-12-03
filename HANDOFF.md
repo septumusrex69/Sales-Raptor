@@ -19,6 +19,18 @@
   framed or worded). Code went first: the old code knows only the old 24 and would have shown Llandudno.
 - `Main` (the live site) and production's database: untouched. Staging: no schema change in S23.
 
+## 3 DEC -- THE MISSING HALF OF THE DAY-1 PAIR (Raptor · Handover 22, branch `claude/loving-bardeen-wmjo5g`)
+
+Ryno, off Attach a letter: no **Letter of demand (individual)** and no **Section 129 notice (company)**. Both are
+now in `scripts/letters/build.mjs`, each with a covering email (`email-demand-cover-individual`,
+`email-s129-cover-company`, in `attachments.json`), and on **staging** (md5 verified against the build; seed
+mirrored at the end of `schema.sql`). **Production does not have them yet**, so copy them across when the firm's
+templates go over. The individual demand uses the layout Ryno redrew for the company demand in the library on 3 Dec
+(Arial, figures in tiles), so the two demands match; `check-letters` asks Charter of every other notice. The
+company section 129 is the individual one addressed to the directors, with no emoluments order and no sureties, at
+3 pages. **No workflow attaches either one**: they go by hand. Whether the company demand sequence should offer the
+section 129 is the firm's call.
+
 ## START HERE (S24) -- what is open (Raptor · Handover 22, 30 Nov)
 
 1. **PRODUCTION IS REBUILT AND THE CODE IS ON `Main` (30 Nov - 1 Dec, on Stephan's "go ahead with the production

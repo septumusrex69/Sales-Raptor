@@ -45,6 +45,10 @@ const KNOWN = new Set(MERGE_FIELDS.collections.map((f) => f.key))
    with two copies of one letter and the demand missing. */
 const WANTED = [
   'letter-s129-individual', 'letter-demand-company',
+  /* Raptor H22, 3 Dec: THE OTHER HALF OF EACH. Ryno, of the picker: "there is no Letter of demand for
+     individuals and also [no] section 129 notice for companies." No workflow attaches either yet -- they go
+     by hand -- but each is a notice that demands payment, so it is held to everything the eight are. */
+  'letter-demand-individual', 'letter-s129-company',
   'letter-final-notice-individual', 'letter-final-notice-company',
   'letter-listing-individual', 'letter-listing-company',
   'letter-summons-individual', 'letter-summons-company',
@@ -78,7 +82,7 @@ const BY_HAND = [
   'letter-affordability-individual', 'letter-affordability-company',
 ]
 
-check('the eighteen letters the workflow attaches are all there',
+check('the twenty notices are all there',
   Object.keys(letters).filter((k) => !BY_HAND.includes(k)).sort(), [...WANTED].sort())
 /* AND THE FOUR SIGNED DOCUMENTS ARE BUILT. Asserted here as well as in check-aod and
    check-affordability, because this is the file that knows what letters.json should contain. */
@@ -108,7 +112,11 @@ for (const key of WANTED) {
     doc.blocks.every((b) => KINDS.has(b.kind)))
 
   /* The firm asked for Charter off their own section 129, so that is what these are set in. */
-  ok(`${key}: is set in Charter`, /charter/i.test(doc.defaults.font))
+  /* ...EXCEPT THE DEMAND ON A PERSON, which follows the layout Ryno drew for the company demand in the
+     library on 3 Dec (Arial) so the two demands are one design. Named, not pattern-matched: a second
+     notice that drifts out of Charter should fail here. */
+  if (key === 'letter-demand-individual') ok(`${key}: is set as the company demand is`, /arial/i.test(doc.defaults.font))
+  else ok(`${key}: is set in Charter`, /charter/i.test(doc.defaults.font))
 
   /*
    * EVERY FIELD IT ASKS FOR EXISTS, AND IS ON THE COLLECTIONS SIDE. The business account is

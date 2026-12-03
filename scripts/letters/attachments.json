@@ -1,6 +1,8 @@
 {
   "email-s129-cover-individual": "letter-s129-individual",
   "email-demand-cover-company": "letter-demand-company",
+  "email-demand-cover-individual": "letter-demand-individual",
+  "email-s129-cover-company": "letter-s129-company",
   "email-reminder-individual": "letter-s129-individual",
   "email-reminder-company": "letter-demand-company",
   "email-final-notice-individual": "letter-final-notice-individual",
