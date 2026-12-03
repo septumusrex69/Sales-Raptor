@@ -122,6 +122,36 @@ for (const [p, t] of app) {
 }
 ok('no screen writes a guarded figure', writers.length === 0, writers.join(', '))
 
+/* ---------- 2d: a run and its steps are written by the runner, not by a login ---------- */
+for (const t of ['workflow_runs', 'workflow_run_steps']) {
+  const at = sql.lastIndexOf(`drop policy if exists ${t}_write on public.${t};`)
+  ok(`${t} has no write rule for a login`, at >= 0
+    && !new RegExp(`create policy [a-z_]+ on public\\.${t}\\s+for (all|insert|update|delete)`, 'i').test(sql.slice(at)))
+  const writes = app.filter(([p, t2]) => p.startsWith('src/')
+    && new RegExp(`from\\('${t}'\\)[\\s\\S]{0,200}?\\.(insert|update|upsert|delete)\\(`).test(t2)).map(([p]) => p)
+  ok(`...and no screen writes ${t}`, writes.length === 0, writes.join(', '))
+}
+
+/* ---------- 2e: one pass sends a step -- it is claimed, in one update, before anything leaves ---------- */
+const step = read('api/_lib/workflow/step.ts').replace(/\/\*[\s\S]*?\*\//g, ' ')
+const claimAt = step.indexOf(".update({ claimed_at: claimedAt.toISOString() })")
+const smsAt = step.indexOf('await sendSms(')
+const mailAt = step.indexOf('await sendAsUser(')
+ok('the runner claims a step', claimAt >= 0)
+ok('...and the runner still sends by SMS and by email', smsAt >= 0 && mailAt >= 0)
+ok('...the claim comes before either send', claimAt >= 0 && smsAt > claimAt && mailAt > claimAt)
+const claim = claimAt >= 0 ? step.slice(claimAt, claimAt + 900) : ''
+ok('...only a step still waiting can be claimed', /\.eq\('id', step\.id\)\.in\('state', \['pending', 'held'\]\)/.test(claim))
+ok('...and only where no live claim stands', /\.or\(`claimed_at\.is\.null,claimed_at\.lt\.\$\{stale\}`\)/.test(claim))
+ok('...the database says who got it', /\.select\('id'\)/.test(claim))
+ok('...and whoever did not stands down without sending',
+  /if \(\(mine \?\? \[\]\)\.length === 0\) \{\s+return \{ result: 'stillHeld'/.test(claim))
+ok('...a claim that errored sends nothing either', /if \(claimError\) \{[\s\S]*?return \{ result: 'stillHeld'/.test(claim))
+const minutes = Number(step.match(/export const CLAIM_MINUTES = (\d+)/)?.[1] ?? 0)
+const maxDuration = Object.values(JSON.parse(read('vercel.json')).functions)[0].maxDuration
+ok('a claim outlasts the longest a function can live', minutes * 60 > maxDuration, `${minutes} min against ${maxDuration} s`)
+ok('the column is in the schema', /alter table public\.workflow_run_steps add column if not exists claimed_at timestamptz;/.test(sql))
+
 /* ---------- 3 ---------- */
 for (const r of ['email', 'workflow', 'sms', 'buzzbox']) {
   const t = read(`api/${r}/[action].ts`)

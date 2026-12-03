@@ -69187,3 +69187,28 @@ create policy promises_delete_imported on public.promises_to_pay for delete to a
 drop policy if exists account_notes_delete_imported on public.account_notes;
 create policy account_notes_delete_imported on public.account_notes for delete to authenticated
   using (source = 'swordfish' and public.current_user_role() = 'Administrator');
+
+-- =====================================================================================
+-- Raptor H22 (migration h22_a_run_is_written_by_the_runner, staging 3 Dec) -- A STEP'S DATE AND STATE ARE NOT A LOGIN'S.
+--
+-- Code review, what goes out to a debtor. workflow_runs and workflow_run_steps each had an all-commands rule for
+-- Administrator, Pre-legal Team Leader and Pre-legal Agent. Nothing in the browser writes either table -- runs are
+-- started, dated, sent, released and stopped by /api/workflow/* (the service role) and by the owner-rights functions
+-- -- so the rule bought nothing and cost every guard those routes hold: a login could insert a second run of a
+-- statutory sequence, pull a step's due_on forward so the morning sweep sends "your default has been listed" early,
+-- mark a notice sent that never went, or delete the record of one that did. CLAUDE.md, of the release guard: "a guard
+-- that lives only in the planner is one bad row away from telling a debtor something untrue." Reading is unchanged.
+drop policy if exists workflow_runs_write on public.workflow_runs;
+drop policy if exists workflow_run_steps_write on public.workflow_run_steps;
+
+-- =====================================================================================
+-- Raptor H22 (migration h22_a_step_is_claimed_before_it_is_sent, staging 3 Dec) -- ONE PASS SENDS A STEP.
+--
+-- Code review, what goes out to a debtor. The runner read a step as pending, sent it, and only then marked it sent;
+-- the morning timer, a hand-out's nudge, a release and a second press all read the same row, so two that overlapped
+-- each sent the notice and each raised its fee. api/_lib/workflow/step.ts now stamps claimed_at in one UPDATE --
+-- only where the step is still waiting and no claim younger than fifteen minutes stands -- and sends only if that
+-- update returned the row. Real time, not the firm's clock: it is bookkeeping between two processes.
+alter table public.workflow_run_steps add column if not exists claimed_at timestamptz;
+comment on column public.workflow_run_steps.claimed_at is
+  'When a pass last claimed this step for sending (real time). A second pass stands down while a claim younger than 15 minutes stands.';

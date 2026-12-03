@@ -184,6 +184,21 @@ its Swordfish figures have not been given.
   decide:** the anonymous error-report route can be made to send an alert email per distinct made-up message (no
   hourly cap); the owner-rights reporting functions (client_book_totals, client_money_by_day, collector_performance)
   give collected totals to anybody signed in, finance permission or not -- deliberate as far as the dashboards go.
+- **CODE REVIEW, PART 3 BEGUN: WHAT GOES OUT TO A DEBTOR (3 Dec) -- two faults fixed ON STAGING ONLY, one question.**
+  `h22_a_step_is_claimed_before_it_is_sent` -- the runner read a step as pending, SENT it, and only then marked it
+  sent, so the morning timer, a hand-out's nudge, a release and a double press could each send the same notice and
+  raise its fee. `runOneStep` now stamps `workflow_run_steps.claimed_at` in one UPDATE (still waiting, no claim
+  younger than CLAIM_MINUTES = 15) and sends only if the row came back; a claim outlives a function (300 s), so only
+  a dead pass is retried. **The code needs the column: on production, apply the migration BEFORE the code.**
+  `h22_a_run_is_written_by_the_runner` -- workflow_runs and workflow_run_steps had an all-commands rule for
+  Administrator / Pre-legal Team Leader / Pre-legal Agent, and no screen writes either: a login could insert a
+  second statutory run, pull a due_on forward, mark a notice sent, or delete one. Both rules dropped; the routes use
+  the service role. **THE QUESTION, not built:** a FROZEN account (FreezeModal, `accountFreeze.ts`: status 'Frozen',
+  written from the browser) does not touch its workflow -- the runner never reads the freeze, so the next notice
+  still goes and is charged. "On hold" (`hold_account`) does hold the run. Stephan to say whether a freeze should.
+  **Read in the runner and sound:** the release refuses before due_on; a missing CRON_SECRET refuses the sweep;
+  paid-up letters are free; the SMS is priced on the text that leaves. **Not yet read in part 3:** campaigns
+  (`api/_lib/campaign`), the manual email and SMS composers, the mail sync and the template/letter rendering.
 - **CODE REVIEW, PART 2: LOADING AND THE BOOK (3 Dec) -- three faults, fixed ON STAGING ONLY.** All three are "a
   screen is not a rule": the browser asked the right question and the database let anybody skip it.
   `h22_an_account_is_not_deleted_by_whoever_asks` -- any login could DELETE any account, and the delete cascades to
