@@ -69282,3 +69282,17 @@ end $$;
 alter table public.workflow_runs add column if not exists email_to text[];
 comment on column public.workflow_runs.email_to is
   'The email addresses chosen when the run was started by hand (Raptor H22). Every email step goes to those still live on the account; NULL or none live = the primary address alone.';
+
+-- Raptor H22 (3 Dec): THE SUMMARY OF ACCOUNT GOES WITH THE SECTION 129. Stephan: "when you send out a section 129, that
+-- the statement should be accompanying that. Not necessarily a statement, but maybe the summary of account." The runner
+-- attaches a one-page summary (accountSummaryLetter.summaryOfAccount), built for the account on the day it sends,
+-- BESIDE the template's own letter -- unlike attaches_statement, which stands in for it.
+alter table public.message_templates
+  add column if not exists attaches_summary boolean not null default false;
+comment on column public.message_templates.attaches_summary is
+  'Raptor H22 (Stephan, 3 Dec: "when you send out a section 129 ... the summary of account" should accompany it). The workflow runner attaches a one-page summary of account, built for the account on the day it sends, BESIDE the template''s own letter. Email only.';
+alter table public.message_templates drop constraint if exists message_templates_summary_is_email;
+alter table public.message_templates add constraint message_templates_summary_is_email
+  check (attaches_summary = false or kind = 'email');
+update public.message_templates set attaches_summary = true
+ where seed_key in ('email-s129-cover-individual', 'email-s129-cover-company');

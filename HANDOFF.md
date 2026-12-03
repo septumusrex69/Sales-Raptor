@@ -67,15 +67,23 @@ this, we're going to look at the rest of the letters."
   `SIMPLIFIED` as it moves.
 - Checks: `check-letter-demand` (44), `e2e/letter-demand` (43), `check-letters`; qa --fast green (24 447), build clean.
 
-## THE SECTION 129 ON TWO PAGES (Raptor · Handover 22, Stephan, 3 Dec)
+## THE SECTION 129 ON TWO PAGES, WITH THE SUMMARY OF ACCOUNT (Raptor · Handover 22, Stephan, 3 Dec)
 
-*"Put that in a sentence rather than have like a little table thing ... let's try to put it in 2 pages."* The rights
-(debt counsellor, ombud, ADR/consumer court/Tribunal + the 10 business days) and the consequences of not responding are
-now **one paragraph each**, the same words; the forced page break before How to pay is gone; "proof of payment" folded
-into the sentence over the bank details; the closing pleasantry and the delivery line (both said twice) removed. Both
-notices render on **2 pages** in the real PDF, also with a long name, an ID/registration number and a long client name.
-**Staging updated** (md5 individual `cfb5d606281f98454deaa2b39a0c69ff`, company `2dc19a3a17874c2144bc2be9fc3011a9`).
-**Production NOT updated** -- refused by the session's permission guard; `scripts/letters/letters.json` holds the body.
+*"Put that in a sentence rather than have like a little table thing ... let's try to put it in 2 pages"*, then, having
+seen it: *"what happens if you do not respond, put that in the column format and just do something else with the how
+to pay, like put it in a little block ... when you send out a section 129 ... the summary of account."*
+- **Rights**: one paragraph (the five bodies, their numbers, the 10 business days -- same words). **Consequences**: the
+  column table again. **How to pay**: one shaded block (`payBlock` in letterFormat: bank / branch / account number,
+  account name / reference) under the "only this account, email proof to ..." sentence. No forced page break; the
+  closing pleasantry and the delivery line (both said twice) are gone. **Both notices draw on 2 pages** in the real
+  PDF, at their longest (long name, ID/reg number, long client name) -- `check-s129-layout` renders them and counts.
+- **Summary of account with the notice**: `message_templates.attaches_summary` (email only; staging 3 Dec; mirrored),
+  set on `email-s129-cover-individual` and `-company`. The runner builds `summaryOfAccount` from the notice's own
+  position and attaches it **beside** the notice; if the account cannot fill it, it is left off (never the notice held)
+  and the account note says so. **Only the workflow send does this** -- a section 129 sent by hand from the compose box
+  with the template attaches the notice only.
+- Staging letters: individual `304e2b0a5a8a1611e1c0e81b046bc79b`, company `cbbda48671cfa3dca622a77c4c961432`.
+  **Production NOT updated** (letters, column, flags) -- the session's permission guard refuses production writes.
 
 ## "SEND TO": EVERY ADDRESS ON THE FILE, TICKED AT THE PRESS (Raptor · Handover 22, Stephan, 3 Dec)
 

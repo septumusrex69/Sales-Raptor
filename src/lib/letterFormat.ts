@@ -221,6 +221,30 @@ export function demandLetter(x: DemandLetter): LetterDocument {
 /* ------------------------------------------------------------------ the section 129 notice */
 
 /**
+ * WHERE TO PAY, AS ONE SHADED BLOCK: the trust account in three columns over two rows, the reference in bold, and the
+ * one instruction that matters ("only this account") above it. Small type, because it is reference rather than
+ * reading; every field the old ruled rows carried is still here.
+ */
+function payBlock(): Block[] {
+  const cell = (label: string, value: string, strong = false): TableCell => cellOf([
+    { text: `${label.toUpperCase()}\n`, bold: true, size: TILE_LABEL_PT },
+    { text: value, bold: strong, size: SMALL_PT },
+  ], { fill: TILE_FILL })
+  return [
+    para([{ text: 'Pay only into our legal practitioner trust account. ', bold: true, size: SMALL_PT },
+      { text: 'Do not pay any other account. Email proof of payment to {{firm_email}} on the day you pay.', size: SMALL_PT }],
+    { spacing: { after: 1.5 }, keepWithNext: true }),
+    {
+      kind: 'table', borders: 'none', widths: [34, 33, 33], keepTogether: true, spacing: { after: 2 },
+      rows: [
+        [cell('Bank', '{{firm_bank_name}}'), cell('Branch code', '{{firm_bank_branch}}'), cell('Account number', '{{firm_bank_account}}')],
+        [cell('Account name', '{{firm_bank_holder}}'), cell('Payment reference', '{{case_number}}', true), cellOf('', { fill: TILE_FILL })],
+      ],
+    },
+  ]
+}
+
+/**
  * THE SECTION 129 NOTICE IN THE SAME FORMAT (Raptor · Handover 22, Stephan, 3 Dec). The letter of demand went
  * first and he said the rest would follow; then a section 129 went to a test debtor and "it came out as the
  * old section 129. It should also edit things there." So it is drawn from the same pieces: the reference line,
@@ -247,11 +271,13 @@ export function section129Letter(who: 'individual' | 'company'): LetterDocument 
       reinstate: 'The company may also bring the agreement up to date. At any time before the creditor has cancelled the agreement the company may reinstate it by paying all amounts that are overdue, together with the creditor’s permitted default charges and the reasonable costs of enforcement to the date of payment.',
       next: 'What happens if the company does not respond',
       nextIntro: 'Once the company has not responded within 10 (ten) business days of delivery, and has been in default for at least 20 (twenty) business days, the creditor may approach a court in terms of Section 130 to enforce the agreement. That may result in:',
-      results: 'the company’s default being reported to the registered credit bureaus against its registration number; a '
-        + 'summons served on the company at its registered office or its principal place of business; judgment against the '
-        + 'company for the full {{balance}}, plus interest, recorded against its name; a warrant of execution allowing the '
-        + 'sheriff to attach and sell the company’s movable or immovable property; and reasonable legal and collection '
-        + 'costs claimed and added to what is owed.',
+      steps: [
+        { step: 'Credit bureau listing', text: 'Reported to the registered credit bureaus against the company’s registration number.' },
+        { step: 'Summons', text: 'Issued and served on the company at its registered office or its principal place of business.' },
+        { step: 'Judgment', text: 'Granted against the company for the full {{balance}}, plus interest, and recorded against its name.' },
+        { step: 'The company’s assets', text: 'A warrant of execution allows the sheriff to attach and sell the company’s movable or immovable property.' },
+        { step: 'Legal costs', text: 'Reasonable legal and collection costs are claimed and added to what is owed.' },
+      ],
       avoid: 'The company can avoid all of this. Contact {{collector_name}} on {{collector_phone}} or {{collector_email}} before {{respond_by}}, quoting reference {{case_number}}. We would rather agree something workable than litigate.',
       close: 'We intend to settle this matter amicably and appreciate the company’s cooperation in doing the same.',
     }
@@ -268,11 +294,14 @@ export function section129Letter(who: 'individual' | 'company'): LetterDocument 
       reinstate: 'You may also bring the agreement up to date. At any time before the creditor has cancelled the agreement you may reinstate it by paying all amounts that are overdue, together with the creditor’s permitted default charges and the reasonable costs of enforcement to the date of payment.',
       next: 'What happens if you do not respond',
       nextIntro: 'Once you have not responded within 10 (ten) business days of delivery, and have been in default for at least 20 (twenty) business days, the creditor may approach a court in terms of Section 130 to enforce the agreement. That may result in:',
-      results: 'your default being reported to the registered credit bureaus, where every credit provider who assesses you '
-        + 'can see it; a summons served on you at your home or your place of work; judgment against you for the full '
-        + '{{balance}}, plus interest, recorded against your name; a warrant of execution allowing the sheriff to attach '
-        + 'and sell your movable or immovable property; an emoluments attachment order requiring your employer to deduct '
-        + 'before you are paid; and reasonable legal and collection costs added to what you already owe.',
+      steps: [
+        { step: 'Credit bureau listing', text: 'Your default is reported to the registered credit bureaus, where every credit provider who assesses you can see it.' },
+        { step: 'Summons', text: 'Issued and served on you at your home or your place of work.' },
+        { step: 'Judgment', text: 'Granted against you for the full {{balance}}, plus interest, and recorded against your name.' },
+        { step: 'Your possessions', text: 'A warrant of execution allows the sheriff to attach and sell your movable or immovable property.' },
+        { step: 'Your salary', text: 'An emoluments attachment order requires your employer to deduct before you are paid.' },
+        { step: 'Legal costs', text: 'Reasonable legal and collection costs are added to what you already owe.' },
+      ],
       avoid: 'You can avoid all of this. Contact {{collector_name}} on {{collector_phone}} or {{collector_email}} before {{respond_by}}, quoting reference {{case_number}}. We would rather agree something workable with you than litigate.',
       close: 'We intend to settle this matter amicably and appreciate your cooperation in doing the same.',
     }
@@ -307,25 +336,19 @@ export function section129Letter(who: 'individual' | 'company'): LetterDocument 
     option('Dispute the debt', w.dispute),
     para(w.reinstate),
     section(w.next),
-    /* ONE PARAGRAPH, as the rights became (Stephan, 3 Dec): the same consequences, in the same words, without the
-       six-row table -- which is what lets How to pay and the signature sit on page 2. */
-    para(`${w.nextIntro} ${w.results}`),
+    /* IN COLUMNS (Stephan, 3 Dec, after seeing it as a paragraph: "put that in the column format"). The rights stay a
+       paragraph; the consequences read better as a list of what happens. */
+    para(w.nextIntro, { keepWithNext: true }),
+    steps(w.steps),
     para(w.avoid),
     /* NO PAGE BREAK BEFORE IT ANY MORE (Stephan, 3 Dec: "let's try to put it in 2 pages"). The heading keeps with its
        sentence and the bank details stay in one piece, so the section moves whole if it does not fit. */
     section('How to pay'),
-    para([{ text: 'Pay only into our legal practitioner trust account. ', bold: true, size: SMALL_PT },
-      { text: 'A payment into it is verified on the day it reaches us. Do not pay any other account. Email proof of '
-        + 'payment to {{firm_email}} on the day you pay.', size: SMALL_PT }],
-    { spacing: { after: 1.5 }, keepWithNext: true }),
-    /* KEPT TOGETHER: an account number on one page and its branch code on the next is how money goes astray. */
-    { ...facts([
-      { label: 'Bank', value: '{{firm_bank_name}}' },
-      { label: 'Account name', value: '{{firm_bank_holder}}' },
-      { label: 'Branch code', value: '{{firm_bank_branch}}' },
-      { label: 'Account number', value: '{{firm_bank_account}}' },
-      { label: 'Payment reference', value: '{{case_number}}', strong: true },
-    ]), keepTogether: true },
+    /* ONE SMALL BLOCK (Stephan, 3 Dec: "do something else with the how to pay, like put it in a little block ... it
+       doesn't have to be that much"). The six ruled rows became one shaded box -- the same shading as the two tiles at
+       the top, so the two things a debtor acts on (what and by when; where to pay) look alike. Kept together: an
+       account number on one page and its branch code on the next is how money goes astray. */
+    ...payBlock(),
     /* NO CLOSING PLEASANTRY: "we would rather agree something workable than litigate" already said it, two
        paragraphs up, and the line it took was the one that pushed the signature onto a third page. */
     /* NO DELIVERY LINE: "By email, with notification by SMS" stands under the debtor's name at the top, and proof of
