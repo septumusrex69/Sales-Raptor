@@ -193,21 +193,27 @@ its Swordfish figures have not been given.
   `h22_a_run_is_written_by_the_runner` -- workflow_runs and workflow_run_steps had an all-commands rule for
   Administrator / Pre-legal Team Leader / Pre-legal Agent, and no screen writes either: a login could insert a
   second statutory run, pull a due_on forward, mark a notice sent, or delete one. Both rules dropped; the routes use
-  the service role. **THE QUESTION, not built:** a FROZEN account (FreezeModal, `accountFreeze.ts`: status 'Frozen',
-  written from the browser) does not touch its workflow -- the runner never reads the freeze, so the next notice
-  still goes and is charged. "On hold" (`hold_account`) does hold the run. Stephan to say whether a freeze should.
+  the service role. A FROZEN account did not touch its workflow -- answered and built, see the next note.
   **Read in the runner and sound:** the release refuses before due_on; a missing CRON_SECRET refuses the sweep;
   paid-up letters are free; the SMS is priced on the text that leaves. **Not yet read in part 3:** campaigns
   (`api/_lib/campaign`), the manual email and SMS composers, the mail sync and the template/letter rendering.
-- **FREEZE AND ON HOLD BECOME ONE -- DECIDED IN PRINCIPLE, NOT BUILT (Stephan, 3 Dec: "I think like we should just have
-  one of them").** As built: Freeze (`accountFreeze.ts`, FreezeModal, ParkTraceModal) is the older one -- the browser
-  writes status 'Frozen' plus who asked (client/firm) and a reason, and it does NOT pause the workflow. On hold
-  (`hold_account` / `release_account`) is the newer one -- one of seven reasons (Frozen is one of them), a note, a
-  review date, and it pauses and resumes the run. Same permission (`book.freeze`), same "On hold" book. Proposed and
-  put to him: keep On hold, remove the Freeze button; carry "who asked" across (the client report says "Frozen at
-  your request"); and make `clientPosition` read the hold, which it does not today -- an account held the new way
-  still reports as whatever it was. **Waiting on his answer:** which hold reasons report as "Under administration"
-  (proposed: debt review, insolvent, business rescue, deceased) and which as "Frozen" (frozen, waiting on the client).
+- **FREEZE AND ON HOLD STAY TWO, AND A FREEZE NOW PAUSES THE WORKFLOWS (Stephan, 3 Dec; built on STAGING,
+  `h22_a_freeze_pauses_the_workflow`).** He first said "we should just have one of them", then, shown the two:
+  *"I don't think like insolvency, business rescue, and deceased and that stuff should be like on hold. Maybe the on
+  hold would not be a status. The on hold is the workflow that is on hold. Yeah, and if an account is frozen, it's
+  also on hold. Okay, let's keep it like that. It should also be on hold, the workflows."* So nothing was merged or
+  removed. What changed: trigger `freeze_pauses_workflows` on `debtor_accounts.status` -- becoming `Frozen%` opens a
+  `workflow_run_holds` row (new cause `'frozen'`) on every running sequence and sets it held; leaving it closes the
+  hold and lets the run go where nothing else holds it (a promise or dispute hold stays); if the firm ALSO placed a
+  hold, the pause is handed to it (cause becomes `on_hold`) so `release_account` is the way back. The held days move
+  the remaining steps, as for any hold. `api/_lib/workflow/start.ts` refuses a frozen or on-hold account. Tested in
+  a rolled-back transaction, four cases; `check-access-locks` 2f. **Parking an uncontactable account is a freeze**
+  (ParkTraceModal), so it pauses too -- tracing itself still does not. **HIS VOCABULARY NOTE, NOT BUILT, do not
+  build without asking:** insolvency, business rescue and deceased are not "on hold" to him -- on hold means the
+  workflow is paused, not a kind of account. Today they are three of the seven `HOLD_REASONS`; where they should
+  live instead (their own position? "Under administration"?) is his to say. **Known edge, same for both doors:** a
+  promise or dispute made WHILE an account is frozen opens no hold of its own (the run is not running), so the
+  unfreeze lets the run go; nobody has asked about it.
 - **CODE REVIEW, PART 3, THE REST OF SENDING READ (3 Dec), nothing further to fix:** debtor campaigns
   (`api/_lib/campaign/send.ts`) already claim their messages (`campaign_claim`), keep to call hours, re-check scope
   and skip reasons per account at send time; the manual email goes from the caller's own or the central mailbox

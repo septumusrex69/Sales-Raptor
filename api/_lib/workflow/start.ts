@@ -74,7 +74,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     admin.from('workflow_versions')
       .select('id, state, trigger_kind, workflows!inner(name)')
       .eq('id', versionId).maybeSingle(),
-    admin.from('debtor_accounts').select('id, status').eq('id', accountId).maybeSingle(),
+    admin.from('debtor_accounts').select('id, status, book').eq('id', accountId).maybeSingle(),
   ])
   const version = versionRes.data as
     { id: string; state: string; trigger_kind: string; workflows?: { name?: string } } | null
@@ -84,6 +84,21 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
   if (!accountRes.data) {
     res.status(404).json({ error: 'That account is not there any more.' })
+    return
+  }
+
+  /*
+   * NOTHING STARTS ON AN ACCOUNT THAT IS FROZEN OR ON HOLD. The firm (Stephan, 3 Dec): "if an
+   * account is frozen, it's also on hold ... the workflows." The database pauses the sequences
+   * already running the moment an account is frozen; this is the other order, a sequence started
+   * on an account that already is, where the day-one notice would leave before anything could
+   * pause it. `book` is the database's own answer and reads both doors -- a hold the firm placed
+   * and the Frozen status.
+   */
+  if ((accountRes.data as { book?: string }).book === 'on_hold') {
+    res.status(409).json({
+      error: 'This account is frozen or on hold, so nothing is sent on it. Take it off hold first, then start the workflow.',
+    })
     return
   }
 

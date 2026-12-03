@@ -744,6 +744,11 @@
    "md5": "4cccbe07e18b0b22f15fe349db7ff048"
   },
   {
+   "name": "freeze_pauses_workflows",
+   "args": "",
+   "md5": "712cb6ad3e80f018de4d48de5eb511a2"
+  },
+  {
    "name": "global_search",
    "args": "p_q text, p_limit integer",
    "md5": "54ddb1bf1a6e1bb8188519476c24b177"

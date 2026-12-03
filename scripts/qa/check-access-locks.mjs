@@ -152,6 +152,29 @@ const maxDuration = Object.values(JSON.parse(read('vercel.json')).functions)[0].
 ok('a claim outlasts the longest a function can live', minutes * 60 > maxDuration, `${minutes} min against ${maxDuration} s`)
 ok('the column is in the schema', /alter table public\.workflow_run_steps add column if not exists claimed_at timestamptz;/.test(sql))
 
+/* ---------- 2f: a frozen account's workflows are paused, whoever froze it ---------- */
+/* The firm (3 Dec): "if an account is frozen, it's also on hold ... the workflows." Read off the
+   LAST definition, since schema.sql is a log. */
+const fzAt = sql.lastIndexOf('create or replace function public.freeze_pauses_workflows(')
+const fz = fzAt >= 0 ? sql.slice(fzAt, sql.indexOf('end $$;', fzAt)) : ''
+ok('a freeze pauses the workflows', fzAt >= 0)
+ok('...with owner rights, since a collector may freeze and may not write a run', /security definer/.test(fz))
+ok('...a hold is opened for each running sequence', /insert into public\.workflow_run_holds[\s\S]*?'frozen'[\s\S]*?r\.state = 'running'/.test(fz))
+ok('...and the run is set held', /update public\.workflow_runs r set state = 'held'/.test(fz))
+const endAt = fz.indexOf("ended_reason = coalesce(h.ended_reason, 'No longer frozen')")
+const goAt = fz.indexOf("update public.workflow_runs r set state = 'running'")
+ok('...an unfreeze closes the hold and then lets the run go', endAt >= 0 && goAt > endAt)
+ok('...only where nothing else still holds it', /state = 'running'[\s\S]*?not exists \(select 1 from public\.workflow_run_holds h[\s\S]*?h\.ended_on is null\)/.test(fz.slice(Math.max(goAt, 0))))
+ok('...and a hold the firm also placed keeps it paused', /if new\.hold_reason is not null then[\s\S]*?set cause = 'on_hold'/.test(fz))
+ok('the trigger is on the status', /create trigger freeze_pauses_workflows\s+after update of status on public\.debtor_accounts/.test(sql.slice(Math.max(fzAt, 0))))
+ok('the hold table allows the cause', /check \(cause in \('promise', 'dispute', 'on_hold', 'settlement', 'frozen'\)\);/.test(sql.slice(Math.max(fzAt - 3000, 0))))
+ok('nobody can call it directly', /revoke execute on function public\.freeze_pauses_workflows\(\) from public, anon, authenticated;/.test(sql))
+const startTs = read('api/_lib/workflow/start.ts').replace(/\/\*[\s\S]*?\*\//g, ' ')
+const refuseAt = startTs.indexOf("book === 'on_hold'")
+const createAt = startTs.indexOf("from('workflow_runs')")
+ok('nothing is started on a frozen or on-hold account', refuseAt >= 0 && /select\('id, status, book'\)/.test(startTs))
+ok('...refused before a run is written', refuseAt >= 0 && createAt > refuseAt && /res\.status\(409\)/.test(startTs.slice(refuseAt, refuseAt + 200)))
+
 /* ---------- 3 ---------- */
 for (const r of ['email', 'workflow', 'sms', 'buzzbox']) {
   const t = read(`api/${r}/[action].ts`)

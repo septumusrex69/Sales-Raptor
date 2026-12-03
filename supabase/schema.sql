@@ -69212,3 +69212,94 @@ drop policy if exists workflow_run_steps_write on public.workflow_run_steps;
 alter table public.workflow_run_steps add column if not exists claimed_at timestamptz;
 comment on column public.workflow_run_steps.claimed_at is
   'When a pass last claimed this step for sending (real time). A second pass stands down while a claim younger than 15 minutes stands.';
+
+
+-- ---------------------------------------------------------------------------------------------
+-- raptor h22: a freeze pauses the workflow
+--
+-- THE FIRM, ASKED WHY THERE WERE TWO (Stephan, 3 Dec): "the on hold is the workflow that is on
+-- hold. Yeah, and if an account is frozen, it's also on hold ... It should also be on hold, the
+-- workflows." Freeze and On hold stay two things on the screen. What was wrong is that only one of
+-- them stopped the notices: hold_account pauses every running sequence, and a freeze -- which is a
+-- status the browser writes -- paused nothing, so a client could say "stop" and the final notice
+-- still went on its day.
+--
+-- A TRIGGER ON THE STATUS AND NOT A LINE IN THE SCREEN, because a freeze is written from three
+-- places (the freeze box, parking an account nobody can be reached on, release_account) and the
+-- next one would forget. Whoever changes the status, the sequences follow it.
+--
+-- THE SAME HOLD ROW A PROMISE USES, so the clock is the one already there: the days a freeze
+-- lasted are added to every step still to come (plan.ts adds up holds by run, whatever caused
+-- them), and the sweep sends only for a run that is 'running'.
+-- ---------------------------------------------------------------------------------------------
+alter table public.workflow_run_holds drop constraint if exists workflow_run_holds_cause_check;
+alter table public.workflow_run_holds add constraint workflow_run_holds_cause_check
+  check (cause in ('promise', 'dispute', 'on_hold', 'settlement', 'frozen'));
+
+create or replace function public.freeze_pauses_workflows()
+returns trigger
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  v_was boolean := coalesce(old.status, '') ilike 'Frozen%';
+  v_is  boolean := coalesce(new.status, '') ilike 'Frozen%';
+begin
+  if v_is and not v_was then
+    -- ON CONFLICT DO NOTHING: a run has one open hold at a time, and a run that is 'running' has
+    -- none, so this is belt and braces against a row somebody left in a state nobody planned.
+    with opened as (
+      insert into public.workflow_run_holds (run_id, cause, cause_id, reason, started_by)
+      select r.id, 'frozen', new.id,
+             'Frozen' || coalesce(': ' || nullif(btrim(new.frozen_reason), ''), ''), auth.uid()
+        from public.workflow_runs r
+       where r.account_id = new.id and r.state = 'running'
+      on conflict do nothing
+      returning run_id
+    )
+    update public.workflow_runs r set state = 'held'
+      from opened where r.id = opened.run_id;
+
+  elsif v_was and not v_is then
+    if new.hold_reason is not null then
+      -- UNFROZEN AND STILL ON HOLD. The firm placed a hold as well, and that one has its own way
+      -- back (release_account). The pause is handed to it rather than ended, or taking the freeze
+      -- off would restart notices on an account the firm has said to wait on.
+      update public.workflow_run_holds h
+         set cause = 'on_hold'
+        from public.workflow_runs r
+       where h.run_id = r.id and r.account_id = new.id
+         and h.cause = 'frozen' and h.ended_on is null;
+    else
+      -- CLOSE THE HOLD FIRST, THEN LET THE RUN GO: the hold's ended_on is what moves the steps
+      -- still to come, and a run set running with its hold open would send the step it stopped on.
+      update public.workflow_run_holds h
+         set ended_on = public.raptor_today(),
+             ended_reason = coalesce(h.ended_reason, 'No longer frozen')
+        from public.workflow_runs r
+       where h.run_id = r.id and r.account_id = new.id
+         and h.cause = 'frozen' and h.ended_on is null;
+
+      -- AND ONLY WHERE NOTHING ELSE IS HOLDING IT. A run a promise or a dispute stopped stays
+      -- stopped; those end when the promise or the dispute does.
+      update public.workflow_runs r set state = 'running'
+       where r.account_id = new.id and r.state = 'held'
+         and not exists (select 1 from public.workflow_run_holds h
+                          where h.run_id = r.id and h.ended_on is null);
+    end if;
+  end if;
+  return new;
+end $$;
+
+revoke execute on function public.freeze_pauses_workflows() from public, anon, authenticated;
+
+drop trigger if exists freeze_pauses_workflows on public.debtor_accounts;
+create trigger freeze_pauses_workflows
+  after update of status on public.debtor_accounts
+  for each row
+  when (old.status is distinct from new.status)
+  execute function public.freeze_pauses_workflows();
+
+comment on function public.freeze_pauses_workflows() is
+  'A frozen account''s workflows are paused, and go on when it is unfrozen (Stephan, 3 Dec, Raptor H22). Owner rights because a collector may freeze and may not write a run.';
