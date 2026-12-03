@@ -67,6 +67,17 @@ this, we're going to look at the rest of the letters."
   `SIMPLIFIED` as it moves.
 - Checks: `check-letter-demand` (44), `e2e/letter-demand` (43), `check-letters`; qa --fast green (24 447), build clean.
 
+## A MANDATE FILED WITH NO DATE NOW SAYS SO (Raptor · Handover 22, Stephan, 3 Dec)
+
+Testers on staging filed a document as the mandate for "Lord Farquad Test" and the import still refused: the
+gate is `companies.mandate_signed_at`, never the document, and nothing said that. The gate is unchanged.
+What changed: filing a Mandate for a client with no date opens the date box with today's date to confirm
+(never saved for them); the mandate card and Attention required say "filed, date not recorded" rather than
+"No mandate on record"; the import's refusal adds that Raptor goes by the date. `check-client-mandate`
+holds all four. Stephan also wondered whether a client should be loadable at all without a mandate --
+NOT decided, nothing built; `HandoverImportCard` carries the firm's earlier reason it is refused at the
+import and not on the add-client form.
+
 ## START HERE (S24) -- what is open (Raptor · Handover 22, 30 Nov)
 
 1. **PRODUCTION IS REBUILT AND THE CODE IS ON `Main` (30 Nov - 1 Dec, on Stephan's "go ahead with the production

@@ -1,3 +1,4 @@
+import { clockNow } from '../../lib/clock'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { FileText, Loader2, Pencil, Trash2, Upload } from 'lucide-react'
 import { FileActions } from '../ui/FileActions'
@@ -77,6 +78,8 @@ export function MandateCard({
 }) {
   const [docs, setDocs] = useState<ClientDocument[] | null>(null)
   const [editing, setEditing] = useState(false)
+  /* Set when a mandate has just been filed for a client with no date: the date box says what it is waiting for. */
+  const [dateAsked, setDateAsked] = useState(false)
   const [draft, setDraft] = useState(dateValue(company.mandateSignedAt))
   const [rateDraft, setRateDraft] = useState(
     typeof company.defaultInterestRateAnnual === 'number'
@@ -146,6 +149,19 @@ export function MandateCard({
         })
       }
       await load()
+      /*
+       * A MANDATE FILED WITH NO DATE DOES NOT UNBLOCK ANYTHING, AND THE SCREEN DID NOT SAY SO (Raptor H22,
+       * Stephan, 3 Dec: "it said that no mandate has been uploaded, but we uploaded a mandate"). The rule the
+       * import and the database hold is the DATE it was signed (client_work_refusal); the paper is the proof
+       * behind it and Raptor does not read it. So the moment a mandate is filed for a client with no date,
+       * the date box opens with today's in it, to confirm or correct -- never saved for them: a date nobody
+       * confirmed on a mandate is a made-up one.
+       */
+      if (kind === MANDATE_KIND && !signed && canEdit) {
+        setDraft((d) => d || new Date(clockNow().getTime() + 2 * 3_600_000).toISOString().slice(0, 10))
+        setEditing(true)
+        setDateAsked(true)
+      }
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e))
     } finally {
@@ -181,6 +197,11 @@ export function MandateCard({
       </div>
 
       {/* ---------- the date ---------- */}
+      {editing && dateAsked && !signed && (
+        <p className="text-sm text-amber-700 mb-2" data-testid="mandate-date-asked">
+          The mandate is filed. Now confirm the date it was signed and press Save: handovers stay blocked until the date is on record.
+        </p>
+      )}
       {editing ? (
         <div className="rounded-lg border border-slate-200 bg-slate-50/60 p-3 mb-4">
           <label className="block text-xs font-medium text-slate-500 mb-1.5" htmlFor="mandate-signed-on">
@@ -288,9 +309,11 @@ export function MandateCard({
         </p>
       ) : (
         <p className="text-sm text-negative-700 mb-4">
-          No mandate on record, so no handover can be imported for this client.
+          {hasMandateDoc
+            ? 'The mandate is filed, but the date it was signed is not recorded, so no handover can be imported for this client yet.'
+            : 'No mandate on record, so no handover can be imported for this client.'}
           {canEdit
-            ? ' Add the date it was signed above, and file the signed mandate below.'
+            ? hasMandateDoc ? ' Add the date it was signed above.' : ' Add the date it was signed above, and file the signed mandate below.'
             : ' Ask the client’s liaison or an administrator to record the date it was signed.'}
         </p>
       )}

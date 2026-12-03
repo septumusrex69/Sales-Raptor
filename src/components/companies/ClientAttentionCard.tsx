@@ -81,8 +81,13 @@ export function ClientAttentionCard({ company, canEdit, userId, userName, unallo
   const items: Item[] = []
   const signed = company.mandateSignedAt
   if (!signed && !fromSwordfish(company)) {
-    items.push({ key: 'no-mandate', tone: 'red', title: 'No mandate on record',
-      detail: 'No handover can be imported for this client until the date it was signed is recorded.' })
+    /* Filed but undated is its own sentence (Raptor H22): "No mandate on record" beside a mandate somebody has
+       just uploaded reads as an upload that failed. */
+    items.push(hasMandateDoc
+      ? { key: 'no-mandate', tone: 'red', title: 'Mandate filed, date not recorded',
+        detail: 'No handover can be imported for this client until the date the mandate was signed is recorded on the mandate card.' }
+      : { key: 'no-mandate', tone: 'red', title: 'No mandate on record',
+        detail: 'No handover can be imported for this client until the date it was signed is recorded.' })
   } else if (signed && hasMandateDoc === false) {
     items.push({
       key: 'mandate-not-filed', tone: 'amber', title: 'Signed mandate not uploaded',
