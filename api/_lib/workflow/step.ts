@@ -3,7 +3,8 @@ import { sendAsUser } from '../email/sendAsUser.js'
 import { sendSms, toMsisdn } from '../sms/connectMobile.js'
 import { accountMergeValues } from '../../../src/lib/accountMergeValues.js'
 import { buildStatement, computeBalance } from '../../../src/lib/accountBalance.js'
-import { statementDocument } from '../../../src/lib/debtorStatement.js'
+import { statementDocument, unfilledFields } from '../../../src/lib/debtorStatement.js'
+import { summaryOfAccount } from '../../../src/lib/accountSummaryLetter.js'
 import { UNASSIGNED_MAILBOX } from '../../../src/lib/unassignedMailbox.js'
 import { balanceInputFor } from '../../../src/lib/balanceInput.js'
 import { balanceAccountFromRow, fetchLedgerRows } from '../../../src/lib/storedBalance.js'
@@ -182,7 +183,7 @@ export async function runOneStep(
       ? admin.from('profiles').select('id, name, phone, email, whatsapp').eq('id', account.companies.account_owner_id).maybeSingle()
       : Promise.resolve({ data: null }),
     admin.from('message_templates')
-      .select('id, kind, subject, body, audience, name, attachment_id, attaches_schedule, attaches_statement, seed_key')
+      .select('id, kind, subject, body, audience, name, attachment_id, attaches_schedule, attaches_statement, attaches_summary, seed_key')
       .in('id', [node.templateId, node.templateCompanyId].filter(Boolean) as string[]),
     fetchLedgerRows(admin, [account.id as string]),
     /* Did the step this one follows actually go? Only asked where the node says it follows one --
@@ -603,6 +604,8 @@ export async function runOneStep(
   /* WHAT THE SMS SAYS AND WHAT IT COSTS, recounted where the link went into it: segments are counted
      on the text that leaves, or the quote is for words the debtor never paid for -- or the reverse. */
   let smsBody = plan.body ?? ''
+  /* The summary-of-account fields this account could not fill, where one was asked for and left off (Raptor H22). */
+  let summaryLeftOff: string[] | null = null
   let stepCharge = plan.charge
   if (node.channel === 'sms') {
     /* Not null: planSend already refused with `no_address` if there were no number, and this is
@@ -672,6 +675,35 @@ export async function runOneStep(
         content: Buffer.from(bytes),
         contentType: 'application/pdf',
       })
+    }
+    /*
+     * THE SUMMARY OF ACCOUNT, BESIDE THE NOTICE (Raptor H22). Stephan: "when you send out a section 129, that the
+     * statement should be accompanying that. Not necessarily a statement, but maybe the summary of account." Built for
+     * this account TODAY from the same position the notice quotes (balanceInput), so the balance on the notice and the
+     * balance on the summary are one figure. ADDED, never instead: the notice is the statutory document and goes
+     * whatever happens here -- a summary the account cannot fill (braces on a page about money) is left off, and the
+     * note on the account says so, rather than holding a section 129 for an enclosure.
+     */
+    if (chosen?.attaches_summary) {
+      const summary = summaryOfAccount({
+        breakdown: buildStatement(balanceInput).breakdown,
+        handedOver: Number(account.capital_handed_over ?? 0), asAt: today, money: moneyZa,
+      })
+      const gaps = unfilledFields(summary, values as Record<string, string>)
+      if (gaps.length === 0) {
+        const paper = await letterheadFor(admin)
+        const bytes = await letterToPdf({
+          doc: summary, page: paper.page, filled: true, values, letterhead: paper.image,
+          charter: await charterFor(), brand: isBrand(summary.defaults.font) ? await brandFor() : null,
+        })
+        files.push({
+          filename: letterFilename('Summary of account', values.case_number ?? null),
+          content: Buffer.from(bytes),
+          contentType: 'application/pdf',
+        })
+      } else {
+        summaryLeftOff = gaps
+      }
     }
     /* The link, under the firm's wording and in the text too so the filed email keeps it. */
     let bodyText = plan.body ?? ''
@@ -873,7 +905,8 @@ export async function runOneStep(
     : (emailTo.length ? toLine(emailTo) : null)
   await admin.from('account_notes').insert({
     account_id: account.id,
-    body: `${node.label} sent${toWhom ? ` to ${toWhom}` : ''}.`,
+    body: `${node.label} sent${toWhom ? ` to ${toWhom}` : ''}.`
+      + (summaryLeftOff ? ` The summary of account was left off: this account has no ${summaryLeftOff.join(', ')}.` : ''),
     author_name: 'Workflow',
     created_by: releasedBy ?? null,
     source: 'workflow',
@@ -974,6 +1007,8 @@ interface TemplateRow {
       comment: it is built per account, so there is no template to point `attachment_id` at. */
   attaches_schedule: boolean | null
   attaches_statement: boolean | null
+  /** A one-page summary of account BESIDE the template's own letter (Raptor H22, the section 129 covering emails). */
+  attaches_summary?: boolean | null
 }
 
 /** The primary live contact of a kind, never a retired one -- the same rule as the address. */

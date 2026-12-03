@@ -11702,8 +11702,133 @@
     "kind": "paragraph",
     "spans": [
      {
-      "text": "Once you have not responded within 10 (ten) business days of delivery, and have been in default for at least 20 (twenty) business days, the creditor may approach a court in terms of Section 130 to enforce the agreement. That may result in: your default being reported to the registered credit bureaus, where every credit provider who assesses you can see it; a summons served on you at your home or your place of work; judgment against you for the full {{balance}}, plus interest, recorded against your name; a warrant of execution allowing the sheriff to attach and sell your movable or immovable property; an emoluments attachment order requiring your employer to deduct before you are paid; and reasonable legal and collection costs added to what you already owe."
+      "text": "Once you have not responded within 10 (ten) business days of delivery, and have been in default for at least 20 (twenty) business days, the creditor may approach a court in terms of Section 130 to enforce the agreement. That may result in:"
      }
+    ],
+    "keepWithNext": true
+   },
+   {
+    "kind": "table",
+    "borders": "rows",
+    "widths": [
+     26,
+     74
+    ],
+    "rows": [
+     [
+      {
+       "spans": [
+        {
+         "text": "Credit bureau listing",
+         "bold": true,
+         "size": 9
+        }
+       ]
+      },
+      {
+       "spans": [
+        {
+         "text": "Your default is reported to the registered credit bureaus, where every credit provider who assesses you can see it.",
+         "size": 9
+        }
+       ]
+      }
+     ],
+     [
+      {
+       "spans": [
+        {
+         "text": "Summons",
+         "bold": true,
+         "size": 9
+        }
+       ]
+      },
+      {
+       "spans": [
+        {
+         "text": "Issued and served on you at your home or your place of work.",
+         "size": 9
+        }
+       ]
+      }
+     ],
+     [
+      {
+       "spans": [
+        {
+         "text": "Judgment",
+         "bold": true,
+         "size": 9
+        }
+       ]
+      },
+      {
+       "spans": [
+        {
+         "text": "Granted against you for the full {{balance}}, plus interest, and recorded against your name.",
+         "size": 9
+        }
+       ]
+      }
+     ],
+     [
+      {
+       "spans": [
+        {
+         "text": "Your possessions",
+         "bold": true,
+         "size": 9
+        }
+       ]
+      },
+      {
+       "spans": [
+        {
+         "text": "A warrant of execution allows the sheriff to attach and sell your movable or immovable property.",
+         "size": 9
+        }
+       ]
+      }
+     ],
+     [
+      {
+       "spans": [
+        {
+         "text": "Your salary",
+         "bold": true,
+         "size": 9
+        }
+       ]
+      },
+      {
+       "spans": [
+        {
+         "text": "An emoluments attachment order requires your employer to deduct before you are paid.",
+         "size": 9
+        }
+       ]
+      }
+     ],
+     [
+      {
+       "spans": [
+        {
+         "text": "Legal costs",
+         "bold": true,
+         "size": 9
+        }
+       ]
+      },
+      {
+       "spans": [
+        {
+         "text": "Reasonable legal and collection costs are added to what you already owe.",
+         "size": 9
+        }
+       ]
+      }
+     ]
     ]
    },
    {
@@ -11734,7 +11859,7 @@
       "size": 9
      },
      {
-      "text": "A payment into it is verified on the day it reaches us. Do not pay any other account. Email proof of payment to {{firm_email}} on the day you pay.",
+      "text": "Do not pay any other account. Email proof of payment to {{firm_email}} on the day you pay.",
       "size": 9
      }
     ],
@@ -11745,95 +11870,105 @@
    },
    {
     "kind": "table",
-    "borders": "rows",
+    "borders": "none",
     "widths": [
-     32,
-     68
+     34,
+     33,
+     33
     ],
+    "keepTogether": true,
+    "spacing": {
+     "after": 2
+    },
     "rows": [
      [
       {
        "spans": [
         {
-         "text": "Bank"
+         "text": "BANK\n",
+         "bold": true,
+         "size": 8
+        },
+        {
+         "text": "{{firm_bank_name}}",
+         "bold": false,
+         "size": 9
         }
-       ]
+       ],
+       "fill": "#f1f3f5"
       },
       {
        "spans": [
         {
-         "text": "{{firm_bank_name}}"
+         "text": "BRANCH CODE\n",
+         "bold": true,
+         "size": 8
+        },
+        {
+         "text": "{{firm_bank_branch}}",
+         "bold": false,
+         "size": 9
         }
-       ]
+       ],
+       "fill": "#f1f3f5"
+      },
+      {
+       "spans": [
+        {
+         "text": "ACCOUNT NUMBER\n",
+         "bold": true,
+         "size": 8
+        },
+        {
+         "text": "{{firm_bank_account}}",
+         "bold": false,
+         "size": 9
+        }
+       ],
+       "fill": "#f1f3f5"
       }
      ],
      [
       {
        "spans": [
         {
-         "text": "Account name"
+         "text": "ACCOUNT NAME\n",
+         "bold": true,
+         "size": 8
+        },
+        {
+         "text": "{{firm_bank_holder}}",
+         "bold": false,
+         "size": 9
         }
-       ]
+       ],
+       "fill": "#f1f3f5"
       },
       {
        "spans": [
         {
-         "text": "{{firm_bank_holder}}"
-        }
-       ]
-      }
-     ],
-     [
-      {
-       "spans": [
-        {
-         "text": "Branch code"
-        }
-       ]
-      },
-      {
-       "spans": [
-        {
-         "text": "{{firm_bank_branch}}"
-        }
-       ]
-      }
-     ],
-     [
-      {
-       "spans": [
-        {
-         "text": "Account number"
-        }
-       ]
-      },
-      {
-       "spans": [
-        {
-         "text": "{{firm_bank_account}}"
-        }
-       ]
-      }
-     ],
-     [
-      {
-       "spans": [
-        {
-         "text": "Payment reference"
-        }
-       ]
-      },
-      {
-       "spans": [
+         "text": "PAYMENT REFERENCE\n",
+         "bold": true,
+         "size": 8
+        },
         {
          "text": "{{case_number}}",
-         "bold": true
+         "bold": true,
+         "size": 9
         }
-       ]
+       ],
+       "fill": "#f1f3f5"
+      },
+      {
+       "spans": [
+        {
+         "text": ""
+        }
+       ],
+       "fill": "#f1f3f5"
       }
      ]
-    ],
-    "keepTogether": true
+    ]
    },
    {
     "kind": "paragraph",
@@ -12190,8 +12325,114 @@
     "kind": "paragraph",
     "spans": [
      {
-      "text": "Once the company has not responded within 10 (ten) business days of delivery, and has been in default for at least 20 (twenty) business days, the creditor may approach a court in terms of Section 130 to enforce the agreement. That may result in: the company’s default being reported to the registered credit bureaus against its registration number; a summons served on the company at its registered office or its principal place of business; judgment against the company for the full {{balance}}, plus interest, recorded against its name; a warrant of execution allowing the sheriff to attach and sell the company’s movable or immovable property; and reasonable legal and collection costs claimed and added to what is owed."
+      "text": "Once the company has not responded within 10 (ten) business days of delivery, and has been in default for at least 20 (twenty) business days, the creditor may approach a court in terms of Section 130 to enforce the agreement. That may result in:"
      }
+    ],
+    "keepWithNext": true
+   },
+   {
+    "kind": "table",
+    "borders": "rows",
+    "widths": [
+     26,
+     74
+    ],
+    "rows": [
+     [
+      {
+       "spans": [
+        {
+         "text": "Credit bureau listing",
+         "bold": true,
+         "size": 9
+        }
+       ]
+      },
+      {
+       "spans": [
+        {
+         "text": "Reported to the registered credit bureaus against the company’s registration number.",
+         "size": 9
+        }
+       ]
+      }
+     ],
+     [
+      {
+       "spans": [
+        {
+         "text": "Summons",
+         "bold": true,
+         "size": 9
+        }
+       ]
+      },
+      {
+       "spans": [
+        {
+         "text": "Issued and served on the company at its registered office or its principal place of business.",
+         "size": 9
+        }
+       ]
+      }
+     ],
+     [
+      {
+       "spans": [
+        {
+         "text": "Judgment",
+         "bold": true,
+         "size": 9
+        }
+       ]
+      },
+      {
+       "spans": [
+        {
+         "text": "Granted against the company for the full {{balance}}, plus interest, and recorded against its name.",
+         "size": 9
+        }
+       ]
+      }
+     ],
+     [
+      {
+       "spans": [
+        {
+         "text": "The company’s assets",
+         "bold": true,
+         "size": 9
+        }
+       ]
+      },
+      {
+       "spans": [
+        {
+         "text": "A warrant of execution allows the sheriff to attach and sell the company’s movable or immovable property.",
+         "size": 9
+        }
+       ]
+      }
+     ],
+     [
+      {
+       "spans": [
+        {
+         "text": "Legal costs",
+         "bold": true,
+         "size": 9
+        }
+       ]
+      },
+      {
+       "spans": [
+        {
+         "text": "Reasonable legal and collection costs are claimed and added to what is owed.",
+         "size": 9
+        }
+       ]
+      }
+     ]
     ]
    },
    {
@@ -12222,7 +12463,7 @@
       "size": 9
      },
      {
-      "text": "A payment into it is verified on the day it reaches us. Do not pay any other account. Email proof of payment to {{firm_email}} on the day you pay.",
+      "text": "Do not pay any other account. Email proof of payment to {{firm_email}} on the day you pay.",
       "size": 9
      }
     ],
@@ -12233,95 +12474,105 @@
    },
    {
     "kind": "table",
-    "borders": "rows",
+    "borders": "none",
     "widths": [
-     32,
-     68
+     34,
+     33,
+     33
     ],
+    "keepTogether": true,
+    "spacing": {
+     "after": 2
+    },
     "rows": [
      [
       {
        "spans": [
         {
-         "text": "Bank"
+         "text": "BANK\n",
+         "bold": true,
+         "size": 8
+        },
+        {
+         "text": "{{firm_bank_name}}",
+         "bold": false,
+         "size": 9
         }
-       ]
+       ],
+       "fill": "#f1f3f5"
       },
       {
        "spans": [
         {
-         "text": "{{firm_bank_name}}"
+         "text": "BRANCH CODE\n",
+         "bold": true,
+         "size": 8
+        },
+        {
+         "text": "{{firm_bank_branch}}",
+         "bold": false,
+         "size": 9
         }
-       ]
+       ],
+       "fill": "#f1f3f5"
+      },
+      {
+       "spans": [
+        {
+         "text": "ACCOUNT NUMBER\n",
+         "bold": true,
+         "size": 8
+        },
+        {
+         "text": "{{firm_bank_account}}",
+         "bold": false,
+         "size": 9
+        }
+       ],
+       "fill": "#f1f3f5"
       }
      ],
      [
       {
        "spans": [
         {
-         "text": "Account name"
+         "text": "ACCOUNT NAME\n",
+         "bold": true,
+         "size": 8
+        },
+        {
+         "text": "{{firm_bank_holder}}",
+         "bold": false,
+         "size": 9
         }
-       ]
+       ],
+       "fill": "#f1f3f5"
       },
       {
        "spans": [
         {
-         "text": "{{firm_bank_holder}}"
-        }
-       ]
-      }
-     ],
-     [
-      {
-       "spans": [
-        {
-         "text": "Branch code"
-        }
-       ]
-      },
-      {
-       "spans": [
-        {
-         "text": "{{firm_bank_branch}}"
-        }
-       ]
-      }
-     ],
-     [
-      {
-       "spans": [
-        {
-         "text": "Account number"
-        }
-       ]
-      },
-      {
-       "spans": [
-        {
-         "text": "{{firm_bank_account}}"
-        }
-       ]
-      }
-     ],
-     [
-      {
-       "spans": [
-        {
-         "text": "Payment reference"
-        }
-       ]
-      },
-      {
-       "spans": [
+         "text": "PAYMENT REFERENCE\n",
+         "bold": true,
+         "size": 8
+        },
         {
          "text": "{{case_number}}",
-         "bold": true
+         "bold": true,
+         "size": 9
         }
-       ]
+       ],
+       "fill": "#f1f3f5"
+      },
+      {
+       "spans": [
+        {
+         "text": ""
+        }
+       ],
+       "fill": "#f1f3f5"
       }
      ]
-    ],
-    "keepTogether": true
+    ]
    },
    {
     "kind": "paragraph",
