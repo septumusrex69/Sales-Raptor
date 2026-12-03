@@ -68959,3 +68959,95 @@ begin
   return next;
 end
 $$;
+
+-- =====================================================================================
+-- Raptor H22 (migration h22_workflow_internals_not_callable, staging 3 Dec) -- THE WORKFLOW'S OWN LEVERS ARE NOT AN API.
+--
+-- Code review, the rest of the app (who may do what). workflow_exit_account, workflow_hold_account and
+-- workflow_resume_account run with the owner's rights and check nobody -- and were granted to anon, so anybody holding
+-- the publishable key (it is in the browser bundle) and an account's id could end a statutory sequence, or let go one
+-- that a promise or a dispute was holding, without signing in. stop_workflows_on_close and bureau_removal_task were
+-- open to every signed-in user the same way. Nothing in the app calls any of the five: they are called by triggers and
+-- by settle_account / withdraw_account / closed_account_after_reversal / the settlement functions, every one of which
+-- is security definer and so runs as the owner, who keeps execute. The service role keeps it too.
+revoke execute on function public.workflow_exit_account(uuid, text, text) from public, anon, authenticated;
+revoke execute on function public.workflow_hold_account(uuid, text, text, uuid) from public, anon, authenticated;
+revoke execute on function public.workflow_resume_account(uuid, text, text) from public, anon, authenticated;
+revoke execute on function public.stop_workflows_on_close(uuid, text) from public, anon, authenticated;
+revoke execute on function public.bureau_removal_task(uuid, text, text) from public, anon, authenticated;
+
+-- =====================================================================================
+-- Raptor H22 (migration h22_deactivated_is_locked_out, staging 3 Dec) -- DEACTIVATED MEANS LOCKED OUT, NOT HIDDEN.
+--
+-- Code review, the rest of the app (who may do what). Settings > Users flips profiles.status to 'Inactive', and the
+-- only thing that read it was the browser (RequireAuth draws "Account deactivated") and the device-code route. The
+-- sign-in still worked, the session still refreshed, every "auth.uid() is not null" policy still answered and
+-- current_user_role() still said Administrator -- so somebody who had left could go on reading and writing the book
+-- from outside the app's own screens. Nobody was in that state on either database when this was written.
+--
+-- THREE THINGS, because one token outlives the others:
+--   1. the sign-in is banned and every session ended, the moment the status changes (and un-banned when it changes
+--      back) -- no new sign-in, no refresh, and every /api route refuses at once, because they ask the auth server;
+--   2. current_user_role() and has_capability() answer nothing for a deactivated profile, so nothing gated on a role
+--      or a permission (money, settings, deletes) is open to a token that was issued before the ban;
+--   3. what is left is that one already-issued token, for the rest of its hour, at the level of "signed in" only.
+-- The ban is 100 years, the figure invite-user uses for a former user who was never given a sign-in.
+create or replace function public.profile_status_locks_sign_in()
+returns trigger
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+begin
+  if new.status is not distinct from old.status then
+    return new;
+  end if;
+  if new.status = 'Inactive' then
+    update auth.users set banned_until = now() + interval '100 years' where id = new.id;
+    delete from auth.sessions where user_id = new.id;
+  elsif new.status = 'Active' then
+    update auth.users set banned_until = null where id = new.id;
+  end if;
+  return new;
+end $$;
+
+revoke execute on function public.profile_status_locks_sign_in() from public, anon, authenticated;
+
+drop trigger if exists profile_status_locks_sign_in on public.profiles;
+create trigger profile_status_locks_sign_in
+  after update of status on public.profiles
+  for each row execute function public.profile_status_locks_sign_in();
+
+create or replace function public.current_user_role()
+returns text
+language sql
+stable security definer
+set search_path to 'public'
+as $$
+  select role from public.profiles where id = auth.uid() and status is distinct from 'Inactive';
+$$;
+
+create or replace function public.has_capability(p_capability text)
+returns boolean
+language sql
+stable security definer
+set search_path to 'public'
+as $$
+  select p_capability = any(public.all_capabilities())
+     and exists (
+       select 1 from public.profiles p
+        where p.id = auth.uid()
+          -- A DEACTIVATED PERSON HOLDS NOTHING (Raptor H22), whatever their role, grants or duties say.
+          and p.status is distinct from 'Inactive'
+          and (
+            p_capability = any(public.role_capabilities(p.role))
+            or p_capability = any(coalesce(p.grants, array[]::text[]))
+            or exists (
+              select 1 from public.departments d, unnest(d.duties) as u(duty)
+               where d.id = p.department_id
+                 and p_capability = any(public.duty_capabilities(u.duty)))
+          )
+          -- LAST, so it beats the template, the grant and the duty alike.
+          and not (p_capability = any(coalesce(p.revokes, array[]::text[])))
+     )
+$$;

@@ -571,7 +571,7 @@
   {
    "name": "current_user_role",
    "args": "",
-   "md5": "dfb8941a144a55ee5a9a0206224d3e7d"
+   "md5": "bf416d5ddd2363383a102f1db084efda"
   },
   {
    "name": "debtor_accounts_desk_guard",
@@ -746,7 +746,7 @@
   {
    "name": "has_capability",
    "args": "p_capability text",
-   "md5": "b1faa28ba0be5f381bd9933300305eec"
+   "md5": "84eff7ca5692deb946709294d1e8855f"
   },
   {
    "name": "hold_account",
@@ -1257,6 +1257,11 @@
    "name": "profile_start_date_history",
    "args": "",
    "md5": "d682085b99cd08ad11ce07166b1857ec"
+  },
+  {
+   "name": "profile_status_locks_sign_in",
+   "args": "",
+   "md5": "9b9964f52d131089a833b0370340c3b1"
   },
   {
    "name": "profile_team_department",

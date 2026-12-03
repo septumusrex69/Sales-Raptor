@@ -20,8 +20,10 @@ const ROUTES: Record<string, (req: VercelRequest, res: VercelResponse) => Promis
 }
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
-  const action = String(req.query.action ?? '')
-  const route = ROUTES[action]
+  const action = typeof req.query.action === 'string' ? req.query.action : ''
+  /* hasOwnProperty, as the other routers do: `?action=constructor` found Object on the prototype, called it
+     with a request and a response, answered nothing, and held the function open until it timed out. */
+  const route = Object.prototype.hasOwnProperty.call(ROUTES, action) ? ROUTES[action] : undefined
   if (!route) {
     res.status(404).json({ error: `Unknown SMS action "${action}".` })
     return

@@ -165,6 +165,25 @@ its Swordfish figures have not been given.
   later than today). A failure there does not undo the import: it says the openings were not set and where to set
   them. The Trust settings screen stays, for a fresher report and for the list of what was held back.
   e2e/swordfish-import +7 (50).
+- **THE REST OF THE CODE REVIEW HAS STARTED (3 Dec, Stephan: "let's move on to the rest of the code review").** Order,
+  by what a fault costs: (1) who may do what -- the server routes and the database's access rules; (2) what goes out to
+  a debtor -- workflows, notices, SMS, email; (3) loading and the book -- imports, hand-out, diary; (4) the sales side
+  and the screens. **Part 1 is read and two faults are fixed, ON STAGING ONLY (production waits for his word):**
+  `h22_workflow_internals_not_callable` -- workflow_exit_account / _hold_account / _resume_account ran with the owner's
+  rights, checked nobody and were granted to signed-OUT callers (anybody with the publishable key and an account id
+  could end a statutory sequence or let go one a promise was holding); they, stop_workflows_on_close and
+  bureau_removal_task are now revoked from every login -- only triggers and other owner-rights functions call them.
+  `h22_deactivated_is_locked_out` -- Settings > Users "Inactive" only changed what the browser drew; the sign-in,
+  the session and every policy still worked. A trigger on the status now bans the sign-in and ends the sessions (and
+  lifts the ban on Active), and current_user_role() / has_capability() answer nothing for a deactivated profile.
+  What is left is one already-issued token for the rest of its hour at "signed in" level; closing that needs a
+  pre-request hook on every API call, not built. Also: the SMS router's bare route lookup (a hang on
+  `?action=constructor`) and a missing semicolon in the report-only content policy. check-access-locks (30).
+  **Read and found sound:** the timed routes (a missing CRON_SECRET refuses), the SMS and BuzzBox callbacks, the
+  storage buckets, the profile guard, search_path on all 306 owner-rights functions. **Seen, left, for Stephan to
+  decide:** the anonymous error-report route can be made to send an alert email per distinct made-up message (no
+  hourly cap); the owner-rights reporting functions (client_book_totals, client_money_by_day, collector_performance)
+  give collected totals to anybody signed in, finance permission or not -- deliberate as far as the dashboards go.
 - **PRODUCTION HAS THE REST OF THE FINANCE REVIEW TOO (3 Dec, Stephan: "Push to production", the second time).**
   `h22_left_to_take_knows_the_opening`, `h22_put_back_keeps_the_listing`, `h22_settlement_payment_default` and
   `h22_fees_on_the_firm_day` were tried on production in a rolled-back transaction, applied in one, and the view, the
