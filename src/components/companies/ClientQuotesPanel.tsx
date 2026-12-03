@@ -4,14 +4,14 @@ import { FileDown, Loader2, Plus, Trash2 } from 'lucide-react'
 import { Card } from '../ui/Card'
 import { Modal, controlClass, inputClass } from '../ui/Modal'
 import { useAuth } from '../../store/AuthContext'
-import { canViewBusiness } from '../../lib/permissions'
+import { canRaiseQuotes, canViewBusiness } from '../../lib/permissions'
 import { fetchFirmSettings } from '../../lib/firmSettings'
 import { defaultOf, fetchLetterheads, type Letterhead } from '../../lib/letterheads'
 import { letterPdfBytes } from '../../lib/letterAttachment'
 import { downloadBlob } from '../../lib/fileSave'
 import type { Company } from '../../types'
 import {
-  lineProblems, lineTotal, longDate, money, nextSteps, quoteDocument, quoteFileName, standing, totals,
+  lineProblems, lineTotal, longDate, looksLikeLetters, money, nextSteps, quoteDocument, quoteFileName, standing, totals,
   type ClientQuote, type QuoteFirm, type QuoteLine,
 } from '../../lib/clientQuotes'
 import {
@@ -28,22 +28,25 @@ import {
  * account, and "What this client owes" directly above takes the payment, in part or in full, the way it
  * does for every other invoice. A second "mark paid" button here would be a second way to be paid.
  *
- * For whoever holds business.view, and drawn for nobody else: the database answers nobody else either.
+ * For whoever may quote (quotes.raise: liaisons, sales, administrators), and drawn for nobody else: the database
+ * answers nobody else either. Cancelling an invoice takes business.view on top, as the database does.
  */
 const BUNDLED: Letterhead = {
   id: 'bundled', name: 'Bredell Ferreira', storagePath: '', url: '/letters/demand/letterhead.jpg',
 } as Letterhead
 
-type Draft = { key: number; servicePriceId: string | null; description: string; quantity: string; unitPrice: string }
-const blank = (key: number): Draft => ({ key, servicePriceId: null, description: '', quantity: '1', unitPrice: '' })
+/* `touched`: the letters box was set by hand, so the words no longer decide it. */
+type Draft = { key: number; servicePriceId: string | null; description: string; quantity: string; unitPrice: string; letters: boolean; touched: boolean }
+const blank = (key: number): Draft => ({ key, servicePriceId: null, description: '', quantity: '1', unitPrice: '', letters: false, touched: false })
 const num = (t: string): number => { const v = Number(t.replace(/[\sR,]/g, '')); return t.trim() === '' || !Number.isFinite(v) ? NaN : v }
 const asLines = (rows: Draft[]): QuoteLine[] => rows.map((r) => ({
-  servicePriceId: r.servicePriceId, description: r.description, quantity: num(r.quantity), unitPrice: num(r.unitPrice),
+  servicePriceId: r.servicePriceId, kind: r.letters ? 'letter_of_demand' as const : 'service' as const, description: r.description, quantity: num(r.quantity), unitPrice: num(r.unitPrice),
 }))
 
 export function ClientQuotesPanel({ company, onChanged }: { company: Company; onChanged?: () => void }) {
   const { currentUser } = useAuth()
-  const may = canViewBusiness(currentUser)
+  const may = canRaiseQuotes(currentUser)
+  const mayCancel = canViewBusiness(currentUser)
   const [quotes, setQuotes] = useState<ClientQuote[] | null>(null)
   const [prices, setPrices] = useState<ServicePrice[]>([])
   const [vatRate, setVatRate] = useState(0)
@@ -81,7 +84,7 @@ export function ClientQuotesPanel({ company, onChanged }: { company: Company; on
     setEditing({ id: q?.id ?? null, number: q?.quoteNumber ?? null })
     setRows(q ? q.lines.map((l, i) => ({
       key: i + 1, servicePriceId: l.servicePriceId, description: l.description,
-      quantity: String(l.quantity), unitPrice: l.unitPrice.toFixed(2),
+      quantity: String(l.quantity), unitPrice: l.unitPrice.toFixed(2), letters: l.kind === 'letter_of_demand', touched: true,
     })) : [blank(1)])
     setValidUntil(q?.validUntil ?? ''); setNotes(q?.notes ?? '')
   }
@@ -120,7 +123,7 @@ export function ClientQuotesPanel({ company, onChanged }: { company: Company; on
         <div>
           <h3 className="text-sm font-semibold text-slate-800">Quotes and invoices</h3>
           <p className="text-xs text-slate-400">
-            A quote the client accepts becomes a tax invoice. Its payment is recorded under what this client owes.
+            A quote the client accepts becomes a tax invoice. Its payment is recorded on the client’s Account tab, under what they owe.
           </p>
         </div>
         <button type="button" onClick={() => open(null)} data-testid="quote-new"
@@ -190,7 +193,7 @@ export function ClientQuotesPanel({ company, onChanged }: { company: Company; on
                             Turn into invoice
                           </button>
                         )}
-                        {can.cancelInvoice && <button type="button" className={small} disabled={!!busy} onClick={() => { setReason(''); setError(null); setCancelling(q) }}>Cancel invoice</button>}
+                        {can.cancelInvoice && mayCancel && <button type="button" className={small} disabled={!!busy} onClick={() => { setReason(''); setError(null); setCancelling(q) }}>Cancel invoice</button>}
                       </div>
                     </td>
                   </tr>
@@ -222,7 +225,9 @@ export function ClientQuotesPanel({ company, onChanged }: { company: Company; on
                     <select className={`${inputClass} mb-1.5`} value={r.servicePriceId ?? ''} aria-label={`Line ${i + 1} from the price list`}
                       onChange={(e) => {
                         const p = prices.find((x) => x.id === e.target.value)
-                        patch(r.key, p ? { servicePriceId: p.id, description: p.name, unitPrice: p.unitPrice.toFixed(2) } : { servicePriceId: null })
+                        patch(r.key, p
+                          ? { servicePriceId: p.id, description: p.name, unitPrice: p.unitPrice.toFixed(2), ...(r.touched ? {} : { letters: looksLikeLetters(p.name) }) }
+                          : { servicePriceId: null })
                       }}>
                       <option value="">Not on the price list</option>
                       {prices.filter((p) => p.active || p.id === r.servicePriceId).map((p) => (
@@ -231,7 +236,14 @@ export function ClientQuotesPanel({ company, onChanged }: { company: Company; on
                     </select>
                   )}
                   <input className={inputClass} placeholder="What it is for" value={r.description} aria-label={`Line ${i + 1} description`}
-                    onChange={(e) => patch(r.key, { description: e.target.value })} />
+                    onChange={(e) => patch(r.key, { description: e.target.value, ...(r.touched ? {} : { letters: looksLikeLetters(e.target.value) }) })} />
+                  {/* LETTERS OF DEMAND, MARKED ON THE LINE: each one on a paid invoice lets one letter go out from the
+                      letter builder (Stephan: "a letter of demand can only be sent once it's been paid"). */}
+                  <label className="mt-1 flex items-center gap-1.5 text-[11px] text-slate-500">
+                    <input type="checkbox" checked={r.letters} data-testid={`quote-line-${i + 1}-letters`}
+                      onChange={(e) => patch(r.key, { letters: e.target.checked, touched: true })} />
+                    Letters of demand: each one paid lets one letter go out
+                  </label>
                 </div>
                 <input className={inputClass} inputMode="decimal" value={r.quantity} aria-label={`Line ${i + 1} quantity`}
                   onChange={(e) => patch(r.key, { quantity: e.target.value })} />
@@ -249,9 +261,9 @@ export function ClientQuotesPanel({ company, onChanged }: { company: Company; on
               onClick={() => setRows((all) => [...all, blank(Math.max(...all.map((x) => x.key)) + 1)])}>
               <Plus size={13} className="inline -mt-0.5 mr-1" />Add a line
             </button>
-            {prices.length === 0 && (
+            {prices.length === 0 && mayCancel && (
               <p className="text-xs text-slate-400">
-                The price list is empty, so each line is typed. <Link to="/business/prices" className="underline">Set the firm&rsquo;s fixed prices</Link> to pick from them here.
+                Lines are typed. Lines you use often can be saved under <Link to="/business/invoicing" className="underline">Business, Invoicing</Link> and picked here.
               </p>
             )}
             <div className="grid grid-cols-[11rem_1fr] gap-3 pt-2">

@@ -67,6 +67,7 @@ try {
     await page.getByLabel('Line 1 quantity').fill('2')
     const total = await text(page, 'quote-total')
     t.ok('the form totals with VAT as it is typed: 2 x R600 + 15%', /R 1 380\.00/.test(total))
+    t.check('a line picked as a letter of demand is marked as letters', await page.getByTestId('quote-line-1-letters').isChecked(), true)
     await page.getByTestId('quote-save').click()
     await page.waitForTimeout(800)
     const save = calls.find((c) => c.fn === 'save_client_quote')
@@ -74,7 +75,7 @@ try {
     t.check('...for this client, as a new quote', JSON.stringify([save?.body?.p_company, save?.body?.p_quote]), JSON.stringify([COMPANY_ID, null]))
     /* The runner compares with Object.is, so objects are compared as text. */
     t.check('...with the line as picked and typed', JSON.stringify(save?.body?.p_lines),
-      JSON.stringify([{ service_price_id: 'p1', description: 'Letter of demand', quantity: 2, unit_price: 600 }]))
+      JSON.stringify([{ service_price_id: 'p1', description: 'Letter of demand', quantity: 2, unit_price: 600, kind: 'letter_of_demand' }]))
     await context.close()
   }
   /* ---------- a quote on file is turned into an invoice ---------- */

@@ -452,8 +452,11 @@ out['letter-aod-company'] = aod('company')
 out['letter-affordability-individual'] = affordability('individual')
 out['letter-affordability-company'] = affordability('company')
 
-/* The section 129 was built and verified first. */
-out['letter-s129-individual'] = JSON.parse(readFileSync(new URL('./s129.json', import.meta.url), 'utf8'))
+/* The section 129 was built and verified first (s129.json, kept as the record of what it said). Since Raptor H22
+   it is drawn in the simplified format from letterFormat.ts, word for word in its law, with a company version
+   beside it as the other notices have. */
+out['letter-s129-individual'] = F.section129Letter('individual')
+out['letter-s129-company'] = F.section129Letter('company')
 
 writeFileSync(new URL('./letters.json', import.meta.url), JSON.stringify(out, null, 1))
 for (const [k, v] of Object.entries(out)) console.log(k.padEnd(34), v.blocks.length, 'blocks')

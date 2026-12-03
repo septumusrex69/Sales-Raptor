@@ -20,8 +20,12 @@ import { facts, formatted, para, referenceLine, title } from './letterFormat.js'
 
 export type QuoteStatus = 'draft' | 'sent' | 'accepted' | 'declined' | 'invoiced' | 'cancelled'
 
+/** 'letter_of_demand': each one on a PAID invoice lets one letter of demand go out (claim_demand_letter). */
+export type LineKind = 'service' | 'letter_of_demand'
+
 export interface QuoteLine {
   servicePriceId: string | null
+  kind?: LineKind
   description: string
   quantity: number
   unitPrice: number
@@ -66,6 +70,9 @@ export function lineProblems(lines: QuoteLine[]): string[] {
     if (!l.description.trim()) out.push(`Line ${i + 1} says nothing. Say what it is for.`)
     if (!(l.quantity > 0)) out.push(`Line ${i + 1} needs a quantity.`)
     if (!Number.isFinite(l.unitPrice) || l.unitPrice < 0) out.push(`Line ${i + 1} needs a price.`)
+    if (l.kind === 'letter_of_demand' && l.quantity > 0 && !Number.isInteger(l.quantity)) {
+      out.push(`Line ${i + 1} is for letters of demand, so its quantity is a whole number of letters.`)
+    }
   })
   if (out.length === 0 && totals(lines, 0).subtotal <= 0) out.push('A quote for nothing is not a quote. Put a price on a line.')
   return out
@@ -208,3 +215,15 @@ export function quoteDocument(q: ClientQuote, client: QuoteClient, firm: QuoteFi
 
 export const quoteFileName = (q: Pick<ClientQuote, 'invoiceNumber' | 'quoteNumber'>, clientName: string): string =>
   `${q.invoiceNumber ?? q.quoteNumber} ${clientName.replace(/[^A-Za-z0-9 &-]+/g, ' ').replace(/\s+/g, ' ').trim()}.pdf`
+
+/** A line whose words say it is for letters of demand starts marked as one; the person can untick it. */
+export const looksLikeLetters = (description: string): boolean => /letters? of demand/i.test(description)
+
+/* ------------------------------------------------------------------ paid letters, in the builder */
+
+/**
+ * MAY THIS LETTER GO OUT WITHOUT A PAID INVOICE? Stephan, 3 Dec: "a letter of demand can only be sent once it's
+ * been paid." That is the letter written AS A SERVICE for a client. A letter about an account on the firm's own
+ * book is collection work the client pays for in commission, so it is not held back.
+ */
+export const needsPaidLetter = (s: { accountId: string | null }): boolean => !s.accountId

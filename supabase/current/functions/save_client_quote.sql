@@ -20,8 +20,8 @@ declare
   v_qty numeric;
   v_price numeric;
 begin
-  if not public.has_capability('business.view') then
-    raise exception 'Quotes and invoices need See the firm''s own accounts (business.view).' using errcode = '42501';
+  if not public.has_capability('quotes.raise') then
+    raise exception 'Quotes and invoices need Quote a client (quotes.raise).' using errcode = '42501';
   end if;
   if p_lines is null or jsonb_typeof(p_lines) <> 'array' or jsonb_array_length(p_lines) = 0 then
     raise exception 'A quote needs at least one line.' using errcode = '22023';
@@ -53,8 +53,12 @@ begin
     if v_desc is null then raise exception 'Line % says nothing. Say what it is for.', v_pos using errcode = '22023'; end if;
     if v_qty <= 0 then raise exception 'Line % needs a quantity.', v_pos using errcode = '22023'; end if;
     if v_price < 0 then raise exception 'Line % needs a price.', v_pos using errcode = '22023'; end if;
-    insert into public.client_quote_lines (quote_id, position, service_price_id, description, quantity, unit_price, line_total)
-    values (v_id, v_pos, nullif(v_line->>'service_price_id', '')::uuid, v_desc, v_qty, v_price, round(v_qty * v_price, 2));
+    insert into public.client_quote_lines (quote_id, position, service_price_id, description, quantity, unit_price, line_total, kind)
+    values (v_id, v_pos, nullif(v_line->>'service_price_id', '')::uuid, v_desc, v_qty, v_price, round(v_qty * v_price, 2),
+            case when v_line->>'kind' = 'letter_of_demand' then 'letter_of_demand' else 'service' end);
+    if v_line->>'kind' = 'letter_of_demand' and v_qty <> trunc(v_qty) then
+      raise exception 'Line % is for letters of demand, so its quantity is a whole number of letters.', v_pos using errcode = '22023';
+    end if;
     v_sub := v_sub + round(v_qty * v_price, 2);
   end loop;
   if v_sub <= 0 then

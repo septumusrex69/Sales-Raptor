@@ -33,8 +33,8 @@ const ITEMS: RailItem[] = [
   { to: '/business/expenses', label: 'Expenses', icon: Receipt },
   { to: '/business/drawings', label: 'Drawings', icon: ArrowRightLeft },
   { to: '/business/back-office', label: 'Back office', icon: Landmark },
-  /* What a client's quote is picked from (Raptor H22). The quotes themselves are on the client. */
-  { to: '/business/prices', label: 'Price list', icon: Tags },
+  /* How quotes and invoices are numbered, and saved lines (Raptor H22). The quotes themselves are on the client. */
+  { to: '/business/invoicing', label: 'Invoicing', icon: Tags },
 ]
 
 export function BusinessLayout() {

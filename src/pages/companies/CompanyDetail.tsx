@@ -67,7 +67,7 @@ import { ruleKind } from '../../lib/commissionRule'
 import { HandOutModal } from '../accounts/HandOutModal'
 import type { Selection } from '../../lib/accountAllocation'
 import type { Company, Contact, ProductService } from '../../types'
-import { canBeClientLiaison, canEditOwned, canViewBusiness, canViewTrust } from '../../lib/permissions'
+import { canBeClientLiaison, canEditOwned, canRaiseQuotes, canViewBusiness, canViewTrust } from '../../lib/permissions'
 import { mayLoadAccountsFor, uploadPathFor } from '../../lib/handoverUpload'
 import { ClientQuotesPanel } from '../../components/companies/ClientQuotesPanel'
 import { ClientAccountPanel } from '../../components/companies/ClientAccountPanel'
@@ -87,7 +87,7 @@ import { FirstThreeMonths } from '../../components/companies/FirstThreeMonths'
  * statement -- which is payovers, commission taken off them and what the client is invoiced --
  * cannot simply sit in the Overview's scroll.
  */
-type ClientTab = 'Overview' | 'Account' | 'Payovers' | 'Emails' | 'Notes' | 'Tasks'
+type ClientTab = 'Overview' | 'Account' | 'Quotes' | 'Payovers' | 'Emails' | 'Notes' | 'Tasks'
 
 export function CompanyDetail() {
   const focusedEmailId = useFocusedEmailId()
@@ -974,6 +974,10 @@ export function CompanyDetail() {
              refusing, like every other money screen. Right of Payovers at the firm's asking (10
              Oct): it is read as the sum of those runs, so it comes after them. */
           ...(canViewTrust(currentUser) || canViewBusiness(currentUser) ? [{ id: 'Account' as const, label: 'Account' }] : []),
+          /* QUOTES ON A TAB OF THEIR OWN for whoever may quote but holds no money tick (Raptor H22): a sales rep or
+             a liaison. "Sales representatives never see the payment split" -- so not the Account tab, which is
+             where the statement lives, even with the statement hidden inside it. */
+          ...(canRaiseQuotes(currentUser) && !canViewTrust(currentUser) && !canViewBusiness(currentUser) ? [{ id: 'Quotes' as const, label: 'Quotes' }] : []),
         ]}
         active={tab}
         onChange={setTab}
@@ -992,6 +996,9 @@ export function CompanyDetail() {
           {/* The client's accepted settlements, each a link to the account holding its proof. */}
           <ClientSettlements companyId={company.id} />
         </div>
+      )}
+      {tab === 'Quotes' && company && (
+        <ClientQuotesPanel company={company} />
       )}
       {tab === 'Payovers' && company && (
         <ClientPayoversPanel companyId={company.id} />

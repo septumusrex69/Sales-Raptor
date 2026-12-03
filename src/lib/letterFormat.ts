@@ -217,3 +217,128 @@ export function demandLetter(x: DemandLetter): LetterDocument {
     ...signOff({ name: x.signatory.name, role: x.signatory.role, agentOf: x.client, delivery: x.deliveryNote }),
   ], `${x.reference} | Page {{page}}`)
 }
+
+/* ------------------------------------------------------------------ the section 129 notice */
+
+/**
+ * THE SECTION 129 NOTICE IN THE SAME FORMAT (Raptor · Handover 22, Stephan, 3 Dec). The letter of demand went
+ * first and he said the rest would follow; then a section 129 went to a test debtor and "it came out as the
+ * old section 129. It should also edit things there." So it is drawn from the same pieces: the reference line,
+ * the two tiles, ruled facts, options in bold, the plain sign-off.
+ *
+ * THE LAW IN IT IS NOT REWORDED. Every statutory sentence -- the four referral bodies, the ten and twenty
+ * business days, section 130, reinstatement, in duplum -- is the old notice's, word for word; what changed is
+ * the layout around it. The identity / registration number stays a paragraph of its own, because that is the
+ * block documentWithoutOptional removes when the book has no number (97% of it).
+ */
+export function section129Letter(who: 'individual' | 'company'): LetterDocument {
+  const co = who === 'company'
+  const w = co
+    ? {
+      dear: 'Dear Sirs / Madams', default: 'The company is in default under its agreement, and the full balance is due and payable.',
+      rights: 'What the company may do: its rights under section 129(1)(a)',
+      refer: 'The National Credit Act entitles the company to refer this agreement to any of the bodies below, so that the parties may resolve any dispute or agree a plan to bring the payments up to date.',
+      adr: 'An alternative dispute resolution agent accredited in terms of the Act, the consumer court of the company’s province, or the National Consumer Tribunal.',
+      within: 'If the company intends to make such a referral it must do so within 10 (ten) business days of the date this notice is delivered.',
+      direct: 'The company may also deal with us directly',
+      directIntro: 'The company does not have to make a referral. It may resolve this matter with us on any of the following bases:',
+      settle: 'Payment of {{balance}} settles the account in full. A settlement figure to the intended date of payment is available on request.',
+      arrange: 'Send it in writing with amounts and dates, together with the company’s latest management accounts or bank statements. Nothing is agreed until we confirm it in writing.',
+      dispute: 'If the amount is wrong, or the company is not liable, tell us in writing with the grounds and supporting documents. We will give a written finding.',
+      reinstate: 'The company may also bring the agreement up to date. At any time before the creditor has cancelled the agreement the company may reinstate it by paying all amounts that are overdue, together with the creditor’s permitted default charges and the reasonable costs of enforcement to the date of payment.',
+      next: 'What happens if the company does not respond',
+      nextIntro: 'Once the company has not responded within 10 (ten) business days of delivery, and has been in default for at least 20 (twenty) business days, the creditor may approach a court in terms of Section 130 to enforce the agreement. That may result in:',
+      steps: [
+        { step: 'Credit bureau listing', text: 'Reported to the registered credit bureaus against the company’s registration number.' },
+        { step: 'Summons', text: 'Issued and served on the company at its registered office or its principal place of business.' },
+        { step: 'Judgment', text: 'Granted against the company for the full {{balance}}, plus interest, and recorded against its name.' },
+        { step: 'The company’s assets', text: 'A warrant of execution allows the sheriff to attach and sell the company’s movable or immovable property.' },
+        { step: 'Legal costs', text: 'Reasonable legal and collection costs are claimed and added to what is owed.' },
+      ],
+      avoid: 'The company can avoid all of this. Contact {{collector_name}} on {{collector_phone}} or {{collector_email}} before {{respond_by}}, quoting reference {{case_number}}. We would rather agree something workable than litigate.',
+      close: 'We intend to settle this matter amicably and appreciate the company’s cooperation in doing the same.',
+    }
+    : {
+      dear: 'Dear {{debtor_name}}', default: 'You are in default under your agreement with the creditor, and the full outstanding balance is due and payable.',
+      rights: 'What you may do: your rights under section 129(1)(a)',
+      refer: 'The National Credit Act entitles you to refer this agreement to any of the bodies below, so that the parties may resolve any dispute or agree a plan to bring the payments up to date, at no cost to you.',
+      adr: 'An alternative dispute resolution agent accredited in terms of the Act, your province’s consumer court, or the National Consumer Tribunal.',
+      within: 'If you intend to make such a referral you must do so within 10 (ten) business days of the date this notice is delivered to you.',
+      direct: 'You may also deal with us directly',
+      directIntro: 'You do not have to make a referral. You may resolve this matter with us on any of the following bases:',
+      settle: 'Payment of {{balance}} settles the account in full. A settlement figure to your intended date of payment is available on request.',
+      arrange: 'Tell us in writing what you can afford and when, with proof of income for the last three months and a breakdown of your expenses.',
+      dispute: 'If the amount is wrong, or you are not liable, tell us in writing with your reasons and supporting documents. We will give you a written finding.',
+      reinstate: 'You may also bring the agreement up to date. At any time before the creditor has cancelled the agreement you may reinstate it by paying all amounts that are overdue, together with the creditor’s permitted default charges and the reasonable costs of enforcement to the date of payment.',
+      next: 'What happens if you do not respond',
+      nextIntro: 'Once you have not responded within 10 (ten) business days of delivery, and have been in default for at least 20 (twenty) business days, the creditor may approach a court in terms of Section 130 to enforce the agreement. That may result in:',
+      steps: [
+        { step: 'Credit bureau listing', text: 'Your default is reported to the registered credit bureaus, where every credit provider who assesses you can see it.' },
+        { step: 'Summons', text: 'Issued and served on you at your home or your place of work.' },
+        { step: 'Judgment', text: 'Granted against you for the full {{balance}}, plus interest, and recorded against your name.' },
+        { step: 'Your possessions', text: 'A warrant of execution allows the sheriff to attach and sell your movable or immovable property.' },
+        { step: 'Your salary', text: 'An emoluments attachment order requires your employer to deduct before you are paid.' },
+        { step: 'Legal costs', text: 'Reasonable legal and collection costs are added to what you already owe.' },
+      ],
+      avoid: 'You can avoid all of this. Contact {{collector_name}} on {{collector_phone}} or {{collector_email}} before {{respond_by}}, quoting reference {{case_number}}. We would rather agree something workable with you than litigate.',
+      close: 'We intend to settle this matter amicably and appreciate your cooperation in doing the same.',
+    }
+
+  return formatted([
+    referenceLine(['{{today}}', 'Our reference: {{case_number}}', 'Account: {{account_number}}']),
+    addressee([co ? 'The Directors / {{debtor_name}}' : '{{debtor_name}}', 'By email, with notification by SMS']),
+    /* Its own paragraph, so it leaves whole where the book has no number. */
+    para(co ? 'Registration number: {{debtor_reg_no}}' : 'Identity number: {{debtor_id_masked}}', { spacing: { after: 4 } }),
+    ...title('NOTICE IN TERMS OF SECTION 129(1)(a)', 'Read with section 130 of the National Credit Act 34 of 2005'),
+    para(w.dear),
+    para('We act on behalf of {{client_name}}, the creditor, and are duly authorised to issue this notice. This is a '
+      + 'formal legal notice. Please read all of it.'),
+    section(co ? 'The company’s default' : 'Your default'),
+    tiles({ label: 'Outstanding balance', value: '{{balance}}' }, { label: 'Respond by', value: '{{respond_by}}' }),
+    facts([
+      { label: 'Creditor', value: '{{client_name}}' },
+      { label: 'Account handed to us', value: '{{handover_date}}' },
+      { label: 'Paid since handover', value: '{{paid_to_date}}' },
+      { label: 'Position as at', value: '{{position_as_at}}' },
+    ], [42, 58]),
+    para(`${w.default} Interest accrues on the overdue amount at 2% per month, the maximum rate for incidental credit `
+      + 'agreements under the National Credit Act, and will not exceed the limits set by Section 103(5) of the Act.'),
+    section(w.rights),
+    para(w.refer),
+    steps([
+      { step: 'Debt counsellor', text: 'Registered with the National Credit Regulator. 0860 627 627 · www.ncr.org.za' },
+      { step: 'Ombud with jurisdiction', text: 'National Financial Ombud Scheme South Africa, credit division. 0860 800 900 · www.nfosa.co.za' },
+      { step: 'ADR agent or consumer court', text: w.adr },
+    ]),
+    para(w.within),
+    section(w.direct),
+    para(w.directIntro),
+    option('Settle the account', w.settle),
+    option('Propose a payment arrangement', w.arrange),
+    option('Dispute the debt', w.dispute),
+    para(w.reinstate),
+    section(w.next),
+    para(w.nextIntro, { keepWithNext: true }),
+    steps(w.steps),
+    para(w.avoid),
+    /* PAGE 3 OPENS ON HOW TO PAY, as page 2 of the letter of demand opens on its consequences: the heading, its
+       sentence and the bank details read together, and page 2 is full by then whatever the debtor's name. */
+    { kind: 'pagebreak' },
+    section('How to pay'),
+    para([{ text: 'Pay only into our legal practitioner trust account. ', bold: true, size: SMALL_PT },
+      { text: 'A payment into it is verified on the day it reaches us. Do not pay any other account.', size: SMALL_PT }],
+    { spacing: { after: 1.5 }, keepWithNext: true }),
+    /* KEPT TOGETHER: an account number on one page and its branch code on the next is how money goes astray. */
+    { ...facts([
+      { label: 'Bank', value: '{{firm_bank_name}}' },
+      { label: 'Account name', value: '{{firm_bank_holder}}' },
+      { label: 'Branch code', value: '{{firm_bank_branch}}' },
+      { label: 'Account number', value: '{{firm_bank_account}}' },
+      { label: 'Payment reference', value: '{{case_number}}', strong: true },
+      { label: 'Proof of payment', value: 'Email it to {{firm_email}} on the day you pay' },
+    ]), keepTogether: true },
+    para(w.close),
+    ...signOff({ name: '{{signatory_name}}', role: '{{signatory_title}} | {{firm_name}}', agentOf: '{{client_name}}',
+      delivery: 'Delivery: Email with SMS notification. Proof of sending is retained on file.' }),
+  ], '{{case_number}} | Page {{page}}')
+}

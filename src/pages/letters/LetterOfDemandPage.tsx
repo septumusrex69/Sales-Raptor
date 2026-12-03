@@ -23,6 +23,8 @@ import { A4_LETTERHEAD, type LetterDocument } from '../../lib/letterDocument'
 import { toBase64 } from '../../lib/letterPdf'
 import { fetchFirmSettings } from '../../lib/firmSettings'
 import { drawPages } from '../../components/letters/PreviewPdf'
+import { needsPaidLetter } from '../../lib/clientQuotes'
+import { claimDemandLetter, fetchPaidLetters, type PaidLetters } from '../../lib/clientQuotesApi'
 
 /**
  * THE LETTER OF DEMAND BUILDER, IN RAPTOR (S13 · Raptor · Handover 16, Ryno, 3 Nov).
@@ -114,6 +116,30 @@ export function LetterOfDemandPage() {
   const [sending, setSending] = useState(false)
   /* What was last filed, so downloading the same letter twice files it once. */
   const filedRef = useRef<Set<string>>(new Set())
+
+  /*
+   * PAID FIRST (Raptor H22). Stephan: "a letter of demand can only be sent once it's been paid." A letter written as
+   * a service goes out -- sent, or downloaded complete -- only against a letters-of-demand line on an invoice the
+   * client has paid in full, and claim_demand_letter takes one (the same letter twice takes none). A letter about
+   * an account on the firm's own book is not held back: that is collection work, paid for in commission.
+   * A DRAFT WITH GAPS STILL DOWNLOADS: it says [Amount] where the amount goes, and cannot be served as it stands.
+   */
+  const paidGate = needsPaidLetter(s)
+  const [paidLetters, setPaidLetters] = useState<PaidLetters | null>(null)
+  useEffect(() => {
+    setPaidLetters(null)
+    if (!paidGate || !s.clientId) return
+    let live = true
+    void fetchPaidLetters(s.clientId).then((p) => { if (live) setPaidLetters(p) }).catch(() => { if (live) setPaidLetters(null) })
+    return () => { live = false }
+  }, [paidGate, s.clientId])
+  /** Throws with the sentence to show when this letter may not go out yet. */
+  async function claimLetter(): Promise<void> {
+    if (!paidGate) return
+    if (!s.clientId) throw new Error('Choose the client from the list. A letter of demand goes out once that client has paid for it.')
+    await claimDemandLetter(s.clientId, s.debtor, s.ref)
+    setPaidLetters(await fetchPaidLetters(s.clientId).catch(() => null))
+  }
 
   const edit = (patch: Partial<LetterState>) => setS((x) => ({ ...x, ...patch }))
 
@@ -214,6 +240,12 @@ export function LetterOfDemandPage() {
   async function download() {
     setBusy(true)
     try {
+      /* A COMPLETE LETTER IS AN ISSUED ONE, so it takes a paid letter; a draft with gaps does not. */
+      if (missingFor(s).length === 0) {
+        try { await claimLetter() } catch (e) {
+          setNotice({ text: e instanceof Error ? e.message : String(e) }); return
+        }
+      }
       const bytes = await makePdf()
       /*
        * fileSave.ts is the one place a file is handed over: it knows the iPad's share sheet -- and that Safari
@@ -269,6 +301,18 @@ export function LetterOfDemandPage() {
         </div>
       )}
 
+      {paidGate && (
+        <div data-testid="lod-paid" className={`rounded-lg border px-4 py-2.5 text-sm ${paidLetters && paidLetters.available > 0 ? 'border-slate-200 bg-white text-slate-600' : 'border-gold-300 bg-gold-50 text-slate-700'}`}>
+          {!s.clientId
+            ? 'A letter of demand goes out once the client has paid for it. Choose the client from the list.'
+            : paidLetters === null
+              ? 'Checking what this client has paid for…'
+              : paidLetters.available > 0
+                ? `${s.client} has paid for ${paidLetters.paid} letter${paidLetters.paid === 1 ? '' : 's'} of demand: ${paidLetters.used} used, ${paidLetters.available} left. Sending or downloading this one uses one.`
+                : <>{s.client} has no paid letter of demand left, so this letter cannot go out yet. <Link to={`/companies/${s.clientId}`} className="font-medium underline">Invoice it on the client</Link> with a line marked as letters of demand, and record the payment. A draft with gaps can still be downloaded.</>}
+        </div>
+      )}
+
       <div className="grid gap-4 lg:grid-cols-[minmax(20rem,26rem)_minmax(0,1fr)] items-start">
         {/* ------------------------------------------ the form ------------------------------------------ */}
         <form className="rounded-xl border border-slate-200 bg-white p-4 space-y-4 lg:sticky lg:top-4 lg:max-h-[calc(100vh-6rem)] lg:overflow-y-auto"
@@ -314,7 +358,7 @@ export function LetterOfDemandPage() {
 
       {sending && (
         <SendLetterModal letter={s} debtorEmails={debtorEmails} amount={due} accessToken={session?.access_token ?? null}
-          role={currentUser?.role ?? null} makePdf={makePdf}
+          role={currentUser?.role ?? null} makePdf={makePdf} claim={claimLetter}
           onClose={() => setSending(false)}
           onSent={async ({ to, from, subject, body, messageId, letterPdf }) => {
             setSending(false)
@@ -565,9 +609,9 @@ interface Sent { to: string; from: string | null; subject: string; body: string;
  * from which email address"). To: the account's addresses, or any typed. From: your own mailbox, or the firm's
  * central one for an Administrator or a client liaison. Nothing with a gap in it goes (sendBlockers).
  */
-function SendLetterModal({ letter, debtorEmails, amount, accessToken, role, makePdf, onClose, onSent }: {
+function SendLetterModal({ letter, debtorEmails, amount, accessToken, role, makePdf, claim, onClose, onSent }: {
   letter: LetterState; debtorEmails: string[]; amount: number | null; accessToken: string | null; role: string | null
-  makePdf: () => Promise<Uint8Array>; onClose: () => void; onSent: (s: Sent) => Promise<void>
+  makePdf: () => Promise<Uint8Array>; claim: () => Promise<void>; onClose: () => void; onSent: (s: Sent) => Promise<void>
 }) {
   const [to, setTo] = useState(debtorEmails[0] ?? '')
   const initial = coveringEmail(letter)
@@ -597,6 +641,8 @@ function SendLetterModal({ letter, debtorEmails, amount, accessToken, role, make
   async function send() {
     setBusy(true); setError(null)
     try {
+      /* Paid first: claimed before anything is sent, so a refusal sends nothing. A re-send takes no second one. */
+      try { await claim() } catch (e) { setError(e instanceof Error ? e.message : String(e)); setBusy(false); return }
       const letterPdf = await makePdf()
       const attachments = [{ filename: fileName(letter), contentType: 'application/pdf', content: toBase64(letterPdf) }]
       const res = await fetch('/api/email/send', {

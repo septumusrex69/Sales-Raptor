@@ -17,11 +17,11 @@ AS $function$
          c.paid_at,
          coalesce((select jsonb_agg(jsonb_build_object(
                      'service_price_id', l.service_price_id, 'description', l.description,
-                     'quantity', l.quantity, 'unit_price', l.unit_price, 'line_total', l.line_total)
+                     'quantity', l.quantity, 'unit_price', l.unit_price, 'line_total', l.line_total, 'kind', l.kind)
                      order by l.position)
                      from public.client_quote_lines l where l.quote_id = q.id), '[]'::jsonb)
     from public.client_quotes q
     left join public.client_charges c on c.id = q.charge_id
-   where q.company_id = p_company and public.has_capability('business.view')
+   where q.company_id = p_company and public.has_capability('quotes.raise')
    order by q.created_at desc
 $function$;

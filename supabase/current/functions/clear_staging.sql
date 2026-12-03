@@ -27,7 +27,7 @@ begin
     || 'public.client_business_receipts, public.payover_run_sends, public.payover_run_lines, public.payover_runs, '
     || 'public.payment_restatement_events, public.payment_restatements, '
     || 'public.payment_allocations, public.trust_creditor_entries, public.trust_payments_out, '
-    || 'public.bank_statement_lines, public.client_quote_lines, public.client_quotes, public.client_charges, public.account_payments, '
+    || 'public.bank_statement_lines, public.demand_letter_claims, public.client_quote_lines, public.client_quotes, public.client_charges, public.account_payments, '
     || 'public.account_documents, public.account_trace_items, public.account_traces, '
     || 'public.diary_entries, public.promises_to_pay, '
     || 'public.workflow_run_holds, public.workflow_run_steps, public.workflow_runs, '

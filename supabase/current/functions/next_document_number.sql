@@ -9,10 +9,10 @@ CREATE OR REPLACE FUNCTION public.next_document_number(p_series text)
  SECURITY DEFINER
  SET search_path TO 'public'
 AS $function$
-declare v_n integer;
+declare v_n integer; v_prefix text; v_width integer;
 begin
   update public.document_numbers set last_number = last_number + 1
-   where series = p_series returning last_number into v_n;
+   where series = p_series returning last_number, prefix, width into v_n, v_prefix, v_width;
   if v_n is null then raise exception 'No number series called %.', p_series using errcode = 'P0002'; end if;
-  return p_series || '-' || lpad(v_n::text, 4, '0');
+  return v_prefix || lpad(v_n::text, greatest(v_width, length(v_n::text)), '0');
 end $function$;

@@ -11,8 +11,8 @@ CREATE OR REPLACE FUNCTION public.set_client_quote_status(p_quote uuid, p_status
 AS $function$
 declare v_q public.client_quotes%rowtype;
 begin
-  if not public.has_capability('business.view') then
-    raise exception 'Quotes and invoices need See the firm''s own accounts (business.view).' using errcode = '42501';
+  if not public.has_capability('quotes.raise') then
+    raise exception 'Quotes and invoices need Quote a client (quotes.raise).' using errcode = '42501';
   end if;
   if p_status not in ('draft', 'sent', 'accepted', 'declined', 'cancelled') then
     raise exception 'A quote can be a draft, sent, accepted, declined or cancelled.' using errcode = '22023';

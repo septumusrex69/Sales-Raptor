@@ -17,7 +17,7 @@
  */
 import { readFileSync } from 'node:fs'
 import {
-  totals, lineTotal, lineProblems, standing, nextSteps, quoteDocument, money, quoteFileName,
+  totals, lineTotal, lineProblems, standing, nextSteps, quoteDocument, money, quoteFileName, needsPaidLetter,
 } from '../../src/lib/clientQuotes.ts'
 import { collects, needsMandate, workBlock } from '../../src/lib/mandateRule.ts'
 
@@ -106,10 +106,20 @@ const fn = (name) => {
   const stop = [end, sqlEnd].filter((x) => x > 0).sort((a, b) => a - b)[0] ?? schema.length
   return strip(schema.slice(at, stop))
 }
-for (const name of ['save_client_quote', 'set_client_quote_status', 'issue_client_invoice', 'cancel_client_invoice', 'client_quotes_list']) {
+/* WHO MAY QUOTE (Stephan: "Client liaison can make quotes, sales can make quotes, administrators can make quotes"):
+   quotes.raise for the quote and the invoice; cancelling an invoice stays with business.view. */
+for (const name of ['save_client_quote', 'set_client_quote_status', 'issue_client_invoice', 'client_quotes_list']) {
   const body = fn(name)
   ok(`${name} is there`, body.length > 0)
-  ok(`...and answers nobody without business.view`, /has_capability\('business\.view'\)/.test(body))
+  ok(`...and answers nobody without quotes.raise`, /has_capability\('quotes\.raise'\)/.test(body) && !/business\.view/.test(body))
+}
+ok('cancelling an invoice still takes business.view', /has_capability\('business\.view'\)/.test(fn('cancel_client_invoice')))
+const roles = fn('role_capabilities')
+for (const role of ['Administrator', 'Sales Manager', 'Sales Representative', 'Liaison Manager', 'Liaison']) {
+  ok(`${role} may quote`, new RegExp("when '" + role + "' then array\\[[^\\]]*'quotes\\.raise'").test(roles))
+}
+for (const role of ['Call Centre Manager', 'Pre-legal Team Leader', 'Pre-legal Agent', 'Read Only']) {
+  ok(`${role} may not`, !new RegExp("when '" + role + "' then array\\[[^\\]]*'quotes\\.raise'").test(roles))
 }
 ok('an issued invoice refuses an edit', /if v_q\.invoice_number is not null then\s*raise exception '% has been invoiced as %\. An invoice is not edited/.test(fn('save_client_quote')))
 ok('a quote is not invoiced twice', /already been invoiced/.test(fn('issue_client_invoice')))
@@ -126,6 +136,24 @@ ok('...and can be read only with business.view',
   && /create policy client_quote_lines_select on public\.client_quote_lines for select[\s\S]{0,80}business\.view/.test(tail))
 ok('nobody but the functions may take a number', /revoke all on function public\.next_document_number\(text\) from public, anon, authenticated/.test(tail))
 ok('no price is seeded: the firm sets its own', !/insert into public\.service_prices/.test(tail))
+
+/* ---------------- numbering: the firm's own series, continued ---------------- */
+const nextNo = fn('next_document_number')
+ok('a number is the series prefix and the number padded to its digits', /return v_prefix \|\| lpad\(v_n::text, greatest\(v_width, length\(v_n::text\)\), '0'\)/.test(nextNo))
+const setSeries = fn('set_document_series')
+ok('the series is set only with business.view', /has_capability\('business\.view'\)/.test(setSeries))
+ok('...and never back over a number already issued', /p_next <= v_row\.last_number[\s\S]{0,120}already been issued/.test(setSeries))
+ok('...nor onto one that exists', /already been used/.test(setSeries))
+
+/* ---------------- a letter of demand goes out once it is paid ---------------- */
+const paid = fn('demand_letters_paid')
+ok('paid letters are letters-of-demand lines on invoices PAID IN FULL and not cancelled',
+  /l\.kind = 'letter_of_demand'/.test(paid) && /c\.cancelled_at is null and c\.paid_at is not null/.test(paid))
+const claim = fn('claim_demand_letter')
+ok('a letter is refused with none left', /coalesce\(v_left, 0\) <= 0 then\s*raise exception/.test(claim))
+ok('...the same letter claimed again takes none', /select id into v_id from public\.demand_letter_claims[\s\S]{0,200}if v_id is not null then return v_id/.test(claim))
+ok('...and claims queue on the client, so two at once cannot both take the last one', /from public\.companies where id = p_company for update/.test(claim))
+ok('a letters line must be a whole number of letters', /letter_of_demand' and v_qty <> trunc\(v_qty\)/.test(fn('save_client_quote')))
 ok('Clear staging empties the quotes with the charges they point at',
   /execute replace\(v_def, 'public\.client_charges, ',\s*'public\.client_quote_lines, public\.client_quotes, public\.client_charges, '\)/.test(tail)
   && /public\.client_quote_lines, public\.client_quotes, public\.client_charges, /.test(read('supabase/current/functions/clear_staging.sql')))
@@ -134,14 +162,18 @@ ok('Clear staging empties the quotes with the charges they point at',
 const api = strip(read('src/lib/clientQuotesApi.ts'))
 ok('the screen writes quotes only through the functions', !/from\('client_quotes'\)|from\('client_quote_lines'\)|from\('client_charges'\)/.test(api))
 const panel = strip(read('src/components/companies/ClientQuotesPanel.tsx'))
-ok('the panel is drawn only for business.view', /const may = canViewBusiness\(currentUser\)/.test(panel) && /if \(!may\) return null/.test(panel))
+ok('the panel is drawn only for whoever may quote', /const may = canRaiseQuotes\(currentUser\)/.test(panel) && /if \(!may\) return null/.test(panel))
+ok('...and offers Cancel invoice only with business.view', /const mayCancel = canViewBusiness\(currentUser\)/.test(panel) && /can\.cancelInvoice && mayCancel &&/.test(panel))
+ok('whoever may quote without a money tick gets a Quotes tab, not the Account tab',
+  /canRaiseQuotes\(currentUser\) && !canViewTrust\(currentUser\) && !canViewBusiness\(currentUser\) \? \[\{ id: 'Quotes'/.test(strip(read('src/pages/companies/CompanyDetail.tsx')))
+  && /canViewTrust\(currentUser\) \|\| canViewBusiness\(currentUser\) \? \[\{ id: 'Account'/.test(strip(read('src/pages/companies/CompanyDetail.tsx'))))
 ok('turning a quote into an invoice is confirmed first', /window\.confirm\([\s\S]{0,260}issueInvoice\(q\.id\)/.test(panel))
 ok('the panel has no second way to be paid', !/mark_client_charge_paid|recordClientPayment|Mark paid/i.test(panel))
 const detail = strip(read('src/pages/companies/CompanyDetail.tsx'))
 ok('it is on the client page', /<ClientQuotesPanel company=\{company\}/.test(detail))
 ok('...and what the client owes is re-read when an invoice is issued', /onChanged=\{\(\) => setAccountVersion/.test(detail) && /<ClientAccountPanel key=\{accountVersion\}/.test(detail))
-ok('the price list has a route and a rail item',
-  /path="prices" element=\{<BusinessPrices \/>\}/.test(read('src/App.tsx')) && /to: '\/business\/prices'/.test(read('src/pages/business/BusinessLayout.tsx')))
+ok('Invoicing has a route and a rail item',
+  /path="invoicing" element=\{<BusinessInvoicing \/>\}/.test(read('src/App.tsx')) && /to: '\/business\/invoicing'/.test(read('src/pages/business/BusinessLayout.tsx')))
 
 /* ---------------- 5. services and the mandate ---------------- */
 check('a debt collection client collects', collects({ services: ['Debt Collection', 'Tracing'] }), true)
@@ -157,6 +189,12 @@ ok('attention required leaves a non-collection client alone', /!signed && !fromS
 const card = strip(read('src/components/companies/MandateCard.tsx'))
 ok('the mandate card offers to add debt collection', /!collects\(company\) \?[\s\S]{0,900}onSave\(\{ services: \[\.\.\.\(company\.services \?\? \[\]\), 'Debt Collection'\] \}\)/.test(card))
 
+const builder = strip(read('src/pages/letters/LetterOfDemandPage.tsx'))
+ok('the builder claims a paid letter before it sends', /try \{ await claim\(\) \} catch[\s\S]{0,160}return \}[\s\S]{0,80}const letterPdf = await makePdf\(\)/.test(builder))
+ok('...and before a complete letter downloads', /if \(missingFor\(s\)\.length === 0\) \{\s*try \{ await claimLetter\(\) \}/.test(builder))
+check('only a letter not about an account on the book is held back', [needsPaidLetter({ accountId: null }), needsPaidLetter({ accountId: 'a' })], [true, false])
+
 console.log(`\ncheck-client-quotes: ${pass} passed, ${failures.length} failed`)
 for (const f of failures) console.log(`  ✗ ${f}`)
 process.exit(failures.length ? 1 : 0)
+

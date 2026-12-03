@@ -67,6 +67,29 @@ this, we're going to look at the rest of the letters."
   `SIMPLIFIED` as it moves.
 - Checks: `check-letter-demand` (44), `e2e/letter-demand` (43), `check-letters`; qa --fast green (24 447), build clean.
 
+## SECTION 129 IN THE NEW FORMAT; QUOTES FOR LIAISONS AND SALES; PAID LETTERS OF DEMAND (Raptor · Handover 22, 3 Dec)
+
+- **Section 129, individual and company, now in the simplified format** (`section129Letter` in `letterFormat.ts`,
+  built by `scripts/letters/build.mjs`; `s129.json` kept as the record). Stephan sent one to the test debtor Frikkie
+  Balsak (LFT0001) and it "came out as the old section 129". **Every statutory sentence is the old notice's word for
+  word**; only the layout moved. Three pages: page 3 opens on How to pay (hard break, bank table kept together).
+  Arial/Helvetica now, not Charter -- the format he chose for all letters. Staging templates updated and md5-verified
+  (individual 8ce9d095..., company 583729e0...). **Production NOT updated** (it still has the old one, as does the
+  letter of demand). The company version was made on staging by another session earlier on 3 Dec; it is now in the
+  build and `attachments.json`.
+- **Who may quote**: new tick `quotes.raise` -- Administrator, Sales Manager, Sales Representative, Liaison Manager,
+  Liaison (his words). In both role lists. Cancelling an invoice still needs business.view. People without a money
+  tick get a **Quotes** tab on the client, not the Account tab ("sales representatives never see the payment split").
+- **Invoice numbers continue the firm's series**: Business -> Invoicing (was "Price list") sets prefix, next number and
+  digits (`set_document_series`, never backwards over an issued number). **He has not given the series yet.** He said
+  there are no fixed prices, so the saved lines there are optional.
+- **A letter of demand goes out once paid**: a quote line can be marked "Letters of demand"; each one on an invoice
+  PAID IN FULL lets one letter go out from the builder (`demand_letters_paid`, `claim_demand_letter`, table
+  `demand_letter_claims`; the same client+debtor+reference claimed twice uses one). Send and a COMPLETE download claim
+  first; a draft with gaps downloads freely; a letter about an account on the book (accountId) is not held back.
+  **Enforced at the builder, not at /api/email/send** -- someone posting their own PDF to the send endpoint is not
+  stopped. Say so if it matters.
+
 ## QUOTES THAT BECOME INVOICES, AND SERVICES DECIDE THE MANDATE WARNING (Raptor · Handover 22, Stephan, 3 Dec)
 
 **Built on staging, on his "Perfect. Proceed."** Not on the preview branch, not on production.

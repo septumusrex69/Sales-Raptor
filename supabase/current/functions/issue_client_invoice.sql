@@ -15,8 +15,8 @@ declare
   v_charge uuid;
   v_what text;
 begin
-  if not public.has_capability('business.view') then
-    raise exception 'Quotes and invoices need See the firm''s own accounts (business.view).' using errcode = '42501';
+  if not public.has_capability('quotes.raise') then
+    raise exception 'Quotes and invoices need Quote a client (quotes.raise).' using errcode = '42501';
   end if;
   select * into v_q from public.client_quotes where id = p_quote for update;
   if not found then raise exception 'That quote no longer exists.' using errcode = 'P0002'; end if;

@@ -19,7 +19,8 @@ function toQuote(r: Record<string, unknown>): ClientQuote {
     invoiceNumber: s(r.invoice_number), invoicedOn: s(r.invoiced_on), cancelledReason: s(r.cancelled_reason),
     paid: n(r.paid), paidAt: s(r.paid_at),
     lines: lines.map((l) => ({
-      servicePriceId: s(l.service_price_id), description: String(l.description ?? ''),
+      servicePriceId: s(l.service_price_id), kind: l.kind === 'letter_of_demand' ? 'letter_of_demand' as const : 'service' as const,
+      description: String(l.description ?? ''),
       quantity: n(l.quantity), unitPrice: n(l.unit_price),
     })),
   }
@@ -38,6 +39,7 @@ export async function saveClientQuote(input: {
     p_quote: input.id, p_company: input.companyId, p_valid_until: input.validUntil || null, p_notes: input.notes,
     p_lines: input.lines.map((l) => ({
       service_price_id: l.servicePriceId ?? '', description: l.description, quantity: l.quantity, unit_price: l.unitPrice,
+      kind: l.kind ?? 'service',
     })),
   })
   if (error) throw new Error(error.message)
@@ -86,4 +88,42 @@ export async function updateServicePrice(id: string, patch: { name?: string; uni
     updated_at: clockNow().toISOString(), updated_by: userId,
   }).eq('id', id)
   if (error) throw new Error(/service_prices_name_unique/.test(error.message) ? 'That service is already on the price list.' : error.message)
+}
+
+/* ------------------------------------------------------------------ numbering */
+
+export interface DocumentSeries { series: 'QUO' | 'INV'; prefix: string; next: number; width: number }
+
+export async function fetchDocumentSeries(): Promise<DocumentSeries[]> {
+  const { data, error } = await supabase.from('document_numbers').select('series, prefix, last_number, width').order('series')
+  if (error) throw new Error(error.message)
+  return ((data ?? []) as Record<string, unknown>[]).map((r) => ({
+    series: r.series as DocumentSeries['series'], prefix: String(r.prefix ?? ''), next: n(r.last_number) + 1, width: n(r.width),
+  }))
+}
+
+export async function setDocumentSeries(x: DocumentSeries): Promise<void> {
+  const { error } = await supabase.rpc('set_document_series', { p_series: x.series, p_prefix: x.prefix, p_next: x.next, p_width: x.width })
+  if (error) throw new Error(error.message)
+}
+
+/** What the next number will look like: the database's own padding (next_document_number). */
+export const previewNumber = (x: Pick<DocumentSeries, 'prefix' | 'next' | 'width'>): string =>
+  `${x.prefix}${String(x.next).padStart(x.width, '0')}`
+
+/* ------------------------------------------------------------------ paid letters of demand */
+
+export interface PaidLetters { paid: number; used: number; available: number }
+
+export async function fetchPaidLetters(companyId: string): Promise<PaidLetters> {
+  const { data, error } = await supabase.rpc('demand_letters_paid', { p_company: companyId })
+  if (error) throw new Error(error.message)
+  const r = (Array.isArray(data) ? data[0] : data) as Record<string, unknown> | undefined
+  return { paid: n(r?.paid), used: n(r?.used), available: n(r?.available) }
+}
+
+/** Uses one paid letter -- or none, where this same letter (client, debtor, reference) was claimed before. */
+export async function claimDemandLetter(companyId: string, debtor: string, reference: string): Promise<void> {
+  const { error } = await supabase.rpc('claim_demand_letter', { p_company: companyId, p_debtor: debtor, p_reference: reference })
+  if (error) throw new Error(error.message)
 }

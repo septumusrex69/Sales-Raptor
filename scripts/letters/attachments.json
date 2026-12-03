@@ -18,5 +18,6 @@
   "email-settlement-countered-individual": "letter-settlement-countered-individual",
   "email-settlement-countered-company": "letter-settlement-countered-company",
   "email-settlement-declined-individual": "letter-settlement-declined-individual",
-  "email-settlement-declined-company": "letter-settlement-declined-company"
+  "email-settlement-declined-company": "letter-settlement-declined-company",
+  "email-s129-cover-company": "letter-s129-company"
 }
