@@ -354,6 +354,12 @@ ok('...never a sans-serif, which would make the covering email a different firm 
 ok('the stack ends in a generic, so a machine with none of them still gets a serif',
   emailFamilies[emailFamilies.length - 1] === 'serif')
 
+/* CALIBRI, THE FIRM'S EMAIL FACE SINCE 3 DEC (Raptor H22). Offered, first in its own stack, and labelled with what an
+   Apple device without Office will draw instead -- the same honesty Charter's label owes. */
+const calibri = EMAIL_FONTS.find((f) => /^Calibri,/.test(f.value))
+ok('Calibri is offered in the firm\'s email settings', calibri !== undefined)
+ok('...its label says what draws where it is missing', /Arial where it is not installed/.test(calibri?.label ?? ''))
+ok('...and its stack ends in a face every device has', /Arial.*sans-serif$/.test(calibri?.value ?? ''))
 const offered = EMAIL_FONTS.find((f) => f.value === CHARTER_EMAIL_STACK)
 ok('Charter is offered in the firm\'s email settings', offered !== undefined)
 /*

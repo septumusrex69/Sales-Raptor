@@ -80,7 +80,12 @@ the pointer type, **not a time window** -- the tests pin the clock, and a time g
 **Asked and unanswered:** the email font and signature. Every send (compose and workflow, via `sendAsUser`) already
 wraps the message in `firm_settings.email_font` and appends the sender's saved signature. On 3 Dec production's font
 was Georgia and Stephan had **no signature on production**; staging had the Charter stack and an image-only signature.
-He asked for "the font that we normally use" -- which face was not said.
+He then chose **Calibri** ("Use Calibri as the email font"). `EMAIL_FONTS` offers it as
+`CALIBRI_EMAIL_STACK` (Calibri, Carlito, Arial, Helvetica, sans-serif), labelled "Arial where it is not installed"
+because Apple devices without Office do not have it; check-charter holds the label. **Set on staging 3 Dec. NOT yet on
+production** -- the write was refused by the session's permission guard; Stephan to set it in firm settings once this
+is deployed, or allow the write. He was also sent his signature, cropped and transparent, to upload himself under
+Settings → Email signature (never committed: the repo is public).
 
 ## SECTION 129 IN THE NEW FORMAT; QUOTES FOR LIAISONS AND SALES; PAID LETTERS OF DEMAND (Raptor · Handover 22, 3 Dec)
 
