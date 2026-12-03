@@ -9,6 +9,26 @@
 > **`Raptor H22: ...`**. **"Handover", not "handoff"** (Stephan, 28 Oct); the file keeps its name `HANDOFF.md`
 > because checks and Ryno's brief open it by that name.
 
+## Raptor · Handover 22 -- clients first, then their Swordfish books (2 Dec, session "Rinda Test 5", branch `claude/wizardly-turing-d3kwf6`)
+
+Staging was cleared (Clear staging, run as Rinda Marais at her request; clock 2 Dec 2026). Stephan/Rinda are bringing
+two clients' full Swordfish books across (accounts, actions, payments) and asked: "add the clients on raptor first and
+then import the accounts". Created by hand on staging from the signed mandates (both 25% flat, 50/50 split, payouts
+collected-to-10th paid on the 15th): **Prime Medical Casualty Group** (parent; mandate 12 Oct 2023) with branches
+**Prime Medical Casualty Group — Pretoria East** and **— Springs** (each its own book), and **Bernard Tjallinks**
+(an individual; mandate 6 Feb 2024). Owner Rinda, liaison_needed true, no code yet.
+
+- `buildImportPlan` takes `existingClients`: a planned client whose name (`clientKey`) is already in Raptor is not
+  written; its accounts, batches and children go onto the existing id, the existing mandate commission is what each
+  account's expected rate is checked against, and a code-less client is given the Swordfish prefix before any account
+  is written. The screen refuses "Start over" under joined clients.
+- Fixed in passing: with no client register, every configured client in swordfishClients.ts was created even with no
+  accounts in the files (a two-client import brought seven empty clients). Now only the configured ones present.
+- Check: check-import-joins-existing-clients.
+- **Still to do:** the Swordfish client names for the two Prime Medical branches (and Bernard) must map to the Raptor
+  names -- add them to swordfishClients.ts once the exports show the exact strings, or the import creates its own.
+  Open questions to Stephan: one remittance for both branches or one each; Tswelopele's number (012 422 2392 vs 2446).
+
 ## WHERE THE CODE IS (30 Nov)
 
 - **The preview branch `claude/sales-raptor-review-p1pzx2` is at S23's tip** (`c5d165a9` plus this note): everything
@@ -65,6 +85,86 @@
    for Camille/Rinda to test and S22's four open questions; mail like Outlook for Stephan to try; Swordfish suspense
    import; one wording for a payment's status across Trust; item 6 fees on accounts closed paid up (R-35); and what
    Handover 20 carried from 19.
+
+## FINANCE REVIEW AND ITS FIXES (Raptor · Handover 22, 30 Nov - 1 Dec; branch `claude/inspiring-fermat-n9dlew`; on the preview branch and `Main` since 2 Dec)
+
+**WHERE IT STANDS (2 Dec): ON PRODUCTION, ON STEPHAN'S "push everything to production".**
+- **Production's database has the four H22 migrations** (`h22_finance_review_engine`, `h22_fee_is_written_once`,
+  `h22_swordfish_opening_position`, `h22_closed_account_after_reversal`), applied 2 Dec in one transaction after a
+  dry run that rolled back. The thirteen functions they touch are body-for-body and grant-for-grant the same on
+  production and staging; 430 functions on each, none missing either way. Production held no accounts, payments or
+  fees at the time (people only), so nothing was re-split.
+- **The code is on the preview branch and on `Main`**, a fast-forward from `984bbb85` to this branch's tip.
+- Before it went: tsc and the production build clean, qa --fast green (24 419). The last FULL `npm run qa` was on
+  1 Dec, before the opening-position and closed-account work: 8 of 508 files failing -- the seven the list above
+  already names, each compared with the code before these changes and failing identically, and e2e/library, which
+  passed when run again alone.
+
+Stephan asked for a review of the finance section, then (1 Dec): *"fix everything you mentioned ... round it up like
+Swordfish ... Reversing a payment, yeah, figure that out. And the receipt fee, figure that out."*
+
+- **A typed amount is read one way (`readRand`, `money.ts`) and one box says what it read (`AmountInput`).** The payment
+  capture box kept only digits and points and eight others deleted every comma, so "1500,50" was R150 050.00. Every
+  money box now reads with `readRand`; twelve screens use `AmountInput`, which shows "= R 1 500.50" under itself or
+  says the text is not an amount. `outcomeReady` wants a promise amount that can be read. Sheet readers use
+  `sheetNumber` (a cell's decimal comma is the cents). **The Swordfish reader (`csv.ts`) was left alone.** The inline
+  promise boxes in the diary bar read with `readRand` and have no read-back line (no room in the row).
+- **The receipt fee rounds once, like Swordfish** (`finance_split`, `settlement_split`): the quoted "To settle" and the
+  engine were a cent apart on 29% of balances. 20 620 balances on staging: 1 825 differed, now 0.
+- **A replay splits a payment the way it was split** (`reallocate_account` notes how each was split before it removes
+  them; `allocate_payment` and `settlement_for_payment` honour it through the transaction-local settings
+  `raptor.replay_open` / `raptor.replay_settlement`). Reproduced on staging first: reversing another payment on a
+  closed account turned the R200 that paid it up into R200 of debtor's credit; a paid settlement did the same.
+  **A reversal on a closed account ASKS (Stephan, 2 Dec: "do you want to put this account back or should it remain
+  closed? And reason").** Migration `h22_closed_account_after_reversal`: `closed_account_after_reversal(account,
+  put_back, reason)`, payment.reverse only, only after a payment on an account closed paid up / settled has been
+  reversed. Put back clears the ending, stops the paid-up letter and leaves it on nobody's desk; either answer is a
+  note on the account. `ReversePaymentModal` asks, with no answer pre-chosen. **Not done:** the credit bureau removal
+  task the close raised is left as it is; a settled account's `account_settlements` row stays 'paid'; and the question
+  is asked only where the reversed payment was approved and the account is paid up or settled (not written off).
+- **The item 9 tariff is read on the Johannesburg day**, not `received_at::date` (UTC, the day before for a
+  hand-captured payment).
+- **A fee is measured and written as one step** (`account_charge_basis` returns the billed-fee count and the VAT rate;
+  `raise_account_fee` locks the account, counts again, writes or answers 'stale'). The Annexure B arithmetic stays in
+  `annexureB.ts`. VAT is no longer typed in as 15%; the month and day allowances are the Johannesburg month and day.
+- **`supabase/current/`**: the 428 live functions, one file each, from staging (`scripts/db-snapshot/snapshot.sh`, reads
+  only). `check-function-snapshot` holds the last definition of each in `schema.sql` against it. **Run the snapshot
+  after every migration** (CLAUDE.md, Migrations). The six functions it lists as known are the WhatsApp branch's
+  (`claude/clever-euler-9lnvdr`), on staging and not merged here: merge that branch and empty the list.
+- Checks: check-read-rand (79), check-commission-tiers (14), check-function-snapshot (7), check-finance-engine +11,
+  check-charge-engine 41 -> 83; qa --fast green (24 379). e2e run and passing: settlement, send-mandate, commission-scale,
+  payments-in, payments-in-tidy, business-income (+3), client-payments, workspace-split, brought-forward, payover-sends,
+  overpayments, call-outcome, repayment-calculator, account-whatsapp, debtor-proposal-staff. **The full browser run was
+  not done.**
+
+**THE ENGINE STARTS WHERE SWORDFISH STOPPED -- BUILT ON STAGING, AND THE IMPORT STILL HAS TO CALL IT (2 Dec).**
+Found measuring the app's "To settle" against the engine's: `engine_balances` netted only `payment_allocations`, and a
+payment marked `paid_over_in_swordfish` has none, so on **DCR2181** the page said R2 986,74 and the engine R12 986,74.
+Stephan, 2 Dec: *"Swordfish we will import what has been taken, what is left of interest, what is left of the fees,
+what is left of the capital."* Migration `h22_swordfish_opening_position` (staging, mirrored, snapshot refreshed):
+`debtor_accounts.swordfish_interest_taken` / `swordfish_costs_taken` / `swordfish_opening_on`, counted by
+`engine_balances`, `open_interest`, `allocate_payment` and `preview_allocation` beside the allocations; and
+**`set_swordfish_opening(account, interest_left, costs_left, capital_left, as_at)`** (Administrator with finance.view),
+which posts interest to the opening day and records what Swordfish must have taken for the engine to come out at
+exactly those figures. Nought on every other account, so nothing changed for them. Tried on DCR2181 in a rolled-back
+transaction (1 200 / 286,74 / 1 500 in, the same out). **NO OPENING HAS BEEN SET ON ANY ACCOUNT**, DCR2181 included:
+its Swordfish figures have not been given.
+- **STILL TO BUILD when the export arrives:** `swordfishImport.ts` calls `set_swordfish_opening` per account from the
+  export's "left" columns (fees VAT INCLUDED -- check what the export means), and stops setting `capital_outstanding`
+  to the capital handed over (line ~848) for those accounts. Report `raptor_interest` / `raptor_costs` beside
+  Swordfish's where they differ: the difference is the firm's to look at, not ours to correct.
+- **The account PAGE still works its own balance** (computeBalance: capital + interest + fees - payments). Where
+  Swordfish's figures and that arithmetic differ, the page and the engine will differ by the same amount. That is
+  the "one calculation" item, and it can now be done: the engine's figure is right once an opening is set.
+- `account_money_position` (the "What is left to take" panel) does not know about the opening yet.
+
+**Smaller, not done:** `fee_split` / `payment_split` still order fees on `date(incurred_at)` (UTC); `fee_split` is
+granted to every signed-in user with no capability check; the dead marginal-band path in `allocate_payment` /
+`finance_commission`; `account_commission_rate` and `ruleRateFor` answer differently for a banded client's account with no
+capital handed over.
+
+**Not read in the review:** buildStatement, the remittance advice and PDF, restatements, the trust views,
+import_bank_lines, dispose_excess_credit, approve_payment(s), client charges, the debtor portal's payments.
 
 ## What S23 built (24-30 Nov, branch `claude/pensive-clarke-2pmrho`, from the preview branch at e45cfb8)
 

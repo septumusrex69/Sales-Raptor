@@ -6,6 +6,7 @@ import { ComposeEmailModal } from '../ComposeEmailModal'
 import { useAuth } from '../../store/AuthContext'
 import { supabase } from '../../lib/supabase'
 import { clockNow } from '../../lib/clock'
+import { readRand } from '../../lib/money'
 import { fetchLetterheads, defaultOf } from '../../lib/letterheads'
 import { A4_LETTERHEAD } from '../../lib/letterDocument'
 import { letterToPdf, letterFilename, toBase64 } from '../../lib/letterPdf'
@@ -62,7 +63,7 @@ export function SendMandateModal({ leadId, dealId, clientName, email, contactNam
 
   const commission: MandateCommission = useMemo(() => kind === 'rate'
     ? { kind: 'rate', rate: Number(rate) / 100 }
-    : { kind: 'scale', bands: bands.map((b, i): MandateBand => ({ upTo: i === bands.length - 1 ? null : Number(b.upTo.replace(/[\s,]/g, '')), rate: Number(b.rate) / 100 })) },
+    : { kind: 'scale', bands: bands.map((b, i): MandateBand => ({ upTo: i === bands.length - 1 ? null : (readRand(b.upTo) ?? NaN), rate: Number(b.rate) / 100 })) },
   [kind, rate, bands])
   const problems = [...commissionProblems(commission), ...(name.trim() ? [] : ['Give the client’s name.'])]
 

@@ -99,6 +99,11 @@ export function scheduleProblems(bands: CommissionBand[]): string[] {
   }
 
   const bounded = bands.filter((b) => b.upTo !== null).map((b) => b.upTo as number)
+  /* NOT AN AMOUNT AT ALL ("100k", "25.000"). Every comparison below is false against NaN, so it
+     passed them all -- and NaN is written to JSON as null, which the engine reads as "and above". */
+  if (bounded.some((n) => !Number.isFinite(n))) {
+    problems.push('A tier\'s upper limit is not an amount. Write it as 100000 or 100 000,00.')
+  }
   for (let i = 1; i < bounded.length; i += 1) {
     if (bounded[i] <= bounded[i - 1]) {
       problems.push('The tiers have to climb: each upper limit above the one before it.')

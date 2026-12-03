@@ -213,7 +213,6 @@ const base = { accountId: 'acc-1', actionCode: 'consultation', description: 'Con
   check('a failed write throws rather than reporting a fee that does not exist', threw, 'insert failed')
 }
 
-console.log(`\n${pass} passed, ${failures.length} failed`)
 /* ------------------------------------------------ the account counts as worked */
 
 /*
@@ -300,5 +299,78 @@ ok('...through the helper that has no imports of its own', /from '\.\/reminderTi
  */
 ok('a failed stamp does not undo the work', /could not mark the account worked/.test(engine))
 
+/*
+ * ---- A FEE IS MEASURED AND WRITTEN AS ONE STEP (Raptor H22, finance review) ----
+ *
+ * The basis now says how many billed fees the account carries, and the row is written by raise_account_fee, which
+ * holds the account, counts again and answers 'stale' if a fee landed in between. Two charges at the same moment
+ * used to measure the same room and both bill.
+ */
+function guardedDb({ answers = ['inserted'], vatRate = 0.15, towardsCeiling = 0 } = {}) {
+  const db = fakeDb({ towardsCeiling })
+  const calls = []
+  let n = 0
+  db.rpc = (fn, args) => {
+    calls.push({ fn, args })
+    if (fn === 'raise_account_fee') {
+      const a = answers[Math.min(n, answers.length - 1)]; n += 1
+      return { single: async () => ({ data: a, error: null }) }
+    }
+    return { single: async () => ({ data: { capital: 100000, spent_on_item: 0, towards_ceiling: towardsCeiling, fee_count: 7, vat_rate: vatRate }, error: null }) }
+  }
+  return { db, calls }
+}
+{
+  const { db, calls } = guardedDb()
+  const r = await chargeItemWith(db, { ...base, itemId: '7' })
+  check('with a count in the basis the row goes through the database, not a bare insert', db.log.inserted, null)
+  const wrote = calls.find((c) => c.fn === 'raise_account_fee')
+  check('...carrying the count it was measured against', wrote?.args.p_fee_count, 7)
+  check('...and the same row', [wrote?.args.p_row.annexure_item, wrote?.args.p_row.amount_excl_vat, wrote?.args.p_row.billed], ['7', 60, true])
+  check('...and it charged', [r.exclVat, r.vat, r.reason], [60, 9, 'charged'])
+}
+{
+  const { db, calls } = guardedDb({ answers: ['stale', 'inserted'] })
+  const r = await chargeItemWith(db, { ...base, itemId: '7' })
+  check('a fee that landed in between makes it measure again', calls.filter((c) => c.fn === 'account_charge_basis').length, 2)
+  check('...and then write', [calls.filter((c) => c.fn === 'raise_account_fee').length, r.reason], [2, 'charged'])
+}
+{
+  const { db, calls } = guardedDb({ answers: ['stale'] })
+  let said = null
+  try { await chargeItemWith(db, { ...base, itemId: '7' }) } catch (e) { said = e.message }
+  check('it gives up after three tries rather than charge blind', calls.filter((c) => c.fn === 'raise_account_fee').length, 3)
+  ok('...and says nothing was charged', /Nothing was charged/.test(said ?? ''))
+  check('...and does not mark the account worked', db.log.updated, null)
+}
+{
+  /* THE VAT RATE IS THE FIRM'S SETTING, read with the basis -- 15% was typed into the engine. */
+  const { db, calls } = guardedDb({ vatRate: 0.16 })
+  const r = await chargeItemWith(db, { ...base, itemId: '7' })
+  check('VAT comes from firm_settings', r.vat, 9.6)
+  check('...and the row says which rate', calls.find((c) => c.fn === 'raise_account_fee').args.p_row.vat_rate, 16)
+  ok('...with no rate typed into the engine', !/exclVat \* VAT_RATE|VAT_RATE \* 100/.test(engine))
+}
+{
+  /* THE FIRM'S DAY, WHEREVER IT RUNS. 23:30 UTC on 30 September is half past one on 1 October in Johannesburg:
+     the dispute's day window has to open at 22:00 UTC, whatever the runtime's own zone. */
+  const db = fakeDb()
+  await chargeItemWith(db, { ...base, itemId: '3', actionCode: 'dispute', description: 'ONE', at: new Date('2026-09-30T23:30:00Z') })
+  const windows = db.log.selects.filter((x) => x.filter === 'gte:incurred_at').map((x) => x.val)
+  ok('the day allowance is counted on the Johannesburg day', windows.includes('2026-09-30T22:00:00.000Z'))
+  ok('...never on the runtime\'s local midnight', !/setHours\(0, 0, 0, 0\)/.test(engine))
+}
+{
+  const schema = read('supabase/schema.sql')
+  const at = schema.lastIndexOf('create or replace function public.raise_account_fee(')
+  const fn = at < 0 ? '' : schema.slice(at, schema.indexOf('end $$;', at))
+  ok('raise_account_fee is in the schema', fn.length > 400)
+  ok('...it holds the account before it counts', fn.indexOf('pg_advisory_xact_lock') > 0 && fn.indexOf('pg_advisory_xact_lock') < fn.indexOf('select count(*) into v_now'))
+  ok('...and counts before it writes', fn.indexOf("return 'stale'") > 0 && fn.indexOf("return 'stale'") < fn.indexOf('insert into public.account_fees'))
+  ok('...as the caller, under the same policy the insert had', /security invoker/.test(fn))
+}
+
+/* Printed LAST: it used to be printed two thirds of the way down, so the total left out everything after it. */
+console.log(`\n${pass} passed, ${failures.length} failed`)
 for (const f of failures) console.log(`  FAIL ${f}`)
 process.exit(failures.length ? 1 : 0)

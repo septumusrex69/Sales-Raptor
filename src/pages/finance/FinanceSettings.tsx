@@ -7,11 +7,12 @@ import { Modal, inputClass } from '../../components/ui/Modal'
 import { CommissionModal, type CommissionModalClient } from '../../components/companies/CommissionModal'
 import { bandWords, ruleKind, tierWords } from '../../lib/commissionRule'
 import { supabase } from '../../lib/supabase'
-import { rand, ratePercent } from '../../lib/money'
+import { rand, ratePercent, readRand } from '../../lib/money'
 import { fetchSettingChanges, logSettingChange, type SettingChange } from '../../lib/payover'
 import { fetchSwordfishHolding, fetchTrustOpening, setSwordfishHolding, setTrustOpening, type TrustOpening } from '../../lib/trust'
 import type { SwordfishHolding } from '../../lib/swordfishHolding'
 import { clockToday, firmClockState } from '../../lib/clock.ts'
+import { AmountInput } from '../../components/ui/AmountInput'
 
 /**
  * THE FOUR THINGS THAT DECIDE WHAT EVERY DEBTOR IS CHARGED AND EVERY CLIENT IS PAID.
@@ -638,8 +639,8 @@ function OpeningModal({ current, onClose, onSave }: {
   const [reason, setReason] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  /* A space or a comma is how a South African types a thousand; neither is part of the number. */
-  const value = Number(amount.replace(/[\s,]/g, ''))
+  /* A space groups thousands; a comma before one or two last digits is the cents (readRand). */
+  const value = readRand(amount) ?? NaN
   const valid = amount.trim() !== '' && Number.isFinite(value) && /^\d{4}-\d{2}-\d{2}$/.test(asAt)
     && asAt <= today && reason.trim().length >= 10
 
@@ -649,7 +650,7 @@ function OpeningModal({ current, onClose, onSave }: {
         <div className="grid grid-cols-2 gap-3">
           <div>
             <label className="mb-1 block text-xs font-medium text-slate-600">Balance (R)</label>
-            <input value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="decimal"
+            <AmountInput value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="decimal"
               className={inputClass} placeholder="0.00" data-testid="opening-amount" />
           </div>
           <div>
@@ -714,7 +715,7 @@ function SwordfishModal({ current, opening, onClose, onSave }: {
   const [reason, setReason] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const value = Number(amount.replace(/[\s,]/g, ''))
+  const value = readRand(amount) ?? NaN
   const ceiling = opening.amount ?? 0
   const floor = current?.paidOut ?? 0
   const valid = amount.trim() !== '' && Number.isFinite(value) && value >= 0 && value <= ceiling && value >= floor
@@ -725,7 +726,7 @@ function SwordfishModal({ current, opening, onClose, onSave }: {
       <div className="space-y-3">
         <div>
           <label className="mb-1 block text-xs font-medium text-slate-600">Amount (R)</label>
-          <input value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="decimal"
+          <AmountInput value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="decimal"
             className={inputClass} placeholder="0.00" data-testid="swordfish-amount" />
           <p className="mt-1 text-xs text-slate-400">
             Part of the opening of {rand(ceiling)} at the end of {opening.asAt ? openingDay(opening.asAt) : '—'}

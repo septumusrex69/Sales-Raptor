@@ -6,7 +6,7 @@ import { AlertTriangle, ArrowLeft, Loader2, X } from 'lucide-react'
 import clsx from 'clsx'
 import { Card } from '../../components/ui/Card'
 import { Modal, controlClass, inputClass } from '../../components/ui/Modal'
-import { rand, ratePercent } from '../../lib/money'
+import { rand, ratePercent, readRand } from '../../lib/money'
 import { supabase } from '../../lib/supabase'
 import {
   RUN_STATUS_LABEL, approveRun, approveRunEarly, cycleStillOpen, fetchPaymentAudit, fetchRunPayments, markRunPaid,
@@ -27,6 +27,7 @@ import { ReversePaymentModal } from '../../components/finance/ReversePaymentModa
 import { useAuth } from '../../store/AuthContext'
 import { clockToday } from '../../lib/clock.ts'
 import { paysOnFor } from '../../lib/payoverGroups'
+import { AmountInput } from '../../components/ui/AmountInput'
 
 /**
  * ONE PAYOVER RUN, AND THE PAYMENTS UNDER IT.
@@ -863,7 +864,7 @@ function ClientPaidUs({ run, payments, onRecorded, onError }: {
   async function save() {
     setBusy(true); onError(null)
     try {
-      await recordClientPayment({ companyId: run.company_id, amount: Number(amount), receivedOn: on, reference, note })
+      await recordClientPayment({ companyId: run.company_id, amount: (readRand(amount) ?? NaN), receivedOn: on, reference, note })
       setOpen(false)
       onRecorded()
     } catch (e) {
@@ -890,7 +891,7 @@ function ClientPaidUs({ run, payments, onRecorded, onError }: {
         <div className="space-y-2">
           <div className="flex flex-wrap items-center gap-2">
             <label className="flex items-center gap-1.5 text-slate-600">Amount
-              <input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} aria-label="Amount paid" className={`${controlClass} w-28`} />
+              <AmountInput inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} aria-label="Amount paid" className={`${controlClass} w-28`} />
             </label>
             <label className="flex items-center gap-1.5 text-slate-600">On
               <input type="date" value={on} max={clockToday()} onChange={(e) => setOn(e.target.value)} className={inputClass} />
@@ -899,12 +900,12 @@ function ClientPaidUs({ run, payments, onRecorded, onError }: {
               <input value={reference} onChange={(e) => setReference(e.target.value)} className={inputClass} />
             </label>
           </div>
-          {Number(amount) > 0 && Number(amount) < left && (
-            <p className="text-slate-500">A part payment: {rand(Math.round((left - Number(amount)) * 100) / 100)} stays owed and comes off their next payover.</p>
+          {(readRand(amount) ?? NaN) > 0 && (readRand(amount) ?? NaN) < left && (
+            <p className="text-slate-500">A part payment: {rand(Math.round((left - (readRand(amount) ?? NaN)) * 100) / 100)} stays owed and comes off their next payover.</p>
           )}
           <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note (optional)" className={inputClass} />
           <div className="flex gap-2">
-            <button type="button" disabled={busy || !on || !reference.trim() || !(Number(amount) > 0)} onClick={() => void save()}
+            <button type="button" disabled={busy || !on || !reference.trim() || !((readRand(amount) ?? NaN) > 0)} onClick={() => void save()}
               className="rounded-md bg-navy-900 px-3 py-1 font-medium text-white hover:bg-navy-800 disabled:opacity-50">
               {busy ? 'Recording…' : 'Record it'}
             </button>

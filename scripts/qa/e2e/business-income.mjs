@@ -206,6 +206,21 @@ try {
     t.ok('...and unticked, the whole amount carries no VAT',
       /R 5 000\.00 left the business account, no VAT/.test((await split.innerText()).split(String.fromCharCode(0xa0)).join(' ')))
     await page.getByTestId('expense-includes-vat').check()
+    /* THE BOX SAYS WHAT IT READ (Raptor H22). The firm types a decimal comma; "1500,50" used to be read as
+       R150 050.00. Asked of the real page, because a read-back that is in the bundle and not on the screen is no
+       read-back. */
+    await page.getByTestId('expense-total').fill('1 500,50')
+    const readBack = page.locator('[data-amount-read="yes"]').first()
+    await readBack.waitFor({ timeout: 5000 })
+    t.ok('an amount typed with a decimal comma is read back as R 1 500.50',
+      /= R 1 500\.50/.test((await readBack.innerText()).split(String.fromCharCode(0xa0)).join(' ')))
+    t.ok('...and that is the amount the slip is worked out on',
+      /= R 1 500\.50/.test((await split.innerText()).split(String.fromCharCode(0xa0)).join(' ')))
+    await page.getByTestId('expense-total').fill('1.500')
+    await page.locator('[data-amount-read="no"]').first().waitFor({ timeout: 5000 })
+    t.ok('an amount that could be two things is refused, in words',
+      /Not an amount/.test(await page.locator('[data-amount-read="no"]').first().innerText()))
+    await page.getByTestId('expense-total').fill('5000')
     await page.getByRole('button', { name: 'Record it' }).click()
     await page.waitForTimeout(500)
     t.check('it records the part before VAT and the VAT', JSON.stringify(expenses.map((x) => [x.amount, x.vat])), '[[4347.83,652.17]]')

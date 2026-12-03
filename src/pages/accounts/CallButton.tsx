@@ -19,6 +19,7 @@ import { useBuzzBox } from '../../store/BuzzBoxContext'
 import {
   AUTO_DIAL_EVENT, AUTO_DIAL_RESULT_EVENT, type AutoDialRequest, type AutoDialResult,
 } from '../../lib/autoDial.ts'
+import { readRand } from '../../lib/money'
 
 /**
  * THE FIVE OUTCOMES A CALL SOMEBODY ANSWERED CAN HAVE.
@@ -281,7 +282,7 @@ export function CallButton({ accountId, numbers, actor, livePromise, standing, c
           /* NULL WHERE THE STANDING PROMISE IS BEING KEPT -- the picker asked for nothing, so
              there is nothing to write and a row here would be a second arrangement. */
           promise: chosen === 'promised' && (!livePromise || came.repromise)
-            ? { amount: Number(came.amount.replace(/[^\d.]/g, '')), dueOn: came.dueOn }
+            ? { amount: (readRand(came.amount) ?? 0), dueOn: came.dueOn }
             : null,
           words: comment,
           /* Only a dispute carries one, and raiseQuery refuses one without it. */

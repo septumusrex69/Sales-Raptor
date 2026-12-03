@@ -15,6 +15,7 @@ import { shortDate } from '../../lib/dateLabels.ts'
 import { fetchLibrary } from '../../lib/templateLibrary.ts'
 import { longDate, renderTemplate } from '../../lib/messageTemplates'
 import type { AttachedFile } from '../../lib/letterAttachment.ts'
+import { readRand } from '../../lib/money'
 
 /**
  * WHAT THE OFFER ON THE TABLE ACTUALLY DOES, WHILE THE COLLECTOR IS STILL ON THE CALL.
@@ -119,7 +120,7 @@ export function RepaymentCalculator({ account, amount, schedule, money, values, 
   const [trying, setTrying] = useState('')
   /* Where this panel is being read. See the note on `body`. */
   const [big, setBig] = useState(false)
-  const tried = Number(trying.replace(/[^\d.]/g, ''))
+  const tried = (readRand(trying) ?? 0)
   const whatIf = trying.trim() !== '' && tried > 0 ? tried : null
   const shown = whatIf ?? amount
 

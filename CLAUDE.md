@@ -596,6 +596,12 @@ Apply to staging with the Supabase MCP tool, then **mirror the same SQL into
 Probe destructive SQL inside a transaction that rolls back (`raise exception` at the end) before
 running it for real.
 
+**Read a function in `supabase/current/functions/`, not in `schema.sql`** (Raptor H22). `schema.sql` is the
+log -- `allocate_payment` is in it fifteen times -- and `supabase/current/` is the database itself, one file per
+function, written by `scripts/db-snapshot/snapshot.sh` (it only reads staging). **Run it after every migration
+and commit it with the mirror**: `check-function-snapshot` holds the file's last definition of each function
+against it, which is the check S23's mirror bug needed.
+
 ---
 
 ## Writing for this codebase

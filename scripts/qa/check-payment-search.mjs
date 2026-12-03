@@ -64,8 +64,14 @@ const lastFn = (name) => {
   return i < 0 ? '' : sql.slice(i, sql.indexOf('end $$;', i))
 }
 const alloc = lastFn('allocate_payment')
-const closedAt = alloc.indexOf('if (v_acct.ended_as is not null')
+/* SINCE Raptor H22 THE TEST OPENS `if not v_replay_open and (...)`: a payment the replay is putting back, which
+   was split while the account was open, is not caught here -- the payment that paid an account up is "received on
+   the day it closed", and came back as the debtor's credit when anything else on the account was reversed. */
+const closedAt = alloc.indexOf('if not v_replay_open and ((v_acct.ended_as is not null')
 ok('a receipt on a closed account is caught', closedAt >= 0)
+ok('...unless the replay is putting back a payment that was split while the account was open',
+  /v_replay_open := p_payment_id::text = any\(string_to_array\(\s*coalesce\(current_setting\('raptor\.replay_open', true\), ''\), ','\)\);/.test(alloc)
+  && alloc.indexOf('v_replay_open :=') < closedAt)
 /* ONLY MONEY RECEIVED ON OR AFTER THE CLOSE, or a receipt explicitly held. A reversal re-splits the
    payments after it; tested on the bare ended_as, a payment KEPT through a withdrawal would come back
    as a credit the first time anything earlier on the account was reversed. */

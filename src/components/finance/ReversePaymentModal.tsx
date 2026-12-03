@@ -5,7 +5,7 @@ import { Modal, inputClass } from '../ui/Modal'
 import { rand } from '../../lib/money'
 import { formatDate } from '../../data/mockData'
 import { reversePayment, reversePaymentToUnplaced } from '../../lib/payover'
-import { fetchReverseTarget, reverseSwitchingSide, type ReverseTarget } from '../../lib/paymentReverse'
+import { asksAboutClosedAccount, decideClosedAccount, fetchReverseTarget, reverseSwitchingSide, type ReverseTarget } from '../../lib/paymentReverse'
 import { reverseBlocked } from '../../lib/paymentSearch'
 
 /**
@@ -36,6 +36,9 @@ export function ReversePaymentModal({ paymentId, onClose, onDone }: {
    * to an ACB or an ACB to a PTC" -- back to the queue as the other kind.
    */
   const [to, setTo] = useState<'queue' | 'unplaced' | 'switch'>('queue')
+  /* NO DEFAULT: whether a paid-up account goes back is a decision somebody makes, not one the box makes for them. */
+  const [putBack, setPutBack] = useState<boolean | null>(null)
+  const [accountReason, setAccountReason] = useState('')
 
   useEffect(() => {
     let live = true
@@ -46,6 +49,7 @@ export function ReversePaymentModal({ paymentId, onClose, onDone }: {
 
   const blocked = row ? reverseBlocked(row) : null
   /* ALREADY ON A RUN THAT WENT OUT: the invoice that carried it is not touched. */
+  const asks = !!row && asksAboutClosedAccount(row)
   const invoiced = !!row?.runStatus && ['approved', 'sent', 'paid'].includes(row.runStatus)
   /* A receipt off the trust statement arrived in trust: it cannot be called paid to the client. */
   const mayBecomePtc = !!row && !row.paidToClient && !row.fromStatement
@@ -130,6 +134,38 @@ export function ReversePaymentModal({ paymentId, onClose, onDone }: {
           <input id="reverse-reason" value={reason} onChange={(e) => setReason(e.target.value)} className={inputClass}
             placeholder="Cheque returned, debit order unpaid, captured twice…" />
         </div>
+        {/*
+          THE ACCOUNT IS CLOSED, AND THIS PAYMENT IS PART OF WHY (Stephan, 2 Dec: "it should ask you, do you want to
+          put this account back or should it remain closed? And reason"). Reversed, what it paid is owing again on an
+          account that says paid up. Nobody is assumed to want either answer, and the reason is written on the account.
+        */}
+        {asks && (
+          <div className="space-y-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5" data-testid="reverse-closed-account">
+            <p className="text-[13px] text-amber-900">
+              This account is closed as {row.closedAs === 'paid_up' ? 'paid up' : 'settled'}. Without this payment,
+              {' '}{rand(row.amount)} of what closed it is owing again. What happens to the account?
+            </p>
+            <label className="flex items-start gap-2 text-[13px] text-slate-700">
+              <input type="radio" className="mt-1" checked={putBack === true} onChange={() => setPutBack(true)} data-testid="reverse-put-back" />
+              <span>
+                <span className="font-medium">Put the account back</span>
+                <span className="block text-xs text-slate-500">It is open again, on nobody&rsquo;s desk until it is given out. The paid-up letter is stopped if it has not gone.</span>
+              </span>
+            </label>
+            <label className="flex items-start gap-2 text-[13px] text-slate-700">
+              <input type="radio" className="mt-1" checked={putBack === false} onChange={() => setPutBack(false)} data-testid="reverse-stay-closed" />
+              <span>
+                <span className="font-medium">It remains closed</span>
+                <span className="block text-xs text-slate-500">Nothing about the account changes. The balance stays on it, closed.</span>
+              </span>
+            </label>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-600" htmlFor="reverse-account-reason">Why the account goes back, or stays closed</label>
+              <input id="reverse-account-reason" value={accountReason} onChange={(e) => setAccountReason(e.target.value)} className={inputClass}
+                placeholder="The debit order bounced; the debtor is paying it again on Friday…" />
+            </div>
+          </div>
+        )}
         {error && <p className="rounded-lg bg-negative-50 px-3 py-2 text-[13px] text-negative-700">{error}</p>}
         <div className="flex justify-end gap-2 border-t border-slate-100 pt-3">
           <button type="button" onClick={onClose} className="rounded-lg px-3.5 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100">Cancel</button>
@@ -138,13 +174,22 @@ export function ReversePaymentModal({ paymentId, onClose, onDone }: {
             no update policy: a direct PATCH matches no rows, PostgREST answers 204, and the box
             would close on a reversal that never happened.
           */}
-          <button type="button" disabled={busy || !reason.trim()}
+          <button type="button" disabled={busy || !reason.trim() || (asks && (putBack === null || !accountReason.trim()))}
             onClick={() => {
               setBusy(true); setError(null)
               const why = reason.trim()
               void (to === 'unplaced' ? reversePaymentToUnplaced(row.paymentId, why)
                 : to === 'switch' ? reverseSwitchingSide(row.paymentId, why, !row.paidToClient)
                   : reversePayment(row.paymentId, why))
+                /* AFTER the reversal, because the database only takes the decision once a payment on the closed
+                   account HAS been reversed. If this half fails the reversal stands, and the box says so plainly
+                   rather than leaving somebody to reverse it twice. */
+                .then(() => (asks && putBack !== null
+                  ? decideClosedAccount(row.accountId, putBack, accountReason.trim()).catch((e: unknown) => {
+                      throw new Error('The payment WAS reversed, but what happens to the account was not recorded: '
+                        + (e instanceof Error ? e.message : 'unknown error') + ' Do not reverse it again; tell an Administrator.')
+                    })
+                  : undefined))
                 .then(async () => { await onDone(); setBusy(false) })
                 .catch((e: unknown) => {
                   setError(e instanceof Error ? e.message : 'That payment could not be reversed.')

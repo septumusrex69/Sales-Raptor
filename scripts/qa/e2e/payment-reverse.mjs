@@ -179,6 +179,49 @@ try {
     await context.close()
   }
 
+  /* ------------------------------------------------------------------ a reversal on a CLOSED account asks
+     (Raptor H22; Stephan, 2 Dec: "it should ask you, do you want to put this account back or should it remain
+     closed? And reason"). The account is closed as paid up and this payment is part of why. */
+  {
+    const handlers = [
+      [(u) => u.includes('/rest/v1/profiles'), () => ({ body: [ADMIN] })],
+      [(u) => u.includes('/rest/v1/companies'), () => ({ body: [COMPANY] })],
+      [(u) => /\/rest\/v1\/debtor_accounts\?select=ended_as/.test(u), () => ({ body: [{ ended_as: 'paid_up' }] })],
+      [(u) => u.includes('/rest/v1/debtor_accounts'), () => ({ body: [ACCOUNT] })],
+      [(u) => /\/rest\/v1\/payover_runs\?(.*&)?id=eq\./.test(u), () => ({ body: { invoice_number: 'PO-KLR-2606', status: 'sent' } })],
+      [(u) => /\/rpc\/closed_account_after_reversal\b/.test(u), record],
+      ...targetHandlers,
+    ]
+    calls.length = 0
+    const { context, page } = await signedInPage(browser, ADMIN, handlers, [])
+    for (let i = 0; i < 60; i += 1) {
+      try { await page.goto(`http://localhost:${PORT}/accounts/${ACCOUNT.id}`, { timeout: 2000 }); break }
+      catch { await new Promise((r) => setTimeout(r, 500)) }
+    }
+    await page.getByRole('button', { name: /^Transactions/ }).first().click({ timeout: 20000 })
+    await page.getByTestId('account-payments').waitFor({ timeout: 10000 })
+    await page.getByTestId('account-payment-reverse').first().click()
+    await page.getByTestId('reverse-modal').waitFor({ timeout: 10000 })
+    const asked = page.getByTestId('reverse-closed-account')
+    await asked.waitFor({ timeout: 5000 })
+    t.ok('the box says the account is closed as paid up and asks what happens to it',
+      /closed as paid up/.test(await asked.innerText()) && /What happens to the account\?/.test(await asked.innerText()))
+    await page.getByLabel('Why', { exact: true }).fill('Debit order returned unpaid')
+    const go = page.getByRole('button', { name: 'Reverse it' })
+    t.check('a reason for the reversal alone does not let it through', await go.isDisabled(), true)
+    await page.getByTestId('reverse-put-back').check()
+    t.check('...nor does the choice without its reason', await go.isDisabled(), true)
+    await page.getByLabel('Why the account goes back, or stays closed').fill('The debtor still owes it')
+    t.check('with the choice and its reason it can go', await go.isDisabled(), false)
+    await page.screenshot({ path: `${OUT}/payment-reverse-closed-account.png`, fullPage: true })
+    await go.click()
+    await page.waitForTimeout(700)
+    t.check('the payment is reversed first, and then the account is put back with the reason',
+      JSON.stringify(calls.filter((c) => /reverse_payment|closed_account/.test(c.fn)).map((c) => [c.fn, c.p_put_back ?? null, c.p_reason])),
+      JSON.stringify([['reverse_payment', null, 'Debit order returned unpaid'], ['closed_account_after_reversal', true, 'The debtor still owes it']]))
+    await context.close()
+  }
+
   /* ------------------------------------------------------------------ the payover run's line */
   {
     const RUN = {

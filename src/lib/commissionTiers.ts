@@ -4,6 +4,7 @@
  * it is components/companies/CommissionScaleEditor.tsx.
  */
 import { tierStart } from './commission.ts'
+import { readRand } from './money.ts'
 
 export interface Tier { upTo: string; rate: string }
 
@@ -11,7 +12,21 @@ export const money = (n: number) => n.toLocaleString('en-ZA', {
   style: 'currency', currency: 'ZAR', minimumFractionDigits: 2,
 })
 
-const amount = (v: string) => Number(v.replace(/[\s,]/g, ''))
+/**
+ * A tier's upper limit as somebody types it, or NaN where it is not an amount.
+ *
+ * THE LABEL BESIDE THE BOX WRITES A DECIMAL COMMA ("From R 100 000,01" -- en-ZA), so that is how a
+ * boundary gets typed back. This used to strip every comma as a thousands separator, which read
+ * "25 000,00" as R2 500 000: tiers that still climb, a scale that still saves, and every account
+ * under R2,5m priced on the bottom band. readRand (money.ts) is the one rule for a typed amount.
+ *
+ * NaN RATHER THAN A GUESS for anything else ("100k", "25.000"): scheduleProblems refuses a boundary
+ * that is not an amount. Saved unrefused it would be written to JSON as null, which the engine
+ * reads as "and above" -- in the middle of the scale.
+ */
+export function amount(v: string): number {
+  return readRand(v) ?? NaN
+}
 
 /** The label under a tier's row: where it starts, worked out by tierStart. */
 export function startOf(tiers: Tier[], i: number): string {

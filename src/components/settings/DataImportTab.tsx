@@ -13,7 +13,7 @@ import { readXlsx } from '../../lib/xlsx'
 import {
   buildImportPlan, countWhatAWipeWouldDelete, importRunRecord, planRows, receiptSplitLine, runAsSplit,
   tollIsUnknown, wipeTollLine,
-  IMPORT_TABLES, WIPE_TABLES, type ImportPlan, type WipeToll,
+  IMPORT_TABLES, WIPE_TABLES, type ExistingClient, type ImportPlan, type WipeToll,
 } from '../../lib/swordfishImport'
 import { SWORDFISH_CUTOVER, settledThroughDefault } from '../../lib/trustCycles'
 import {
@@ -240,6 +240,11 @@ export function DataImportTab({ forCompanyId }: { forCompanyId?: string | null }
       }
       setPhase({ step: 'Working out what would change', done: 0, total: 0 })
       await new Promise((r) => setTimeout(r, 0))
+      /* THE CLIENTS ALREADY HERE (Raptor H22): "add the clients on raptor first and then import the accounts" --
+         a client set up by hand gets its accounts, rather than a second copy of itself. See existingClients. */
+      const { data: existing, error: existingError } = await supabase.from('companies')
+        .select('id, name, code, parent_company_id, commission_bands, commission_bands_source, commission_rate')
+      if (existingError) throw new Error(`Reading the clients already in Raptor failed: ${existingError.message}`)
       setPlan(buildImportPlan(
         {
           accounts: parsed.accounts,
@@ -253,6 +258,7 @@ export function DataImportTab({ forCompanyId }: { forCompanyId?: string | null }
           ownerId, only: only.trim() || undefined, settledThrough, cleanBreak,
           /* Every user, active or not: an inactive match is flagged rather than treated as unknown. */
           clerks: users.map((u) => ({ id: u.id, name: u.name, active: u.status === 'Active', role: u.role })),
+          existingClients: (existing ?? []) as ExistingClient[],
         },
       ))
     } catch (e) {
@@ -297,6 +303,13 @@ export function DataImportTab({ forCompanyId }: { forCompanyId?: string | null }
       }
 
       if (abort.current) throw new Error(`${STOPPED} Nothing was changed.`)
+      /* A START OVER DELETES EVERY CLIENT, the ones this import was going to put accounts on included -- so the two
+         cannot be asked for together. Said before anything is written. */
+      if (wipe && plan.joinedClients.length > 0) {
+        throw new Error(`This import puts accounts on ${plan.joinedClients.length} ${plan.joinedClients.length === 1 ? 'client' : 'clients'} `
+          + `already in Raptor (${plan.joinedClients.map((j) => j.name).join(', ')}), and starting over would delete `
+          + `${plan.joinedClients.length === 1 ? 'it' : 'them'} first. Untick "Start over", or clear Staging and set the clients up again. Nothing was changed.`)
+      }
       /*
        * THE RUN IS RECORDED BEFORE ANYTHING ELSE IS WRITTEN (swordfish_import_runs): the cut-over, the
        * choice, and the receipts each way, under the same id every client, batch and account is
@@ -331,6 +344,12 @@ export function DataImportTab({ forCompanyId }: { forCompanyId?: string | null }
        * carries its id, and on ANY failure -- an insert refused, a network that dropped -- the run is taken
        * back out by `discard_import_batch`, everything else going with its account by cascade.
        */
+      /* THE PREFIX ON A JOINED CLIENT THAT HAD NO CODE, before any account is written: the case number trigger
+         reads it to keep each account's Swordfish reference as ours. Only where the code is still empty. */
+      for (const c of plan.clientCodes) {
+        const { error: e } = await supabase.from('companies').update({ code: c.code }).eq('id', c.id).is('code', null)
+        if (e) throw new Error(`Giving a client its code (${c.code}) failed: ${e.message}. Nothing was written.`)
+      }
       const STAMPED = new Set<string>(['companies', 'handovers', 'debtor_accounts'])
       let written = 0
       try {
@@ -1043,7 +1062,7 @@ function EarlierImports({ refreshKey }: { refreshKey: string | null }) {
 function PlanReview({ plan }: { plan: ImportPlan }) {
   const { stats } = plan
   const counts = useMemo(() => ([
-    { label: 'Clients', value: plan.companies.length.toLocaleString('en-ZA'), note: `${plan.companies.filter((c) => c.parent_company_id).length} as children` },
+    { label: 'Clients', value: plan.companies.length.toLocaleString('en-ZA'), note: `${plan.companies.filter((c) => c.parent_company_id).length} as children${plan.joinedClients.length ? ` · ${plan.joinedClients.length} already in Raptor` : ''}` },
     { label: 'Handover batches', value: plan.handovers.length.toLocaleString('en-ZA') },
     { label: 'Debtor accounts', value: plan.debtorAccounts.length.toLocaleString('en-ZA'), note: `${formatCurrency(stats.capital)} capital` },
     { label: 'Payments', value: plan.payments.length.toLocaleString('en-ZA'), note: `${formatCurrency(stats.paid)}${stats.paidToClient ? ` · ${stats.paidToClient} paid to client` : ''}` },

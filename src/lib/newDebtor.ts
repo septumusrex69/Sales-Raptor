@@ -10,6 +10,7 @@
  * ledger opened on a wrong capital or a wrong date is wrong in every figure it ever produces.
  */
 import { ruleRateFor, type ClientCommission } from './commissionRule.ts'
+import { sheetNumber } from './money.ts'
 
 export interface NewDebtorInput {
   /** Our reference. Optional — suggestReference proposes the next in the client's series. */
@@ -99,7 +100,7 @@ export interface Problem {
 const num = (v: string): number | null => {
   const t = v.trim()
   if (t === '') return null
-  const n = Number(t.replace(/[\s,]/g, ''))
+  const n = Number(sheetNumber(t))
   return Number.isFinite(n) ? n : null
 }
 

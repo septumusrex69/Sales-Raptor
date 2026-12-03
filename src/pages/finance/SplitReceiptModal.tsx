@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react'
 import { AlertTriangle, Check, Loader2, Plus, Search, X } from 'lucide-react'
 import { Modal, inputClass, controlClass } from '../../components/ui/Modal'
-import { rand } from '../../lib/money'
+import { rand, readRand } from '../../lib/money'
 import { formatDate } from '../../data/mockData'
 import { fetchAccounts, type DebtorAccount } from '../../lib/accountBook'
 import { splitBankLine } from '../../lib/recordPayment'
 import type { UnallocatedReceipt } from '../../lib/payover'
+import { AmountInput } from '../../components/ui/AmountInput'
 
 /**
  * ONE RECEIPT, SEVERAL DEBTORS.
@@ -48,7 +49,7 @@ export function SplitReceiptModal({ receipt, onClose, onDone }: {
     return () => { cancelled = true; clearTimeout(t) }
   }, [term])
 
-  const allocated = parts.reduce((n, p) => n + (Number(p.amount.replace(/[^\d.]/g, '')) || 0), 0)
+  const allocated = parts.reduce((n, p) => n + (readRand(p.amount) ?? 0), 0)
   /* Cents, not rands: comparing two floats for equality is how a split that looks balanced is
      refused by the database for a hundredth of a cent nobody can see. */
   const leftCents = Math.round(receipt.amount * 100) - Math.round(allocated * 100)
@@ -69,7 +70,7 @@ export function SplitReceiptModal({ receipt, onClose, onDone }: {
     try {
       await splitBankLine(receipt.id, parts.map((p) => ({
         accountId: p.account.id,
-        amount: Number(p.amount.replace(/[^\d.]/g, '')),
+        amount: readRand(p.amount) ?? 0,
       })))
       await onDone()
     } catch (e) {
@@ -99,7 +100,7 @@ export function SplitReceiptModal({ receipt, onClose, onDone }: {
                     {p.account.caseNumber} · {p.account.accountNumber}
                   </span>
                 </span>
-                <input value={p.amount} inputMode="decimal" placeholder="0.00"
+                <AmountInput value={p.amount} inputMode="decimal" placeholder="0.00"
                   onChange={(e) => setParts((all) =>
                     all.map((x, n) => (n === i ? { ...x, amount: e.target.value } : x)))}
                   className={`${controlClass} w-28 text-right tabular-nums`} />
