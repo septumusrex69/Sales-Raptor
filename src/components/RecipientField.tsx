@@ -1,4 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import type React from 'react'
 import { X } from 'lucide-react'
 import { inputClass } from './ui/Modal'
 import { supabase } from '../lib/supabase'
@@ -189,6 +190,30 @@ export function RecipientField({ value, onChange, contextual, colleagues, taken,
     setOpen(false)
   }
 
+  /*
+   * A TAP MUST TAKE THE ADDRESS ON THE iPAD (Raptor H22). Stephan, sending a section 129 from an account: "I want to
+   * CC someone ... it just doesn't put that email address in there if I click on it." A plain onClick waits for the
+   * click, and on a touchscreen the click comes LAST -- after the tap has already moved focus out of the box, the
+   * keyboard has gone down and the dialog has moved up to fill the screen (Modal follows the visual viewport). The
+   * click then lands on whatever is now under the finger, and the address is never taken. Seen in a touch browser:
+   * the tap did nothing, where a mouse click worked every time.
+   *
+   * So a touch takes on POINTER-UP, before any of that, and cancels the ghost mouse events that would follow
+   * (touchend's preventDefault); a finger that scrolled the list instead gets pointercancel and takes nothing. A
+   * mouse keeps the box focused (mousedown's preventDefault) and takes on click, and Enter on the button still works.
+   */
+  /* Which kind of pointer pressed last. NOT a time window: a clock-based guard is one a pinned clock (the tests'
+     own) or a slow device turns into a button that ignores the mouse. */
+  const lastPointer = useRef<string | null>(null)
+  const press = (act: () => void) => ({
+    onPointerDown: (e: React.PointerEvent) => { lastPointer.current = e.pointerType },
+    onPointerUp: (e: React.PointerEvent) => { if (e.pointerType !== 'mouse') act() },
+    onTouchEnd: (e: React.TouchEvent) => { if (e.cancelable) e.preventDefault() },
+    onMouseDown: (e: React.MouseEvent) => e.preventDefault(),
+    /* detail 0 is Enter or Space on the focused button; otherwise only a mouse's click, a touch having taken already. */
+    onClick: (e: React.MouseEvent) => { if (e.detail === 0 || lastPointer.current === 'mouse') act() },
+  })
+
   /* A finished address in the box becomes a chip: on a comma, a semicolon, Enter with nothing highlighted, or
      leaving the box. Anything that is not yet an address stays where it is, to be finished or corrected. */
   function commitDraft(): boolean {
@@ -303,7 +328,7 @@ export function RecipientField({ value, onChange, contextual, colleagues, taken,
                 click to the outer one — so the X would have addressed the message to exactly the
                 person somebody was trying to be rid of.
               */}
-              <button type="button" onClick={() => take(s)} className="min-w-0 flex-1 text-left">
+              <button type="button" {...press(() => take(s))} className="min-w-0 flex-1 text-left">
                 {s.name && <span className="block text-sm text-slate-800 truncate">{s.name}</span>}
                 <span className={`block truncate ${s.name ? 'text-xs text-slate-500' : 'text-sm text-slate-800'}`}>
                   {s.address}
@@ -317,7 +342,7 @@ export function RecipientField({ value, onChange, contextual, colleagues, taken,
               )}
               {!s.onRecord && !s.colleague && (
                 <button type="button" aria-label={`Forget ${s.address}`}
-                  onClick={() => { void forget(s.address) }}
+                  {...press(() => { void forget(s.address) })}
                   className="shrink-0 rounded p-1 text-slate-300 hover:bg-slate-100 hover:text-slate-600">
                   <X size={13} />
                 </button>

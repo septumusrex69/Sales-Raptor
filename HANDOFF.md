@@ -67,6 +67,21 @@ this, we're going to look at the rest of the letters."
   `SIMPLIFIED` as it moves.
 - Checks: `check-letter-demand` (44), `e2e/letter-demand` (43), `check-letters`; qa --fast green (24 447), build clean.
 
+## A Cc TAPPED ON THE iPAD NOW LANDS (Raptor · Handover 22, Stephan, 3 Dec)
+
+*"If I want to send a section 129 and I want to CC someone ... it just doesn't put that email address in there if I
+click on it."* A mouse click on a suggested address always worked; a **tap did nothing**. On a touchscreen the click
+comes last -- after focus has left the box, the keyboard has gone down and the dialog has moved -- so it landed on
+whatever was then under the finger. `RecipientField`'s `press()` now takes on **pointer-up** for touch and cancels the
+ghost mouse events; a mouse keeps focus (mousedown preventDefault) and takes on click; Enter still works. The guard is
+the pointer type, **not a time window** -- the tests pin the clock, and a time guard there swallowed every mouse click.
+`e2e/cc-tap.mjs` taps it three ways with a played iOS keyboard (fails without the fix); the harness takes `hasTouch`.
+
+**Asked and unanswered:** the email font and signature. Every send (compose and workflow, via `sendAsUser`) already
+wraps the message in `firm_settings.email_font` and appends the sender's saved signature. On 3 Dec production's font
+was Georgia and Stephan had **no signature on production**; staging had the Charter stack and an image-only signature.
+He asked for "the font that we normally use" -- which face was not said.
+
 ## SECTION 129 IN THE NEW FORMAT; QUOTES FOR LIAISONS AND SALES; PAID LETTERS OF DEMAND (Raptor · Handover 22, 3 Dec)
 
 - **Section 129, individual and company, now in the simplified format** (`section129Letter` in `letterFormat.ts`,
