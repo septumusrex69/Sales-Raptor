@@ -255,6 +255,22 @@ its Swordfish figures have not been given.
   a note or promise whose source is 'swordfish', nothing a person wrote. check-access-locks is now 67.
   Staging held ONE account when this was tested, so the guard has met no real day's work yet: if a tester reports
   "An account's figures are not changed directly", a screen writes a guarded column and I missed it.
+- **THE SIGNING PAGE WALKS THE SIGNER THROUGH THE DOCUMENT (Stephan, 3 Dec; code only, session branch, NOT on preview
+  or Main).** Of the mandate: *"now you have to read through the whole document and then sign at the bottom ... I think
+  there's room for improvement there."* Shown three ways (three short steps / sign at the top / guided through the
+  page) he chose **guided through the page**, and for the signature **draw or type, no initials box**. Built for every
+  document `/sign/:token` opens, not only the mandate. `src/lib/signingGuide.ts` holds the rules: each answer is merged
+  wrapped in three private-use characters and the drawn HTML is read for them (`slotValues` -> `slotHtml`), so the
+  shared renderer knows nothing about it; stops are in the AGREEMENT's order; Next walks one at a time and goes back
+  for a required box still empty before it reaches the signature. On the page: the document runs down the page (no
+  scrolling box), a bar is stuck to the foot of the window with Start / Back / Next and a progress bar, tapping a
+  place in the document asks for that one, the sheet is fitted to a telephone with `zoom` (never a transform), the
+  signature is Draw or Type (a typed name drawn as an image at the moment of signing), and the initials are MADE from
+  the name (`initialsOf`) instead of drawn. An acceptance (payment arrangement) is unchanged: a tick and a button.
+  No database change. `check-signing-guide` 31 (three breaks caught), `e2e/sign-mandate` 21 including a 390px
+  telephone, and four older assertions moved to the new shape (check-signing x2, check-mandate, check-arrangement-
+  accept). **Not done, ask before building:** the signed copy does not say whether the signature was drawn or typed;
+  a slot's box is `inline-block` because Charter's metrics make a plain inline box shorter than its letters.
 - **PRODUCTION HAS THE CODE REVIEW'S PARTS 1 TO 4 (3 Dec, Stephan: "Push to production", the third time).** Nine
   migrations that were staging-only -- `h22_workflow_internals_not_callable`, `h22_deactivated_is_locked_out`,
   `h22_an_account_is_not_deleted_by_whoever_asks`, `h22_account_money_is_not_typed_by_a_login`,

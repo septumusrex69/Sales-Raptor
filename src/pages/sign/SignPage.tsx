@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useParams } from 'react-router-dom'
-import { Check, Loader2, ShieldCheck } from 'lucide-react'
+import { Check, ChevronLeft, ChevronRight, Loader2, PenLine, ShieldCheck, Type } from 'lucide-react'
 import { SignaturePad } from '../../components/ui/SignaturePad'
 import {
   acceptDocument, isOpen, openSigningRequest, signDocument, SIGNING_CLOSED, type SigningRequest,
@@ -8,7 +8,10 @@ import {
 import {
   A4_LETTERHEAD, blankLetter, letterCss, letterToHtml,
 } from '../../lib/letterDocument.ts'
-import { amountOf, missingBlanks, totalOf, withFilled } from '../../lib/signingBlanks.ts'
+import { amountOf, missingBlanks, totalOf, withFilled, type Blank } from '../../lib/signingBlanks.ts'
+import {
+  guideProgress, guideStops, hasStrayMarkers, initialsOf, nextStop, SIGN_STOP, slotHtml, slotValues,
+} from '../../lib/signingGuide.ts'
 import type { SignedMark } from '../../lib/signedMark.ts'
 import { formatMoney } from '../../data/mockData'
 
@@ -34,7 +37,6 @@ export default function SignPage() {
   const [loading, setLoading] = useState(true)
   const [missing, setMissing] = useState(false)
   const [signature, setSignature] = useState<string | null>(null)
-  const [initials, setInitials] = useState<string | null>(null)
   const [name, setName] = useState('')
   /**
    * WHAT THE SIGNER TYPES INTO THE DOCUMENT'S OWN BLANKS.
@@ -130,15 +132,92 @@ export default function SignPage() {
     }
     : null
 
-  const html = useMemo(() => {
+  /*
+   * WHERE THE SIGNER IS IN THE WALK. Null before Start; a blank's key; or SIGN_STOP. A document
+   * with nothing to fill in starts on the signature -- there is nothing to be walked through, and
+   * an acceptance has only ever been a tick and a button.
+   */
+  const [stop, setStop] = useState<string | null>(null)
+  const [signMode, setSignMode] = useState<'draw' | 'type'>('draw')
+  const open = !!request && isOpen(request.state)
+
+  /*
+   * DRAWN ONCE WITH THE MARKERS IN, THEN READ FOR THEM. `raw` is the renderer's own output with
+   * each answer wrapped in its address; the stops are read off it (the order the AGREEMENT asks in)
+   * and `html` is the same string with each address turned into a place that can be pointed at.
+   * A document already answered is drawn the old way: nothing on a signed copy is a slot.
+   */
+  const raw = useMemo(() => {
     if (!request) return ''
     const doc = { ...blankLetter(), blocks: request.body }
+    const merged = withFilled({}, request.blanks, filled)
     return letterToHtml(doc, {
       filled: true,
-      values: withFilled({}, request.blanks, filled),
+      values: open ? slotValues(merged, request.blanks, filled) : merged,
       signed: mark,
     })
-  }, [request, filled, mark])
+  }, [request, filled, mark, open])
+  const stops = useMemo(
+    () => (request && open ? guideStops(request.blanks, raw) : []),
+    // The ORDER is a property of the document, not of what has been typed into it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [request, open],
+  )
+  const html = useMemo(() => {
+    if (!request || !open) return raw
+    const drawn = slotHtml(raw, request.blanks, stop)
+    /* A marker the reader would see as a box. Never expected; drawn plainly rather than shown. */
+    return hasStrayMarkers(drawn) ? drawn.replace(/[\uE000-\uE002]/g, '') : drawn
+  }, [request, open, raw, stop])
+  const progress = useMemo(
+    () => (request ? guideProgress(request.blanks, filled) : { done: 0, of: 0 }),
+    [request, filled],
+  )
+  const current = request?.blanks.find((b) => b.key === stop) ?? null
+
+  useEffect(() => {
+    if (open && stops.length === 0 && stop === null) setStop(SIGN_STOP)
+  }, [open, stops, stop])
+
+  const bodyRef = useRef<HTMLDivElement | null>(null)
+  const dockRef = useRef<HTMLDivElement | null>(null)
+  const go = useCallback((to: string) => { setProblem(null); setStop(to) }, [])
+
+  /*
+   * THE PLACE IS BROUGHT TO THE SIGNER. On each stop its slot -- or, at the end, the rule the
+   * signature goes on -- is scrolled to the middle of the window. After the paint, because the
+   * ring is drawn by the same render that changed the stop.
+   */
+  useEffect(() => {
+    if (!stop || !bodyRef.current) return
+    const target = stop === SIGN_STOP
+      ? [...bodyRef.current.querySelectorAll('.ltr-sig')].pop()
+      : bodyRef.current.querySelector(`[data-slot="${stop}"]`)
+    target?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    if (stop !== SIGN_STOP) dockRef.current?.querySelector<HTMLElement>('input, textarea')?.focus({ preventScroll: true })
+  }, [stop])
+
+  /*
+   * THE SHEET FITS THE SCREEN IT IS READ ON. It is 210mm wide and a telephone is not; it used to
+   * overflow sideways inside a box. `zoom`, not `transform: scale()` -- zoom reflows, so the sheet
+   * takes the room it is drawn in and a tap lands on the slot under the finger. Nothing is typed
+   * INTO the sheet here (the box is in the bar), which is the case CLAUDE.md's rule is about.
+   */
+  const deskRef = useRef<HTMLDivElement | null>(null)
+  const [zoom, setZoom] = useState(1)
+  useLayoutEffect(() => {
+    const desk = deskRef.current
+    if (!desk) return
+    const fit = () => {
+      const sheetPx = (page.widthMm * 96) / 25.4
+      const room = desk.clientWidth - 16
+      setZoom(room > 0 && room < sheetPx ? Math.max(0.35, room / sheetPx) : 1)
+    }
+    fit()
+    const observer = new ResizeObserver(fit)
+    observer.observe(desk)
+    return () => observer.disconnect()
+  }, [page.widthMm, request])
 
   async function submit() {
     setProblem(null)
@@ -151,6 +230,7 @@ export default function SignPage() {
     const short = request ? missingBlanks(request.blanks, filled) : []
     if (short.length > 0) {
       setProblem(`Fill in: ${short.map((b) => b.label.toLowerCase()).join(', ')}.`)
+      setStop(short[0].key)
       return
     }
     /* CONFIRM AND ACCEPT (S9) asks for no drawing and no name -- the firm: "they should just click
@@ -159,14 +239,18 @@ export default function SignPage() {
        debtor is the one link, sent to their address, being used -- signing_accept writes both the
        name it was made out to and where it was sent into the document. */
     const accepting = request?.mode === 'accept'
-    if (!accepting && !signature) { setProblem('Sign in the box before submitting.'); return }
     if (!accepting && !signer.trim()) { setProblem('Type your full name before submitting.'); return }
+    /* A TYPED SIGNATURE IS DRAWN NOW, from the name as it stands at the moment of signing, so the
+       mark on the document cannot be an earlier spelling of it. */
+    const drawnMark = accepting ? null : signMode === 'type' ? inkImage(signer.trim(), 150, true) : signature
+    if (!accepting && !drawnMark) { setProblem('Sign in the box before submitting.'); return }
+    const initialsMark = accepting ? null : inkImage(initialsOf(signer), 90, false)
     if (!agreed) { setProblem(accepting ? 'Tick the box to confirm you accept the arrangement.' : 'Tick the box to confirm you intend to sign.'); return }
     setBusy(true)
     try {
       const done = accepting
         ? await acceptDocument({ token, name: '' })
-        : await signDocument({ token, signaturePng: signature!, initialsPng: initials, name: signer, filled })
+        : await signDocument({ token, signaturePng: drawnMark!, initialsPng: initialsMark, name: signer, filled })
       /*
        * FALSE IS NOT AN ERROR. The link was already used -- a second tab, a double tap, a colleague
        * who signed first. Reloading shows the signed copy, which is the honest answer and the one
@@ -253,12 +337,22 @@ export default function SignPage() {
         instruction and is what letterCss's own `no-repeat` already does on one continuous sheet.
         See the note on `page` above for how it got here and back.
 
-        Scrolls in its own box so the signing controls below are reachable without reading to the
-        end first: a signer who has to scroll four pages to find the button concludes there is not
-        one. The grey behind it is a desk, so the paper reads as paper.
+        THE WHOLE DOCUMENT, DOWN THE PAGE, with the signing bar stuck to the foot of the window
+        (Stephan, 3 Dec). It used to scroll in a box of its own with the controls below it; the
+        guide now brings each place that needs an answer to the signer instead. The grey behind
+        it is a desk, so the paper reads as paper.
       */}
-      <div className="rounded-xl bg-slate-200/70 overflow-auto max-h-[65vh] p-4 mb-5">
-        <div className="mx-auto shadow-lg relative" style={{ width: `${page.widthMm}mm` }}>
+      <style>{SLOT_CSS}</style>
+      <div ref={deskRef} className="rounded-xl bg-slate-200/70 p-2 sm:p-4 mb-5 overflow-x-auto"
+        onClick={(e) => {
+          const slot = (e.target as HTMLElement).closest<HTMLElement>('[data-slot]')
+          if (slot?.dataset.slot) go(slot.dataset.slot)
+          else if (open && (e.target as HTMLElement).closest('.ltr-sig') && stops.every((k) => {
+            const b = request.blanks.find((x) => x.key === k)
+            return !b?.required || (filled[k] ?? '').trim() !== ''
+          })) go(SIGN_STOP)
+        }}>
+        <div className="mx-auto shadow-lg relative" style={{ width: `${page.widthMm}mm`, zoom }}>
           <style>{letterCss({ ...blankLetter(), blocks: request.body }, page)}</style>
           {/*
             ONE CONTINUOUS SHEET. `minHeight: 0` undoes letterCss's own page height, which would
@@ -282,7 +376,7 @@ export default function SignPage() {
                   style={{ height: `${page.marginBottomMm}mm`, backgroundImage: `url("${page.backgroundUrl}")`, backgroundSize: `${page.widthMm}mm ${page.heightMm}mm`, backgroundRepeat: 'no-repeat', backgroundPosition: 'bottom left' }} />
               </>
             )}
-            <div className="ltr-body relative" dangerouslySetInnerHTML={{ __html: html }} />
+            <div ref={bodyRef} className="ltr-body relative" dangerouslySetInnerHTML={{ __html: html }} />
           </div>
         </div>
       </div>
@@ -306,148 +400,110 @@ export default function SignPage() {
               "it just randomly hangs down there" put back under a different heading. */}
         </div>
       ) : (
-        <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-4">
-          {/*
-            WHAT RAPTOR COULD NOT ANSWER, ASKED OF THE PERSON WHO CAN.
-            
-            THE FIRM: "if there's any missing documentation, make provisions for that being filled
-            in by the individual completing the document." Their own acknowledgement of debt went
-            out reading "Registration number: . Domicilium: {{debtor_address}}" -- a field with
-            nothing behind it, on a document somebody was being asked to sign.
-            
-            ABOVE THE SIGNATURE, DELIBERATELY. These change the document; the signature is assent
-            to what the document then says. Typing into one of these redraws the sheet above, so
-            what is being signed is what is being read.
-          */}
-          {request.blanks.length > 0 && (
-            <div className="space-y-3">
-              <p className="text-sm font-medium text-slate-800">Please fill these in</p>
-              {request.blanks.map((b) => (
-                <label key={b.key} className="block">
-                  <span className="block text-xs text-slate-500 mb-1">
-                    {b.label}
-                    {!b.required && <span className="text-slate-400"> — optional</span>}
-                  </span>
-                  {b.kind === 'lines' ? (
-                    <textarea rows={3} value={filled[b.key] ?? ''}
-                      onChange={(e) => set(b.key, e.target.value)}
-                      className="w-full text-sm rounded-lg border border-slate-200 px-2 py-1.5" />
-                  ) : b.kind === 'choice' ? (
-                    /*
-                      A CHOICE RATHER THAN A SENTENCE. THE FIRM: "rather give the option, for
-                      example, monthly, weekly, or bi-weekly, or other, and then you can type in
-                      other." A typed frequency is forty spellings of four things, and the one that
-                      reaches an arrangement decides when the firm expects to be paid.
-                    */
-                    <div className="flex flex-wrap gap-1.5">
-                      {(b.options ?? []).map((option) => {
-                        const chosen = (filled[b.key] ?? '').trim() === option
-                          || (option === 'Other' && !!(filled[b.key] ?? '').trim()
-                              && !(b.options ?? []).includes((filled[b.key] ?? '').trim()))
-                        return (
-                          <button key={option} type="button"
-                            onClick={() => set(b.key, option === 'Other' ? '' : option)}
-                            className={`px-3 py-1.5 rounded-lg border text-sm ${chosen
-                              ? 'border-[#c9a052] bg-gold-50 text-slate-900'
-                              : 'border-slate-200 text-slate-600'}`}>
-                            {option}
-                          </button>
-                        )
-                      })}
-                      {/* "OTHER" IS A BOX, not a dead end: picking it has to leave somewhere to say
-                          what it is, or the choice is three options and a refusal. */}
-                      {!(b.options ?? []).includes((filled[b.key] ?? '').trim()) && (
-                        <input value={filled[b.key] ?? ''} aria-label={`${b.label} — other`}
-                          placeholder="Say how often"
-                          onChange={(e) => set(b.key, e.target.value)}
-                          className="flex-1 min-w-[10rem] text-sm rounded-lg border border-slate-200 px-2 py-1.5" />
-                      )}
-                    </div>
-                  ) : b.kind === 'total' ? (
-                    /*
-                      A TOTAL IS SHOWN, NOT ASKED.
-                      
-                      The firm's own form has "Total income" under three lines and "Total expenses"
-                      under eight, as boxes. A debtor who types a total that does not equal their
-                      own lines gives the firm a figure it cannot use -- and the gap between the two
-                      totals is the whole of what an affordability assessment is read for. So it
-                      adds itself up, in front of them, as they type.
-                      
-                      AND IT IS NOT AN INPUT AT ALL. Disabled would still post a value; this draws
-                      no field, so there is nothing for a browser to send and withFilled recomputes
-                      it regardless -- the one figure on this form a debtor would gain by editing.
-                    */
-                    <div className="flex items-center justify-between gap-2 rounded-lg
-                      border border-slate-200 bg-slate-50 px-2 py-1.5">
-                      <span className="text-xs text-slate-500">Worked out for you</span>
-                      <span className="text-sm font-medium tabular-nums text-slate-800">
-                        {totalOf(b, filled) === null
-                          ? '—'
-                          : formatMoney(totalOf(b, filled) ?? 0)}
-                      </span>
-                    </div>
-                  ) : b.kind === 'count' ? (
-                    /*
-                      A COUNT HAS NO RAND SIGN. The firm's own form prints "Number of instalments
-                      proposed  R ___", and a form that draws an R in front of a count is a form
-                      somebody answers in rands -- which would reach a collector as an offer to pay
-                      twelve rand.
-                    */
-                    <input type="text" inputMode="numeric" value={filled[b.key] ?? ''}
-                      placeholder="12"
-                      onChange={(e) => set(b.key, e.target.value.replace(/\D/g, '').slice(0, 3))}
-                      className="w-full text-sm rounded-lg border border-slate-200 px-2 py-1.5" />
-                  ) : b.kind === 'amount' ? (
-                    /*
-                      THE R IS DRAWN, NOT TYPED. THE FIRM: "there is an R -- some people can put R
-                      for rand and others could not. That might influence the way that the payment
-                      is captured." So the box takes digits and the rand sign is part of the form;
-                      amountOf still reads a pasted "R 1 500,00" because somebody will paste one.
-                    */
-                    <div className="flex items-center gap-2">
-                      <span className="text-sm text-slate-500">R</span>
-                      <input type="text" inputMode="decimal" value={filled[b.key] ?? ''}
-                        placeholder="0,00"
-                        onChange={(e) => set(b.key, e.target.value)}
-                        className="flex-1 text-sm rounded-lg border border-slate-200 px-2 py-1.5" />
-                      {/* SAID BACK AS A FIGURE, so a debtor sees what the firm will read. A typo is
-                          obvious here and invisible in the raw string. */}
-                      {amountOf(filled[b.key] ?? '') !== null && (
-                        <span className="text-xs text-slate-500 tabular-nums">
-                          = {formatMoney(amountOf(filled[b.key] ?? '') ?? 0)}
-                        </span>
-                      )}
-                    </div>
-                  ) : (
-                    /*
-                      A DATE PICKER FOR A DATE, on an iPad and on a telephone alike -- the first
-                      payment date is the field a debtor is most likely to write as "next Friday",
-                      which is not something the firm can diarise.
-                    */
-                    <input type={b.kind === 'date' ? 'date' : 'text'} value={filled[b.key] ?? ''}
-                      onChange={(e) => set(b.key, e.target.value)}
-                      className="w-full text-sm rounded-lg border border-slate-200 px-2 py-1.5" />
-                  )}
-                </label>
-              ))}
+        /*
+          THE BAR THAT WALKS THEM THROUGH IT (Stephan, 3 Dec -- see signingGuide.ts).
+
+          STUCK TO THE FOOT OF THE WINDOW, so the document above is the whole of what the signer
+          reads and the one thing being asked is always in the same place. It used to be a form
+          UNDER the document: nineteen boxes, two drawings, a tick and a button, met only after
+          scrolling past four pages.
+
+          ONE THING AT A TIME, AND THE DOCUMENT SHOWS WHERE. Each stop scrolls its place in the
+          agreement into view and rings it; what is typed here is drawn there as it is typed, so
+          what is being signed is still what is being read.
+        */
+        <div ref={dockRef} data-testid="sign-dock"
+          className="sticky bottom-3 z-10 rounded-xl border border-slate-200 bg-white p-4 space-y-3
+            shadow-[0_8px_30px_rgba(15,23,42,0.18)]">
+          {stops.length > 0 && (
+            <div className="flex items-center gap-3">
+              <div className="h-1.5 flex-1 rounded-full bg-slate-100 overflow-hidden">
+                <div className="h-full rounded-full bg-[#c9a052] transition-[width]"
+                  style={{ width: `${progress.of === 0 ? 100 : Math.round((progress.done / progress.of) * 100)}%` }} />
+              </div>
+              <span className="text-[11px] text-slate-500 tabular-nums" data-testid="sign-progress">
+                {progress.done} of {progress.of} filled in
+              </span>
             </div>
           )}
+
+          {stop === null && (
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <p className="text-sm text-slate-700">
+                {progress.of > progress.done
+                  ? `There ${progress.of - progress.done === 1 ? 'is 1 thing' : `are ${progress.of - progress.done} things`} to fill in, then your signature. We will take you to each one.`
+                  : 'Check the details in the document, then sign.'}
+              </p>
+              <button type="button" onClick={() => go(nextStop(stops, request.blanks, filled, null))}
+                className="inline-flex items-center gap-1.5 text-sm font-medium px-4 py-2 rounded-lg bg-navy-900 text-white">
+                Start <ChevronRight size={15} />
+              </button>
+            </div>
+          )}
+
+          {current && (
+            <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); go(nextStop(stops, request.blanks, filled, current.key)) }}>
+              <BlankField b={current} filled={filled} set={set} />
+              <div className="flex items-center justify-between gap-2">
+                <button type="button" disabled={stops.indexOf(current.key) === 0}
+                  onClick={() => go(stops[stops.indexOf(current.key) - 1])}
+                  className="inline-flex items-center gap-1 text-sm px-3 py-2 rounded-lg border border-slate-200 text-slate-600 disabled:opacity-40">
+                  <ChevronLeft size={15} /> Back
+                </button>
+                <span className="text-[11px] text-slate-400">
+                  {stops.indexOf(current.key) + 1} of {stops.length}
+                  {!current.required && ' · optional'}
+                </span>
+                <button type="submit"
+                  className="inline-flex items-center gap-1.5 text-sm font-medium px-4 py-2 rounded-lg bg-navy-900 text-white">
+                  Next <ChevronRight size={15} />
+                </button>
+              </div>
+            </form>
+          )}
+
+          {stop === SIGN_STOP && (<>
           {request?.mode !== 'accept' && (<>
-          <SignaturePad label="Your signature" onChange={setSignature} />
           {/*
-            INITIALS ARE THEIR OWN MARK, at the firm's request: "make space for where there can be
-            signatures like at the bottom of the pages for initials and stuff". A page initial is
-            not a small signature -- it is what somebody puts on every page to say they read that
-            page -- so it is captured separately and drawn on each page rather than scaled down.
+            DRAW IT OR TYPE IT, AND ONE BOX INSTEAD OF TWO (Stephan, 3 Dec). A finger on a
+            telephone draws a poor signature and some people will not try; a typed name set as a
+            signature is the alternative every signing service offers. The mark is still an image
+            on the document either way, and the name is still typed -- ECTA s13's two limbs.
+
+            THE INITIALS ARE NOT ASKED FOR. They were a second drawing, "these go at the foot of
+            every page"; they are now made from the name (initialsOf), which is what initials are.
           */}
-          <SignaturePad label="Your initials — these go at the foot of every page" height={110}
-            onChange={setInitials} />
+          <div className="flex items-center gap-1.5" role="tablist" aria-label="How to sign">
+            {(['draw', 'type'] as const).map((m) => (
+              <button key={m} type="button" role="tab" aria-selected={signMode === m}
+                onClick={() => setSignMode(m)}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-sm ${signMode === m
+                  ? 'border-[#c9a052] bg-gold-50 text-slate-900' : 'border-slate-200 text-slate-600'}`}>
+                {m === 'draw' ? <PenLine size={14} /> : <Type size={14} />}
+                {m === 'draw' ? 'Draw' : 'Type'}
+              </button>
+            ))}
+          </div>
+          {signMode === 'draw' ? (
+            <SignaturePad label="Your signature" height={130} onChange={setSignature} />
+          ) : (
+            <div>
+              <span className="text-xs font-medium text-slate-600">Your signature</span>
+              <div data-testid="sign-typed" className="mt-1 rounded-lg border-2 border-dashed border-slate-300 bg-white
+                h-[130px] flex items-center justify-center px-4 overflow-hidden">
+                <span style={{ fontFamily: SCRIPT, fontStyle: 'italic', fontSize: 40, lineHeight: 1 }}
+                  className={signer.trim() ? 'text-slate-900 whitespace-nowrap' : 'text-slate-400 text-sm not-italic'}>
+                  {signer.trim() || 'Type your full name and it is set here'}
+                </span>
+              </div>
+            </div>
+          )}
           </>)}
 
-{!asksSignatory && request?.mode !== 'accept' && (
+{(!asksSignatory || signMode === 'type') && request?.mode !== 'accept' && (
           <label className="block">
-            <span className="text-xs font-medium text-slate-600">Your full name</span>
-            <input value={name} onChange={(e) => setName(e.target.value)}
+            <span className="text-xs font-medium text-slate-600">{asksSignatory ? 'Name of the person signing' : 'Your full name'}</span>
+            <input value={signer} onChange={(e) => (asksSignatory ? set(SIGNATORY, e.target.value) : setName(e.target.value))}
               placeholder="As it appears on your ID"
               className="mt-1 w-full text-sm rounded-lg border border-slate-200 px-3 py-2" />
             {/*
@@ -474,6 +530,12 @@ export default function SignPage() {
           {problem && <p className="text-sm text-negative-700">{problem}</p>}
 
           <div className="flex items-center gap-2">
+            {stops.length > 0 && (
+              <button type="button" onClick={() => go(stops[stops.length - 1])}
+                className="inline-flex items-center gap-1 text-sm px-3 py-2 rounded-lg border border-slate-200 text-slate-600">
+                <ChevronLeft size={15} /> Back
+              </button>
+            )}
             <button type="button" onClick={() => void submit()} disabled={busy}
               className="inline-flex items-center gap-1.5 text-sm font-medium px-4 py-2 rounded-lg
                 bg-navy-900 text-white disabled:opacity-50">
@@ -482,6 +544,7 @@ export default function SignPage() {
             </button>
             <span className="text-[11px] text-slate-400">{request?.mode === 'accept' ? 'It can only be accepted once.' : 'It can only be signed once.'}</span>
           </div>
+          </>)}
         </div>
       )}
     </Shell>
@@ -489,6 +552,174 @@ export default function SignPage() {
 }
 
 /** The page's own frame. Nothing from the app's shell: a signer is not a user. See the header. */
+/**
+ * ONE BOX, FOR ONE THING THE DOCUMENT COULD NOT ANSWER.
+ *
+ * THE FIRM: "if there's any missing documentation, make provisions for that being filled in by the
+ * individual completing the document." These used to be one long list under the document; the
+ * guide now shows them one at a time. Typing into one redraws the sheet above, so what is being
+ * signed is what is being read.
+ */
+/** A script face every device has one of. A typed signature is drawn in it, here and on the document. */
+const SCRIPT = "'Snell Roundhand', 'Segoe Script', 'Bradley Hand', 'Brush Script MT', 'Apple Chancery', cursive"
+
+/**
+ * WORDS AS AN IMAGE: a typed signature, and the initials for the foot of every page.
+ *
+ * A PNG, because that is what a drawn signature is and everything downstream -- the signed copy,
+ * the PDF, the stamp -- takes one image and does not care how it was made. Sized to the text, with
+ * the type shrunk until a long name fits rather than cut off at the edge.
+ */
+function inkImage(text: string, height: number, script: boolean): string | null {
+  if (!text.trim()) return null
+  const canvas = document.createElement('canvas')
+  const ratio = 2
+  const width = 600
+  canvas.width = width * ratio
+  canvas.height = height * ratio
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return null
+  ctx.scale(ratio, ratio)
+  let size = Math.round(height * 0.5)
+  const face = (px: number) => (script ? `italic ${px}px ${SCRIPT}` : `600 ${px}px Georgia, 'Times New Roman', serif`)
+  ctx.font = face(size)
+  while (size > 14 && ctx.measureText(text).width > width - 40) { size -= 2; ctx.font = face(size) }
+  ctx.fillStyle = '#0f172a'
+  ctx.textBaseline = 'middle'
+  ctx.fillText(text, 20, height / 2)
+  return canvas.toDataURL('image/png')
+}
+
+/**
+ * A PLACE IN THE DOCUMENT THAT WANTS AN ANSWER. Gold where it is still empty, quiet once it is
+ * answered, ringed while it is the one being asked. Scoped under `.ltr-body` and never part of
+ * letterCss: these exist on the signing page's own copy and nowhere else.
+ */
+const SLOT_CSS = `
+/* INLINE-BLOCK, because Charter's own ascent and descent make an inline box two thirds the height
+   of its letters: the outline of a plain inline span ran through the middle of the words. */
+.ltr-body .sign-slot { cursor: pointer; display: inline-block; max-width: 100%; vertical-align: baseline; line-height: 1.35; border-radius: 2px; padding: 0 1.2mm; }
+.ltr-body .sign-slot.is-empty { background: #fdf3d7; color: #8a6a1c; font-style: italic; outline: 1px dashed #c9a052; }
+.ltr-body .sign-slot.is-empty.is-optional { background: #f1f5f9; color: #64748b; outline-color: #cbd5e1; }
+.ltr-body .sign-slot.is-answered { background: #f6f8fb; }
+.ltr-body .sign-slot.is-active { outline: 2px solid #0f172a; outline-offset: 1px; background: #fff7df; }
+`
+
+function BlankField({ b, filled, set }: {
+  b: Blank
+  filled: Record<string, string>
+  set: (key: string, value: string) => void
+}) {
+  return (
+    <label className="block" data-testid="sign-field">
+      <span className="block text-xs text-slate-500 mb-1">
+        {b.label}
+        {!b.required && <span className="text-slate-400"> — optional</span>}
+      </span>
+      {b.kind === 'lines' ? (
+        <textarea rows={3} value={filled[b.key] ?? ''}
+          onChange={(e) => set(b.key, e.target.value)}
+          className="w-full text-sm rounded-lg border border-slate-200 px-2 py-1.5" />
+      ) : b.kind === 'choice' ? (
+        /*
+          A CHOICE RATHER THAN A SENTENCE. THE FIRM: "rather give the option, for
+          example, monthly, weekly, or bi-weekly, or other, and then you can type in
+          other." A typed frequency is forty spellings of four things, and the one that
+          reaches an arrangement decides when the firm expects to be paid.
+        */
+        <div className="flex flex-wrap gap-1.5">
+          {(b.options ?? []).map((option) => {
+            const chosen = (filled[b.key] ?? '').trim() === option
+              || (option === 'Other' && !!(filled[b.key] ?? '').trim()
+                  && !(b.options ?? []).includes((filled[b.key] ?? '').trim()))
+            return (
+              <button key={option} type="button"
+                onClick={() => set(b.key, option === 'Other' ? '' : option)}
+                className={`px-3 py-1.5 rounded-lg border text-sm ${chosen
+                  ? 'border-[#c9a052] bg-gold-50 text-slate-900'
+                  : 'border-slate-200 text-slate-600'}`}>
+                {option}
+              </button>
+            )
+          })}
+          {/* "OTHER" IS A BOX, not a dead end: picking it has to leave somewhere to say
+              what it is, or the choice is three options and a refusal. */}
+          {!(b.options ?? []).includes((filled[b.key] ?? '').trim()) && (
+            <input value={filled[b.key] ?? ''} aria-label={`${b.label} — other`}
+              placeholder="Say how often"
+              onChange={(e) => set(b.key, e.target.value)}
+              className="flex-1 min-w-[10rem] text-sm rounded-lg border border-slate-200 px-2 py-1.5" />
+          )}
+        </div>
+      ) : b.kind === 'total' ? (
+        /*
+          A TOTAL IS SHOWN, NOT ASKED.
+          
+          The firm's own form has "Total income" under three lines and "Total expenses"
+          under eight, as boxes. A debtor who types a total that does not equal their
+          own lines gives the firm a figure it cannot use -- and the gap between the two
+          totals is the whole of what an affordability assessment is read for. So it
+          adds itself up, in front of them, as they type.
+          
+          AND IT IS NOT AN INPUT AT ALL. Disabled would still post a value; this draws
+          no field, so there is nothing for a browser to send and withFilled recomputes
+          it regardless -- the one figure on this form a debtor would gain by editing.
+        */
+        <div className="flex items-center justify-between gap-2 rounded-lg
+          border border-slate-200 bg-slate-50 px-2 py-1.5">
+          <span className="text-xs text-slate-500">Worked out for you</span>
+          <span className="text-sm font-medium tabular-nums text-slate-800">
+            {totalOf(b, filled) === null
+              ? '—'
+              : formatMoney(totalOf(b, filled) ?? 0)}
+          </span>
+        </div>
+      ) : b.kind === 'count' ? (
+        /*
+          A COUNT HAS NO RAND SIGN. The firm's own form prints "Number of instalments
+          proposed  R ___", and a form that draws an R in front of a count is a form
+          somebody answers in rands -- which would reach a collector as an offer to pay
+          twelve rand.
+        */
+        <input type="text" inputMode="numeric" value={filled[b.key] ?? ''}
+          placeholder="12"
+          onChange={(e) => set(b.key, e.target.value.replace(/\D/g, '').slice(0, 3))}
+          className="w-full text-sm rounded-lg border border-slate-200 px-2 py-1.5" />
+      ) : b.kind === 'amount' ? (
+        /*
+          THE R IS DRAWN, NOT TYPED. THE FIRM: "there is an R -- some people can put R
+          for rand and others could not. That might influence the way that the payment
+          is captured." So the box takes digits and the rand sign is part of the form;
+          amountOf still reads a pasted "R 1 500,00" because somebody will paste one.
+        */
+        <div className="flex items-center gap-2">
+          <span className="text-sm text-slate-500">R</span>
+          <input type="text" inputMode="decimal" value={filled[b.key] ?? ''}
+            placeholder="0,00"
+            onChange={(e) => set(b.key, e.target.value)}
+            className="flex-1 text-sm rounded-lg border border-slate-200 px-2 py-1.5" />
+          {/* SAID BACK AS A FIGURE, so a debtor sees what the firm will read. A typo is
+              obvious here and invisible in the raw string. */}
+          {amountOf(filled[b.key] ?? '') !== null && (
+            <span className="text-xs text-slate-500 tabular-nums">
+              = {formatMoney(amountOf(filled[b.key] ?? '') ?? 0)}
+            </span>
+          )}
+        </div>
+      ) : (
+        /*
+          A DATE PICKER FOR A DATE, on an iPad and on a telephone alike -- the first
+          payment date is the field a debtor is most likely to write as "next Friday",
+          which is not something the firm can diarise.
+        */
+        <input type={b.kind === 'date' ? 'date' : 'text'} value={filled[b.key] ?? ''}
+          onChange={(e) => set(b.key, e.target.value)}
+          className="w-full text-sm rounded-lg border border-slate-200 px-2 py-1.5" />
+      )}
+    </label>
+  )
+}
+
 function Shell({ children, wide }: { children: React.ReactNode; wide?: boolean }) {
   return (
     <div className="min-h-screen bg-slate-50 px-4 py-8">

@@ -59,7 +59,7 @@ ok('...callable by the debtor, who is not signed in', /grant execute on function
 const doc2 = sql.slice(sql.lastIndexOf('create or replace function public.signing_document('))
 ok('the page is told the mode', /r\.mode/.test(doc2.slice(0, doc2.indexOf('$$;'))))
 const page = strip(read('src/pages/sign/SignPage.tsx'))
-ok('the page asks no drawing on an acceptance', /request\?\.mode !== 'accept' && \(<>\s*<SignaturePad/.test(page))
+ok('the page asks no drawing on an acceptance', /request\?\.mode !== 'accept' && \(<>[\s\S]{0,1400}?<SignaturePad/.test(page) && (page.match(/<SignaturePad/g) ?? []).length === 1)
 ok('...asks no name, and calls signing_accept, then the copy-and-charge route', /\? await acceptDocument\(\{ token, name: '' \}\)/.test(page) && /if \(!accepting && !signer\.trim\(\)\)/.test(page) && /\/api\/email\/signed-copy/.test(page))
 
 /* ---------- the charge ---------- */
