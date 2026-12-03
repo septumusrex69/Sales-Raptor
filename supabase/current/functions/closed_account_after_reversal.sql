@@ -16,6 +16,9 @@ declare
   v_was text;
   v_withdrawn integer := 0;
   v_removed integer := 0;
+  v_default numeric;
+  v_liaison uuid;
+  v_client text;
 begin
   if not public.has_capability('payment.reverse') then
     raise exception 'You are not allowed to reverse a payment.' using errcode = '42501';
@@ -65,10 +68,38 @@ begin
      where t.company_id = v_a.company_id and t.related_to_label = v_a.case_number
        and t.title like 'Remove the credit bureau listing on %'
        and t.status = 'Completed' and (v_a.ended_at is null or t.completed_at >= v_a.ended_at);
+    /* A SETTLEMENT WHOSE PAYMENT BOUNCED IS A PAYMENT DEFAULT (Stephan, 3 Dec): "A settlement whose payment bounced
+       should read payment default, and it should be back ... the client needs to be informed: there was a
+       settlement, the proposal was offered, he defaulted on the settlement." The account was closed as settled
+       because the settlement was paid; it is not paid any more, so the offer is closed as defaulted -- not put
+       back to approved, which would let a collector quote a figure the debtor has already failed to pay -- and
+       the full balance is owing again. Somebody is given the job of telling the client: the liaison, or whoever
+       put the account back where the client has none. The email itself is written from the Settlement card. */
+    if v_a.ended_as = 'settled' then
+      with d as (
+        update public.account_settlements s
+           set status = 'defaulted', closed_by = auth.uid(), closed_at = public.raptor_now(),
+               closed_reason = 'Payment default: a payment towards it was reversed (' || v_why || ')'
+         where s.account_id = p_account and s.status = 'paid'
+        returning s.amount)
+      select max(amount) into v_default from d;
+      if v_default is not null then
+        select c.name, p.id into v_client, v_liaison
+          from public.companies c left join public.profiles p on p.name = c.liaison
+         where c.id = v_a.company_id;
+        insert into public.tasks (title, type, status, priority, owner_id, due_date, company_id, related_to_label)
+        values ('Tell ' || coalesce(v_client, 'the client') || ' the settlement on ' || coalesce(v_a.case_number, 'this account')
+                  || ' was not honoured - payment default',
+                'Admin', 'Not Started', 'High', coalesce(v_liaison, auth.uid()), public.raptor_today() + 1,
+                v_a.company_id, coalesce(v_a.case_number, 'Account'));
+      end if;
+    end if;
     insert into public.account_notes (account_id, body, source, author_name, created_by)
     values (p_account,
       'Put back by ' || coalesce(v_me, 'finance') || ' after a payment was reversed: ' || v_why
         || '. It had been closed as ' || v_was || '. It is on nobody''s desk until it is given out.'
+        || case when v_default is not null then ' The settlement of R' || to_char(v_default, 'FM999999990.00')
+             || ' is a payment default: the full balance is owing again and the client is to be told.' else '' end
         || case when v_withdrawn > 0 then ' The task to remove the credit bureau listing was withdrawn: the listing stands.' else '' end
         || case when v_removed > 0 then ' The credit bureau listing was ALREADY REMOVED after the close: it has to be listed again by hand.' else '' end,
       'system', v_me, auth.uid());

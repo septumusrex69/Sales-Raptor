@@ -34,7 +34,7 @@ import { AmountInput } from '../ui/AmountInput'
  * refusal is the database's, and this panel only spares somebody the trip.
  */
 export function SettlementPanel({
-  accountId, settlement, balance, open, canApprove, canClose, userId, nameOf, onChange, onSendProposal,
+  accountId, settlement, balance, open, canApprove, canClose, userId, nameOf, onChange, onSendProposal, onTellClientDefault,
 }: {
   accountId: string
   settlement: Settlement | null
@@ -55,6 +55,8 @@ export function SettlementPanel({
    * panel hands it the offer and the engine's figures and the page draws and attaches the letter.
    */
   onSendProposal?: (s: Settlement, b: SettlementBreakdown) => Promise<void>
+  /** Open a message to the CLIENT saying the settlement was not honoured (Stephan, 3 Dec). */
+  onTellClientDefault?: (s: Settlement) => void
 }) {
   const [dialog, setDialog] = useState<'propose' | 'approve' | 'declined' | 'withdrawn' | 'settle' | null>(null)
   const s = settlement
@@ -90,6 +92,21 @@ export function SettlementPanel({
               {s.closedAt ? ` on ${formatDate(s.closedAt)}` : ''}
               {s.closedReason ? ` — ${s.closedReason}` : ''}
             </p>
+          )}
+          {/* PAYMENT DEFAULT (Stephan, 3 Dec): the client approved it, the debtor's payment was reversed, and "the
+              client needs to be informed". The card says what it means for the balance and offers the message. */}
+          {s?.state === 'defaulted' && (
+            <div data-testid="settlement-defaulted" className="mb-2 rounded-lg border border-[var(--c-rust)]/30 bg-[var(--c-rust)]/5 px-3 py-2">
+              <p className="text-xs font-medium text-[var(--c-rust-deep)]">
+                Payment default. The settlement was not honoured, so the full balance is owing again.
+              </p>
+              {onTellClientDefault && (
+                <button type="button" data-testid="settlement-tell-client" onClick={() => onTellClientDefault(s)}
+                  className="mt-1 text-xs font-medium text-[var(--c-steel)] hover:underline">
+                  Tell the client
+                </button>
+              )}
+            </div>
           )}
           {open && (
             <>

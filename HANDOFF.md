@@ -165,6 +165,23 @@ its Swordfish figures have not been given.
   later than today). A failure there does not undo the import: it says the openings were not set and where to set
   them. The Trust settings screen stays, for a fresher report and for the list of what was held back.
   e2e/swordfish-import +7 (50).
+- **A SETTLEMENT WHOSE PAYMENT BOUNCED READS "PAYMENT DEFAULT" (Stephan, 3 Dec; staging only).** *"A settlement whose
+  payment bounced should read payment default, and it should be back ... the client needs to be informed."* Migration
+  `h22_settlement_payment_default`: a stored status `defaulted` (never back to `approved`, which would let somebody
+  quote a figure the debtor already failed to pay). Putting a SETTLED account back after a reversal closes the
+  settlement so, says so in the note, and gives the liaison (or whoever put it back) a task to tell the client. The
+  Settlement card says "Payment default ... the full balance is owing again" with **Tell the client**, which opens
+  the compose box to the client with `settlementDefaultMessage`. The client's report words it too, and the position
+  is Broken arrangement, as a lapse is. check-closed-after-reversal 31.
+- **THE CREDIT BUREAU LISTS ARE ASKED FOR AND NOT BUILT (Stephan, 3 Dec) -- CORINDA WILL BUILD THEM, not this session.**
+  The shape he agreed: one screen, Credit bureau, under Collections, tabs "To come off" and "To be listed", a Done tick per
+  monthly batch; to be listed = an arrangement with two instalments missed in a row, or no payment for 60 days after the
+  final notice period, and never listed automatically -- a person approves the list. Monthly: an Excel sheet of every account
+  paid up that month, emailed to one of the firm's addresses, so the listings are taken off in one sitting, and a tick
+  per batch once it is done -- this replaces relying on the per-account task, which a client with no liaison never
+  gets. And a list of people TO BE listed, weekly or monthly; his first thoughts on the rule: no payment for 60 days,
+  or two missed instalments ("something like that"). Not decided: the sheet's columns, the address, the listing rule,
+  where the screen lives.
 - **TWO LOOSE ENDS OF THE REVIEW, ON STAGING ONLY (3 Dec; production waits for Stephan's word).**
   (1) `h22_left_to_take_knows_the_opening`: the `account_money_position` view ("What is left to take") counts what
   Swordfish took -- interest, fees, and the receipt fees it charged as an item 9 line -- so the panel and

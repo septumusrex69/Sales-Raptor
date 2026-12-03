@@ -511,7 +511,7 @@
   {
    "name": "closed_account_after_reversal",
    "args": "p_account uuid, p_put_back boolean, p_reason text",
-   "md5": "b9a092ea57cc577bc44d1c82a976727b"
+   "md5": "37d1eca0f10afdf552db45be023372f0"
   },
   {
    "name": "collections_by_payover",
