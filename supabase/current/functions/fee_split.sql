@@ -9,6 +9,9 @@ CREATE OR REPLACE FUNCTION public.fee_split(p_account uuid, p_exclude_payment uu
  STABLE SECURITY DEFINER
  SET search_path TO 'public'
 AS $function$
+  /* FEES ARE ORDERED ON THE FIRM'S DAY (Raptor H22, finance review 3 Dec). `date(incurred_at)` is the UTC day, so a
+     fee raised between midnight and 02:00 in Johannesburg was filed under the day before -- ahead of a payment it came
+     after. The new receipt fee is dated at the firm's midnight for the same reason. */
   with room as (select public.in_duplum_cost_room(p_account, p_interest_pending) as mm),
   fee_rows as (
     select 0 as sk, f.id, f.incurred_at,
@@ -22,7 +25,7 @@ AS $function$
                is distinct from p_exclude_payment)
     union all
     select 1, '00000000-0000-0000-0000-000000000000'::uuid,
-           coalesce(p_new_fee_day, public.raptor_today())::timestamptz,
+           (coalesce(p_new_fee_day, public.raptor_today())::timestamp at time zone 'Africa/Johannesburg'),
            true, greatest(coalesce(p_new_fee_incl, 0), 0), true
   ),
   roomed as (
@@ -31,7 +34,7 @@ AS $function$
               rule"). It is ordered after every standing fee on or before its day, so raised_before for it is
               exactly the room payment_split measured; what does not fit is rf_cant, the in duplum amount. */
            coalesce(sum(case when r.stands and r.sk = 0 then r.incl else 0 end)
-             over (order by date(r.incurred_at), r.sk, r.incurred_at, r.id
+             over (order by (r.incurred_at at time zone 'Africa/Johannesburg')::date, r.sk, r.incurred_at, r.id
                    rows between unbounded preceding and 1 preceding), 0) as raised_before
       from fee_rows r
   ),
@@ -44,7 +47,7 @@ AS $function$
   ),
   ordered as (
     select p.*,
-           coalesce(sum(p.can) over (order by date(p.incurred_at), p.sk, p.incurred_at, p.id
+           coalesce(sum(p.can) over (order by (p.incurred_at at time zone 'Africa/Johannesburg')::date, p.sk, p.incurred_at, p.id
                                      rows between unbounded preceding and 1 preceding), 0)
              as settled_before
       from payable p

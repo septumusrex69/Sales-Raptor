@@ -223,12 +223,17 @@ its Swordfish figures have not been given.
 - **The account PAGE still works its own balance** (computeBalance: capital + interest + fees - payments). Where
   Swordfish's figures and that arithmetic differ, the page and the engine will differ by the same amount. That is
   the "one calculation" item, and it can now be done: the engine's figure is right once an opening is set.
-- `account_money_position` (the "What is left to take" panel) does not know about the opening yet.
+- ~~`account_money_position` does not know about the opening yet~~ -- done 3 Dec, `h22_left_to_take_knows_the_opening`.
+- **Read and found deliberate (3 Dec):** a payment MOVED from the debtor's other account is never matched to a
+  settlement and carries no receipt fee -- it is an overpayment already split once there (`payment_split`'s own comment).
 
-**Smaller, not done:** `fee_split` / `payment_split` still order fees on `date(incurred_at)` (UTC); `fee_split` is
-granted to every signed-in user with no capability check; the dead marginal-band path in `allocate_payment` /
-`finance_commission`; `account_commission_rate` and `ruleRateFor` answer differently for a banded client's account with no
-capital handed over.
+**Smaller -- three of the four DONE 3 Dec (staging only, migration `h22_fees_on_the_firm_day`):** `fee_split` /
+`payment_split` read a fee's day in Johannesburg, not UTC (a fee raised at 00:30 the day after a payment had taken that
+payment's whole receipt fee: R0.00 where R92.00 was due, rolled back); `fee_split` is no longer granted to every login;
+and the account's commission label (`accountRate`) shows what `account_commission_rate` charges -- the client's flat rate
+where no band applies -- instead of "No rate set". **Left alone on purpose:** the dead marginal-band path in
+`allocate_payment` / `finance_commission` -- removing it means rewriting the engine's largest function for no change in
+any figure.
 
 **SECOND PASS OF THE REVIEW (2 Dec) -- ON STAGING AND THIS BRANCH (`claude/inspiring-fermat-n9dlew`), NOT ON PRODUCTION, NOT ON
 `Main`** (Stephan, 2 Dec: "We'll push to main later"). Production needs `h22_money_is_held_while_it_is_written`,

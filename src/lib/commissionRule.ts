@@ -125,12 +125,28 @@ export function accountRate(input: {
     return { rate: r, label, offRule, ruleRate }
   }
 
+  /*
+   * WHAT THE ENGINE CHARGES, NOT A SECOND OPINION (Raptor H22, finance review 3 Dec). account_commission_rate is
+   * coalesce(the account's own rate, the client's band for this capital, the client's flat rate): where no band
+   * applies -- no capital handed over, or capital above every band -- a payment is split at the FLAT rate. This said
+   * "No rate set" for exactly those accounts while their payments were charged commission. ruleRateFor is left as it
+   * is: it decides what a NEW account is stamped with, and stamping the flat rate would outrank the band the day the
+   * capital is filled in.
+   */
   const bands = client.commissionBands ?? []
-  if (bands.length > 0 && rule !== undefined) {
-    const i = bands.findIndex((b) => b.upTo === null || (input.capitalHandedOver ?? 0) <= b.upTo)
-    return { rate: rule, label: `${pct(rule)} — band ${bandWords(bands, i).split(' · ')[0]}`, offRule: false, ruleRate }
+  const capital = input.capitalHandedOver
+  const i = bands.length > 0 && capital !== null && capital !== undefined
+    ? bands.findIndex((b) => b.upTo === null || capital <= b.upTo) : -1
+  if (i >= 0) {
+    const r = bands[i].rate
+    return { rate: r, label: `${pct(r)} — band ${bandWords(bands, i).split(' · ')[0]}`, offRule: false, ruleRate }
   }
-  if (rule !== undefined) return { rate: rule, label: `${pct(rule)} — client flat rate`, offRule: false, ruleRate }
+  if (client.commissionRate !== null && client.commissionRate !== undefined) {
+    const r = client.commissionRate
+    const why = bands.length === 0 ? ''
+      : capital === null || capital === undefined ? ' (no band applies: no capital handed over)' : ' (no band applies to this capital)'
+    return { rate: r, label: `${pct(r)} — client flat rate${why}`, offRule: false, ruleRate }
+  }
   if (ruleKind(client) === 'scale_without_bands') {
     return { rate: null, label: 'No rate — the client is on a scale whose boundaries are not captured', offRule: false, ruleRate }
   }

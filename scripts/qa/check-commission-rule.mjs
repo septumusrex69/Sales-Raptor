@@ -139,5 +139,19 @@ check('a captured scale is not refused', handoverRateBlock('Kestrel', KESTREL), 
   check('a flat rate over a scale must be confirmed', /This replaces a \{scaleSize\}-tier scale with a flat rate/.test(modal), true)
 }
 
+/* Raptor H22, 3 Dec: the label is what account_commission_rate charges -- coalesce(account, band, client flat rate). */
+{
+  const banded = { commissionRate: 0.25, commissionBands: [{ upTo: 10000, rate: 0.3 }, { upTo: 50000, rate: 0.2 }], commissionTiers: null }
+  const noCap = accountRate({ accountRate: null, capitalHandedOver: null, imported: false, client: banded })
+  check('a banded client\'s account with no capital is charged the flat rate, and says why', [noCap.rate, noCap.label],
+    [0.25, '25% — client flat rate (no band applies: no capital handed over)'])
+  const above = accountRate({ accountRate: null, capitalHandedOver: 90000, imported: false, client: banded })
+  check('...and capital above every band, likewise', [above.rate, /no band applies to this capital/.test(above.label)], [0.25, true])
+  check('...a band that applies still wins', accountRate({ accountRate: null, capitalHandedOver: 20000, imported: false, client: banded }).rate, 0.2)
+  check('...and with no flat rate either, there is no rate', accountRate({ accountRate: null, capitalHandedOver: null, imported: false,
+    client: { ...banded, commissionRate: null } }).rate, null)
+  check('what a NEW account is stamped with is unchanged: nothing, until the capital is known', ruleRateFor(banded, null), undefined)
+}
+
 console.log(`\n${passed} passed, ${failed} failed`)
 process.exit(failed ? 1 : 0)

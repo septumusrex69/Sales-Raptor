@@ -68830,3 +68830,132 @@ begin
       'system', v_me, auth.uid());
   end if;
 end $$;
+
+-- ============================================================================================
+-- Raptor H22 (migration h22_fees_on_the_firm_day, staging 3 Dec) -- THE ENGINE READS A FEE'S DAY IN JOHANNESBURG.
+-- Finance review: fee_split and payment_split read date(incurred_at), the UTC day; everything else in the engine reads
+-- the firm's day. And fee_split was granted to every signed-in user as security definer with no capability check, so
+-- any login could read any account's fee totals; nothing in the browser calls it (allocate_payment and
+-- preview_allocation do, as its owner), so the grant goes.
+-- ============================================================================================
+create or replace function public.fee_split(p_account uuid, p_exclude_payment uuid, p_new_fee_incl numeric, p_new_fee_day date, p_taken_before numeric, p_to_costs numeric, p_interest_pending numeric DEFAULT 0)
+returns TABLE(rf_total numeric, rf_cant numeric, rf_retained numeric, to_receipt_fees numeric, fees_total numeric, fees_cant numeric, fees_retained numeric, to_fees numeric)
+language sql
+stable security definer
+set search_path to 'public'
+as $$
+  /* FEES ARE ORDERED ON THE FIRM'S DAY (Raptor H22, finance review 3 Dec). `date(incurred_at)` is the UTC day, so a
+     fee raised between midnight and 02:00 in Johannesburg was filed under the day before -- ahead of a payment it came
+     after. The new receipt fee is dated at the firm's midnight for the same reason. */
+  with room as (select public.in_duplum_cost_room(p_account, p_interest_pending) as mm),
+  fee_rows as (
+    select 0 as sk, f.id, f.incurred_at,
+           (f.counts_toward_fee_cap is not true) as is_receipt,
+           f.amount_excl_vat + coalesce(f.vat_amount, 0) as incl,
+           (public.fee_stands(f.cancelled_at, f.legacy_name) and f.billed is not false) as stands
+      from public.account_fees_net f
+     where f.account_id = p_account
+       and (p_exclude_payment is null
+            or coalesce(f.payment_id, '00000000-0000-0000-0000-000000000000'::uuid)
+               is distinct from p_exclude_payment)
+    union all
+    select 1, '00000000-0000-0000-0000-000000000000'::uuid,
+           (coalesce(p_new_fee_day, public.raptor_today())::timestamp at time zone 'Africa/Johannesburg'),
+           true, greatest(coalesce(p_new_fee_incl, 0), 0), true
+  ),
+  roomed as (
+    select r.*,
+           /* THE NEW RECEIPT FEE TAKES ROOM TOO (S23, Stephan 23 Nov: "The cap still needs to obide by the induplum
+              rule"). It is ordered after every standing fee on or before its day, so raised_before for it is
+              exactly the room payment_split measured; what does not fit is rf_cant, the in duplum amount. */
+           coalesce(sum(case when r.stands and r.sk = 0 then r.incl else 0 end)
+             over (order by (r.incurred_at at time zone 'Africa/Johannesburg')::date, r.sk, r.incurred_at, r.id
+                   rows between unbounded preceding and 1 preceding), 0) as raised_before
+      from fee_rows r
+  ),
+  payable as (
+    select r.sk, r.id, r.incurred_at, r.is_receipt, r.incl,
+           case when not r.stands then 0
+                when r.sk = 1 then least(greatest((select mm from room) - r.raised_before, 0), r.incl)
+                else least(greatest((select mm from room) - r.raised_before, 0), r.incl) end as can
+      from roomed r
+  ),
+  ordered as (
+    select p.*,
+           coalesce(sum(p.can) over (order by (p.incurred_at at time zone 'Africa/Johannesburg')::date, p.sk, p.incurred_at, p.id
+                                     rows between unbounded preceding and 1 preceding), 0)
+             as settled_before
+      from payable p
+  ),
+  split as (
+    select o.is_receipt, o.incl, o.can,
+           least(greatest(coalesce(p_taken_before, 0) - o.settled_before, 0), o.can) as was,
+           least(greatest(coalesce(p_taken_before, 0) + coalesce(p_to_costs, 0)
+                          - o.settled_before, 0), o.can) as now_
+      from ordered o
+  )
+  select
+    coalesce(sum(incl) filter (where is_receipt), 0),
+    coalesce(sum(incl - can) filter (where is_receipt), 0),
+    coalesce(sum(was) filter (where is_receipt), 0),
+    coalesce(sum(now_ - was) filter (where is_receipt), 0),
+    coalesce(sum(incl) filter (where not is_receipt), 0),
+    coalesce(sum(incl - can) filter (where not is_receipt), 0),
+    coalesce(sum(was) filter (where not is_receipt), 0),
+    coalesce(sum(now_ - was) filter (where not is_receipt), 0)
+  from split
+$$;
+
+revoke execute on function public.fee_split(uuid, uuid, numeric, date, numeric, numeric, numeric) from public, anon, authenticated;
+
+create or replace function public.payment_split(p_account uuid, p_day date, p_exclude_payment uuid, p_payment numeric, p_interest numeric, p_costs numeric, p_capital numeric, p_vat numeric, p_fee_rate numeric, p_fee_cap_excl numeric, p_interest_pending numeric DEFAULT 0)
+returns TABLE(fee_excl numeric, fee_vat numeric, half_a numeric, half_b numeric, to_interest numeric, to_costs numeric, to_capital numeric, rolled numeric, excess numeric, settlement uuid, fee_full_excl numeric, fee_full_vat numeric)
+language plpgsql
+stable security definer
+set search_path to 'public'
+as $$
+declare
+  v_s public.account_settlements%rowtype;
+  r record;
+  v_cap numeric := p_fee_cap_excl;
+  v_room numeric;
+begin
+  if coalesce(p_fee_rate, 0) > 0 then
+    v_s := public.settlement_for_payment(p_account, p_payment, p_day, p_exclude_payment);
+  end if;
+  /* AT MOST TWICE: once for the fee as item 9 prices it, and again on the fee that fits under the ceiling if that is
+     less. The split is worked on what is actually charged, so the money never pays a fee in duplum does not allow. */
+  for i in 1..2 loop
+    if v_s.id is not null then
+      select * into r from public.settlement_split(p_payment, v_s.amount, v_s.snap_interest, v_s.snap_costs,
+        v_s.snap_capital, p_interest, p_costs, p_capital, p_vat, p_fee_rate, v_cap);
+    else
+      select * into r from public.finance_split(p_payment, p_interest, p_costs, p_capital, p_vat, p_fee_rate, v_cap);
+    end if;
+    exit when i = 2;
+    fee_full_excl := r.fee_excl;
+    fee_full_vat := r.fee_vat;
+    /* THE ROOM fee_split MEASURES, so the two cannot disagree: the ceiling less interest (in_duplum_cost_room), less
+       every standing fee raised on or before this day -- the rows fee_split orders ahead of this payment's fee. */
+    v_room := greatest(0, public.in_duplum_cost_room(p_account, p_interest_pending)
+      - coalesce((select sum(f.amount_excl_vat + coalesce(f.vat_amount, 0))
+                    from public.account_fees_net f
+                   where f.account_id = p_account
+                     and public.fee_stands(f.cancelled_at, f.legacy_name)
+                     and f.billed is not false
+                     /* The firm's day, as fee_split orders them (Raptor H22, 3 Dec). */
+                     and (f.incurred_at at time zone 'Africa/Johannesburg')::date <= p_day
+                     and (p_exclude_payment is null
+                          or coalesce(f.payment_id, '00000000-0000-0000-0000-000000000000'::uuid)
+                             is distinct from p_exclude_payment)), 0));
+    exit when r.fee_excl + r.fee_vat <= v_room;
+    /* Rounded DOWN, so the fee plus its VAT never lands a cent above the room. */
+    v_cap := floor(v_room / (1 + coalesce(p_vat, 0)) * 100) / 100;
+  end loop;
+  settlement := v_s.id;
+  fee_excl := r.fee_excl; fee_vat := r.fee_vat; half_a := r.half_a; half_b := r.half_b;
+  to_interest := r.to_interest; to_costs := r.to_costs; to_capital := r.to_capital;
+  rolled := r.rolled; excess := r.excess;
+  return next;
+end
+$$;

@@ -676,7 +676,7 @@
   {
    "name": "fee_split",
    "args": "p_account uuid, p_exclude_payment uuid, p_new_fee_incl numeric, p_new_fee_day date, p_taken_before numeric, p_to_costs numeric, p_interest_pending numeric",
-   "md5": "640debc94474d377c782801d297f81ee"
+   "md5": "e8709ebae26d917618fcf2bcdfa88f60"
   },
   {
    "name": "fee_stands",
@@ -1071,7 +1071,7 @@
   {
    "name": "payment_split",
    "args": "p_account uuid, p_day date, p_exclude_payment uuid, p_payment numeric, p_interest numeric, p_costs numeric, p_capital numeric, p_vat numeric, p_fee_rate numeric, p_fee_cap_excl numeric, p_interest_pending numeric",
-   "md5": "a6348914eb4c65f986d911b9241f4040"
+   "md5": "60516eb953cc1248a0f3ee72154a5fc2"
   },
   {
    "name": "payments_awaiting_approval",

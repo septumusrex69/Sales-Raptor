@@ -473,6 +473,23 @@ for (const kind of ['needs_rate', 'excess_credit', 'closed_account']) {
     new RegExp(`'${kind}'`).test(sql.slice(sql.lastIndexOf('create or replace view public.finance_exceptions as'))))
 }
 
+/* ---- A FEE'S DAY IS THE FIRM'S (Raptor H22, 3 Dec) ----
+   date(incurred_at) is the UTC day: a fee raised at 00:30 the day after a payment took that payment's whole receipt
+   fee on staging (R0.00 where R92.00 was due), rolled back. */
+{
+  const fs_ = lastFn('fee_split')
+  const ps_ = lastFn('payment_split')
+  ok('fee_split and payment_split are defined', fs_.length > 500 && ps_.length > 500)
+  ok('...neither reads a fee\'s UTC day', !/date\([a-z]\.incurred_at\)/.test(fs_) && !/date\([a-z]\.incurred_at\)/.test(ps_))
+  ok('fee_split orders fees on the Johannesburg day', (fs_.match(/\(\w\.incurred_at at time zone 'Africa\/Johannesburg'\)::date/g) ?? []).length === 2)
+  ok('...and dates the new receipt fee at the firm\'s midnight', /::timestamp at time zone 'Africa\/Johannesburg'\),/.test(fs_))
+  ok('payment_split measures the room on the same day', /and \(f\.incurred_at at time zone 'Africa\/Johannesburg'\)::date <= p_day/.test(ps_))
+  const revokes = sql.lastIndexOf('revoke execute on function public.fee_split(')
+  const grants = sql.lastIndexOf('grant execute on function public.fee_split(')
+  ok('fee_split is not open to every login: the last word on it is the revoke', revokes > 0 && revokes > grants
+    && /from public, anon, authenticated;/.test(sql.slice(revokes, sql.indexOf(';', revokes) + 1)))
+}
+
 console.log(`\ncheck-finance-engine: ${pass} passed, ${failures.length} failed`)
 for (const f of failures) console.log(`  ✗ ${f}`)
 process.exit(failures.length ? 1 : 0)
