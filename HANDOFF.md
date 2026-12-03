@@ -165,6 +165,15 @@ its Swordfish figures have not been given.
   later than today). A failure there does not undo the import: it says the openings were not set and where to set
   them. The Trust settings screen stays, for a fresher report and for the list of what was held back.
   e2e/swordfish-import +7 (50).
+- **THE REVIEW'S READING IS FINISHED (3 Dec): restatements and the trust reporting functions were the last unread.**
+  One fault, fixed on staging (`h22_restatement_compares_the_same_days`, NOT on production): `restatement_compute`
+  replayed interest only to each payment's day, while the Swordfish opening posts interest to the opening day with no
+  payment on it -- so a payment found late and dated before the opening day was "corrected" by every day between the
+  last payment and the opening (R75.53 for R17.09, rolled back). The replay is now carried to the day interest was
+  posted to before. check-backdated-payments +1 (71). Read and left alone: a correction on an account whose
+  paying-up payment is replayed is still refused as "the overpayment would change" -- safe, but the words do not say
+  the account is closed; and `trust_position` tells the PTC share and set-off charges apart by the WORDING of
+  `trust_creditor_entries.reason`, so nobody may reword those reasons without changing it.
 - **NOT YET TRIED AGAINST A REAL BOOK. STAGING WAS CLEARED between 2 and 3 Dec (not by this session): 0 accounts, so
   DCR2181 and its ten Swordfish payments are gone**, and the database functions were tested on a throwaway account made
   and rolled back inside one transaction. The first real run needs the Swordfish book loaded on staging and a report
