@@ -339,6 +339,25 @@ export function FinanceSettings() {
                 What each client owed the firm, or was owed, at the cut-over. Owed comes off their next payover; a credit is paid with it.
               </p>
             </Card>
+            {/*
+              WHAT SWORDFISH HAD ALREADY TAKEN ON EACH IMPORTED ACCOUNT (Raptor H22, 3 Dec), from its Payover Details
+              Report -- so the engine splits the next payment against what is really left. Its own page, like the
+              balances above: a file read, a match account by account, and a list of what was held back.
+            */}
+            <Card>
+              <div className="text-[11px] font-semibold uppercase tracking-[0.07em] text-slate-400">
+                Opening positions from Swordfish
+              </div>
+              <div className="mt-1 flex items-baseline gap-3">
+                <Link to="/trust/swordfish-openings" data-testid="swordfish-openings-open"
+                  className="rounded-lg border border-slate-200 px-2.5 py-1 text-[12.5px] font-medium text-slate-700 hover:bg-slate-100">
+                  Set them from the Payover Details Report
+                </Link>
+              </div>
+              <p className="mt-1 text-xs text-slate-400">
+                The interest, fees and capital Swordfish took on each account it handed over. Only accounts that reconcile are opened.
+              </p>
+            </Card>
           </div>
 
           <Card padded={false}>

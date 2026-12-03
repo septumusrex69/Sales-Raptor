@@ -25,6 +25,25 @@ export function isStaleChunkError(error: unknown): boolean {
     .test(message)
 }
 
+/**
+ * IS A RELOAD FOR A MISSING SCREEN UNDER WAY (or only just done)? (Raptor H22, 3 Dec.)
+ *
+ * The reload is asked for and the page lives on for a moment. In that moment Vite -- whose error main.tsx has just
+ * cancelled -- hands React.lazy NOTHING instead of the screen, and React throws "undefined is not an object
+ * (evaluating 'e._result.default')" (Safari; Chrome says "reading 'default'"). That is the stale tab again under
+ * another name, and it emailed the firm a bug alert at 09:12 for a preview that had been redeployed at 08:37.
+ * So while a reload is under way nothing is reported and no red box is drawn. It hides a real error for at most
+ * RELOAD_WINDOW_MS after a reload, once; the next one is reported as ever.
+ */
+export function reloadUnderWay(now = Date.now()): boolean {
+  try {
+    const last = Number(sessionStorage.getItem(KEY) ?? 0)
+    return last > 0 && now - last < RELOAD_WINDOW_MS
+  } catch {
+    return false
+  }
+}
+
 /** Reload unless one was tried moments ago. Returns whether it reloaded. */
 export function reloadOnceForStaleChunk(now = Date.now()): boolean {
   try {

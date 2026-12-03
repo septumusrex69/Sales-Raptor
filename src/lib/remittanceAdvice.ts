@@ -307,14 +307,23 @@ export function buildRemittanceAdvice(input: {
   const workings: { label: string; amount: number; emphasis?: boolean }[] = [
     { label: 'Capital collected on your behalf', amount: run.trustCapital },
     {
-      label: run.commissionRate != null
+      /* THE RATE IS NAMED ONLY WHERE IT IS THE RATE (finance review, 2 Dec). `commissionRate` is the client's flat
+         rate, and an account can be on its own: an imported account keeps what Swordfish billed it, and a scale
+         prices each account on its capital. "Less our commission at 30%" over a figure that is partly 21% is a
+         sentence a client checks with a calculator. Each line already says its own rate. */
+      label: run.commissionRate != null && rateHoldsFor(run.commissionRate, run.trustCapital, run.trustCommission)
         ? `Less our commission at ${fmtRate(run.commissionRate)}`
         : 'Less our commission',
       amount: -run.trustCommission,
     },
   ]
+  /* SHOWN WHENEVER IT IS NOT NOUGHT (finance review, 2 Dec). It was shown only above nought, and it goes BELOW nought
+     when a payment made to the client directly is reversed and nothing else was paid to them that cycle -- the fees
+     and commission are given back. Left out, the lines above the total no longer added up to it, on a tax invoice. */
   if (run.dueToBf > 0) {
     workings.push({ label: 'Less our fees and commission on payments made to you directly', amount: -run.dueToBf })
+  } else if (run.dueToBf < 0) {
+    workings.push({ label: 'Add back our fees and commission on a direct payment that was reversed', amount: -run.dueToBf })
   }
   workings.push({ label: 'Less VAT on commission', amount: -run.commissionVat })
   if (run.carriedIn !== 0) {
@@ -362,6 +371,11 @@ export function buildRemittanceAdvice(input: {
   }
 }
 
+/** Is the commission taken what this rate gives on this capital? To the cent a line, so a cent a line of slack. */
+export function rateHoldsFor(rate: number, capital: number, commission: number): boolean {
+  if (Math.abs(capital) < 0.005) return Math.abs(commission) < 0.005
+  return Math.abs(Math.abs(commission) - Math.abs(capital) * rate) <= Math.max(0.05, Math.abs(capital) * 0.0005)
+}
 function fmtRate(fraction: number): string {
   const pct = fraction * 100
   return `${Number.isInteger(pct) ? pct : pct.toFixed(2).replace(/\.?0+$/, '')}%`
@@ -503,7 +517,9 @@ export function adviceFromRun(
     run: {
       invoiceNumber: run.invoice_number,
       periodStart: run.period_start, periodEnd: run.period_end,
-      issuedOn: (run.approved_at ?? clockNow().toISOString()).slice(0, 10),
+      /* THE FIRM'S DAY (finance review, 2 Dec): approved_at is a UTC instant, and its first ten characters are
+         yesterday for a run approved between midnight and two in the morning in Johannesburg -- on a tax invoice. */
+      issuedOn: firmDay(run.approved_at ?? clockNow().toISOString()),
       trustCapital: run.trust_capital, trustCommission: run.trust_commission,
       dueToClient: run.due_to_client, ptcReceived: run.ptc_received,
       ptcFeesTaken: run.ptc_fees_taken, ptcCapital: run.ptc_capital,

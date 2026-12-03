@@ -30,6 +30,7 @@ import {
 } from '../../src/lib/debtorPortal.js'
 import { sweep } from './workflow/run.js'
 import { chargeItemWith } from '../../src/lib/chargeEngine.js'
+import { readRand } from '../../src/lib/money.js'
 import { CORRESPONDENCE_ACTION_CODE, CORRESPONDENCE_DESCRIPTION, CORRESPONDENCE_ITEM_ID } from '../../src/lib/emailRules.js'
 
 /**
@@ -587,7 +588,9 @@ const propose: Handler = async (req, res, admin) => {
   const body = req.body ?? {}
   const offer = {
     arrangement: (['once_off', 'weekly', 'monthly'].includes(body.arrangement) ? body.arrangement : '') as 'once_off' | 'weekly' | 'monthly',
-    amount: Math.round(Number(String(body.amount ?? '').replace(/[^\d.,]/g, '').replace(',', '.')) * 100) / 100,
+    /* readRand, the one rule for a typed amount (money.ts): this turned the FIRST comma into a point, so "1,500" was
+       an offer of R1,50. NaN where it cannot be read, which proposalProblem refuses. */
+    amount: readRand(String(body.amount ?? '')) ?? NaN,
     firstDueOn: typeof body.firstDueOn === 'string' ? body.firstDueOn : '',
   }
   const note = typeof body.note === 'string' ? body.note.trim().slice(0, 500) || null : null

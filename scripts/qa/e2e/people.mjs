@@ -39,6 +39,10 @@ const line = (o) => ({
   account_override: null, account_override_set: false, account_override_reason: null,
   client_override: null, client_override_set: false, client_override_reason: null,
   payover_run_id: o.run ?? null,
+  /* THE DAY THE LINE COUNTS ON (S20): clerk_commission_lines returns it since payment_cycle_day decided the period.
+     Without it the mapper reads null, which means "a trust receipt not approved yet" -- so the R10 000 earned nothing
+     and this file failed from Handover 19 on, on a statement that was right. */
+  counts_on: o.on,
 })
 const LINES = [
   line({ id: '1', on: '2026-10-15', amount: 10000, ptc: false, rate: 0.3, company: 'c1', client: 'Kestrel Insurance' }),
@@ -119,8 +123,10 @@ try {
   /* ---------------- 3. with the tick ---------------- */
   {
     const { context, page } = await open(browser, OWNER, `/people/${CLERK_ID}`)
-    await page.locator('aside nav a[href="/people"]').waitFor({ timeout: 20000 })
-    t.ok('with the tick the menu has People', await page.locator('aside nav a[href="/people"]').isVisible())
+    /* THE WAIT IS THE ASSERTION. It waited for the link and then asked a second time whether it was visible, and on a
+       busy machine the menu was between two draws at that instant: one run in two failed on a page that was right. */
+    t.ok('with the tick the menu has People',
+      await page.locator('aside nav a[href="/people"]').waitFor({ state: 'visible', timeout: 20000 }).then(() => true, () => false))
     await page.getByTestId('pay-statement').waitFor({ timeout: 20000 })
     t.check('the period is the firm’s November (11 Oct – 10 Nov)', await text(page, 'pay-period-label'), 'November 2026')
     t.check('...paid on the 25th', await text(page, 'payday'), '25 Nov 2026')

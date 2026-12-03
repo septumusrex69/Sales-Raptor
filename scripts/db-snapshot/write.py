@@ -20,7 +20,9 @@ for r in rows:
 
 taken = datetime.date.today().isoformat()
 for name, group in by_name.items():
-    parts = [f'-- LIVE on {group[0]["deployment"]} ({ref}), taken {taken} with pg_get_functiondef. GENERATED: do not edit.\n'
+    # NO DATE IN THE FILE: it is in the manifest. With the day in every header, a snapshot taken on a new day
+    # rewrote all 430 files and the one function that had changed was lost among them.
+    parts = [f'-- LIVE on {group[0]["deployment"]} ({ref}), as pg_get_functiondef gives it. GENERATED: do not edit.\n'
              f'-- To change it, write a migration, apply it, mirror it into supabase/schema.sql, and run\n'
              f'-- scripts/db-snapshot/snapshot.sh again.\n']
     for r in group:

@@ -58,6 +58,8 @@ function handlers(me, { leaveFor = () => true } = {}) {
       holder_id: MATE_ID, holder_source: 'change', client_rate: 0.3, client_rate_source: 'receipt',
       account_override: null, account_override_set: false, account_override_reason: null,
       client_override: null, client_override_set: false, client_override_reason: null, payover_run_id: null,
+      /* The day the line counts on (S20): absent, the mapper reads "not approved yet" and it earns nothing. */
+      counts_on: '2026-10-15',
     }] })],
     [(u) => /\/rest\/v1\//.test(u), () => ({ body: [] })],
     [(u) => /\/rpc\//.test(u), () => ({ body: [] })],

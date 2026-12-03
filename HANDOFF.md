@@ -149,10 +149,69 @@ which posts interest to the opening day and records what Swordfish must have tak
 exactly those figures. Nought on every other account, so nothing changed for them. Tried on DCR2181 in a rolled-back
 transaction (1 200 / 286,74 / 1 500 in, the same out). **NO OPENING HAS BEEN SET ON ANY ACCOUNT**, DCR2181 included:
 its Swordfish figures have not been given.
-- **STILL TO BUILD when the export arrives:** `swordfishImport.ts` calls `set_swordfish_opening` per account from the
-  export's "left" columns (fees VAT INCLUDED -- check what the export means), and stops setting `capital_outstanding`
-  to the capital handed over (line ~848) for those accounts. Report `raptor_interest` / `raptor_costs` beside
-  Swordfish's where they differ: the difference is the firm's to look at, not ours to correct.
+- **THE EXPORT ARRIVED (2 Dec): Swordfish's Payover Details Report**, one row per payment with what was RETAINED from
+  it. Stephan confirmed the reading: Legal Fee Retained = Annexure B fees + receipt fees, VAT included; Interest
+  Retained = interest, no VAT; Cost Retained = the two added. It says what was TAKEN, not what is left -- which is what
+  the engine stores. Migration `h22_swordfish_opening_from_what_was_taken` (staging, mirrored, snapshot refreshed):
+  **`set_swordfish_opening_taken(account, interest_taken, fees_taken, capital_paid, as_at)`**, and
+  `debtor_accounts.swordfish_receipt_fees` -- the receipt fees Swordfish charged on the imported payments (priced as
+  account_movements prices them), added to the fees by `engine_balances` before the in duplum ceiling, because Legal
+  Fee Retained includes the receipt fees Swordfish collected and a Swordfish payment has no item 9 row.
+  **DCR2181, rolled back: with all ten payments the engine's settle figure is R2 986,74, the account page's exactly.**
+- **`src/lib/swordfishOpening.ts`** (pure; check-swordfish-opening, 17) adds the report up per account and says which
+  may be opened. The capital is the two "Payment To Client (Trust/Client Direct)" columns, NOT "After Cost Retained"
+  (a refund to the debtor comes out of that one, on 4 400 rows). Over the real report (93 769 rows, never committed):
+  **25 201 of 25 467 accounts add up**; 266 are held back for a person (248 with a payment that does not add up, 17
+  with a payment listed twice, 3 with more reversed than taken); 26 rows carry no account.
+- **THE SCREEN IS BUILT (3 Dec): Trust settings -> "Opening positions from Swordfish"** (`/trust/swordfish-openings`,
+  `SwordfishOpenings.tsx`, Administrator). It reads the report in the browser, adds it up per account, asks Raptor
+  what it holds (`swordfish_opening_candidates`), shows what will be opened and what is held back with the reason,
+  and sends only the accounts that reconcile -- reference and five sums, no names -- in batches to
+  `set_swordfish_openings`, which decides again for itself and answers account by account. The held-back list
+  downloads as a sheet. Migration `h22_swordfish_openings_in_bulk` (staging, mirrored, snapshot refreshed).
+  - **The MONEY is held against the report, not the count**: a reversed payment is two rows on the report and one
+    payment marked reversed in Raptor.
+  - **An account is refused where Swordfish took more interest, or more fees, than Raptor has on it**
+    (`set_swordfish_opening_taken`): opened anyway the difference would vanish from what the debtor owes. It comes
+    back on the screen with both figures.
+  - Tried in a real browser with the real report (never committed): 93 769 payments on 25 467 accounts read and
+    matched in about 42 seconds, database answers faked.
+  - check-swordfish-opening (39), e2e/swordfish-openings (25).
+- **AND IT COMES IN WITH THE REST OF THE IMPORT (3 Dec; Stephan: "Shouldn't this be imported with all of the rest of
+  the files at the same time? ... when we import an account, that it's already there").** Settings -> Data Import has a
+  seventh, optional file, **Payover Details Report**. Read with the others, cut down to the accounts the import is
+  bringing in (`openingsForImport`), previewed in one line, and after the book is written and recorded each account
+  is opened -- the one moment it is certain nothing has been approved on it. As at the settled-through day (never
+  later than today). A failure there does not undo the import: it says the openings were not set and where to set
+  them. The Trust settings screen stays, for a fresher report and for the list of what was held back.
+  e2e/swordfish-import +7 (50).
+- **TWO KINDS OF EMAIL STEPHAN KEPT GETTING, AND WHY (3 Dec).** (1) "Run failed: Checks" on every push: the workflow
+  ran `npm test` and there has been no `test` script since the checks moved to `npm run qa`. It now runs the build and
+  `npm run qa -- --fast`; the fix is on Main, the preview branch, the handover branch and this one. A branch cut
+  before it still fails in 15 seconds until it has that commit -- cherry-pick `628b7a6c`. (2) "[Raptor bug] undefined
+  is not an object (evaluating 'e._result.default')": the stale tab again. main.tsx cancels Vite's preload error
+  while it reloads, so React.lazy is handed nothing and throws in the moment before the reload lands.
+  `staleChunk.reloadUnderWay` names that moment; the reporter sends nothing and the boundary draws nothing in it.
+  check-stale-chunk (10).
+- **PRODUCTION HAS ALL OF IT (3 Dec, Stephan: "Push to production").** The four migrations that were staging-only
+  (`h22_money_is_held_while_it_is_written`, `h22_swordfish_opening_from_what_was_taken`,
+  `h22_swordfish_openings_in_bulk`, `h22_restatement_compares_the_same_days`) are applied to production, and every
+  one of the 433 functions there now matches staging with comments and white space taken out. The code went to Main
+  with them. Where a line below says "staging only" or "not on production" of these four, this line is the later one.
+- **THE REVIEW'S READING IS FINISHED (3 Dec): restatements and the trust reporting functions were the last unread.**
+  One fault, fixed on staging (`h22_restatement_compares_the_same_days`, NOT on production): `restatement_compute`
+  replayed interest only to each payment's day, while the Swordfish opening posts interest to the opening day with no
+  payment on it -- so a payment found late and dated before the opening day was "corrected" by every day between the
+  last payment and the opening (R75.53 for R17.09, rolled back). The replay is now carried to the day interest was
+  posted to before. check-backdated-payments +1 (71). Read and left alone: a correction on an account whose
+  paying-up payment is replayed is still refused as "the overpayment would change" -- safe, but the words do not say
+  the account is closed; and `trust_position` tells the PTC share and set-off charges apart by the WORDING of
+  `trust_creditor_entries.reason`, so nobody may reword those reasons without changing it.
+- **NOT YET TRIED AGAINST A REAL BOOK. STAGING WAS CLEARED between 2 and 3 Dec (not by this session): 0 accounts, so
+  DCR2181 and its ten Swordfish payments are gone**, and the database functions were tested on a throwaway account made
+  and rolled back inside one transaction. The first real run needs the Swordfish book loaded on staging and a report
+  run up to the same day. **No opening has been set on any account, anywhere.** `swordfishImport.ts` still sets
+  `capital_outstanding` to the capital handed over (line ~848), which is right until an opening is set.
 - **The account PAGE still works its own balance** (computeBalance: capital + interest + fees - payments). Where
   Swordfish's figures and that arithmetic differ, the page and the engine will differ by the same amount. That is
   the "one calculation" item, and it can now be done: the engine's figure is right once an opening is set.
@@ -163,8 +222,32 @@ granted to every signed-in user with no capability check; the dead marginal-band
 `finance_commission`; `account_commission_rate` and `ruleRateFor` answer differently for a banded client's account with no
 capital handed over.
 
-**Not read in the review:** buildStatement, the remittance advice and PDF, restatements, the trust views,
-import_bank_lines, dispose_excess_credit, approve_payment(s), client charges, the debtor portal's payments.
+**SECOND PASS OF THE REVIEW (2 Dec) -- ON STAGING AND THIS BRANCH (`claude/inspiring-fermat-n9dlew`), NOT ON PRODUCTION, NOT ON
+`Main`** (Stephan, 2 Dec: "We'll push to main later"). Production needs `h22_money_is_held_while_it_is_written`,
+`h22_swordfish_opening_from_what_was_taken` and `h22_swordfish_openings_in_bulk` with it (all at the end of `schema.sql`).
+- **A function that moves money holds its row** (migration `h22_money_is_held_while_it_is_written`): reverse_payment,
+  place_bank_line, split_bank_line, dispose_excess_credit, take_parked_credit, return_parked_credit, draw_from_trust
+  checked "not already done" with nothing holding the row, so two people pressing at once both wrote. And
+  place_bank_line let a SPLIT line be placed whole on top of its split (seen on staging: three payments for one R500
+  line). check-money-rows-held (22). Two people at once was not itself reproduced; the lock is what is held.
+- **Remittance advice:** the workings left out the direct-payment line when it was below nought (a reversed PTC), so
+  they no longer added up to the net; "Less our commission at X%" named the client's flat rate over accounts billed
+  at their own; the issue date was the UTC day. check-remittance-advice +8.
+- **Debtor portal:** an instalment typed "1,500" was R1,50; it reads with readRand now (a proposal, never a payment).
+- **THE STALE-TAB RELOAD WAS BROKEN ON THE LIVE SITE BY THE BUG-ALERT MERGE, and is fixed here only.** The page-level
+  ErrorBoundary (from Main, 4 Nov) catches a missing screen file before the router's RouteError does, so a tab left
+  open across a deploy got "Something went wrong" instead of reloading -- and emailed a bug alert per tab. The boundary
+  now reloads once and says "Raptor has been updated"; the reporter ignores those errors. e2e/stale-chunk failed on
+  `984bbb85`; passes here.
+- **The seven browser tests failing since Handover 19 are fixed** -- each had fallen behind the app (see the commit).
+  e2e/people was also flaky on a busy machine (it asked twice whether the menu link was visible).
+- Full `npm run qa`, 2 Dec, before the last fixes: 2 of 510 failing (people, flaky; stale-chunk, above). Both pass now
+  alone; the full run has not been repeated since.
+- Read and found sound: buildStatement, approve_payment(s), approve / void / reset of a payover run, client charges,
+  record_client_payment, import_bank_lines, allocate_bank_line, reconcile_bank_debit.
+
+**Not read in the review:** restatements (S20's independent review covered them), the trust reporting views and
+client_ledger (they report; they move nothing).
 
 ## What S23 built (24-30 Nov, branch `claude/pensive-clarke-2pmrho`, from the preview branch at e45cfb8)
 

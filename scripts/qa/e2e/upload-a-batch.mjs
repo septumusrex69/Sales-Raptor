@@ -958,8 +958,11 @@ try {
 
   t.check('the accounts are opened', accountsOpened.length, 2)
   /* OUR REFERENCE, generated rather than read off a sheet that never had one. */
+  /* FOUR DIGITS since 9 Nov (S21; Stephan chose four for a client starting fresh): NBP0001, NBP0002. This asked for
+     five and failed from then on, on references that were right. */
   t.ok('...each with our own reference',
-    accountsOpened.every((a) => /^NBP\d{5}$/.test(a.account_number ?? '')))
+    accountsOpened.every((a) => /^NBP\d{4}$/.test(a.account_number ?? '')))
+  t.check('...numbered from the start of the client\'s series', JSON.stringify(accountsOpened.map((a) => a.account_number)), JSON.stringify(['NBP0001', 'NBP0002']))
 
   /*
    * ONE QUERY FOR THE WHOLE SHEET.
@@ -1113,7 +1116,8 @@ try {
   const readBack = await page.locator('body').innerText()
   t.ok('the importer recognises it as our own handover sheet',
     /firm.s own handover sheet/i.test(readBack))
-  t.ok('...with every column of it', /40 columns recognised/.test(readBack))
+  /* 41 since 18 Nov (S22: "Our reference", a Swordfish reference carried across, joined the sheet). */
+  t.ok('...with every column of it', /41 columns recognised/.test(readBack))
   /* ONE ROW: only the refused one goes back. The two that were opened are not asked for again,
      and a sheet that asked for them would have the client re-sending accounts already on the
      book -- which the importer would then refuse as duplicates of themselves. */
