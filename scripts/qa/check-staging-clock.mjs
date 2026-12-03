@@ -117,6 +117,9 @@ check('only the named audit and real-world functions read the real clock', still
      an email was delivered or opened is the real world's (marketing_record_event). */
   'marketing_claim_prospect', 'marketing_claim_sends', 'marketing_preferences_stamp', 'marketing_record_event',
   'marketing_record_results', 'marketing_sender_today',
+  /* profile_status_locks_sign_in (Raptor H22): the ban is read by the auth server against the REAL time, so a
+     staging clock standing in July must not date it. */
+  'profile_status_locks_sign_in',
   'protect_approved_handover_draft', 'protect_approved_handover_draft_row',
   'protect_swordfish_import_run',
   /* purge_closed_request_files (S12): files are emptied 30 REAL days after a request closed -- storage

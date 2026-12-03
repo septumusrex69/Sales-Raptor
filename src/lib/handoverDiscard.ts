@@ -156,8 +156,18 @@ export async function discardHandover(input: {
   }
 
   if (ids.length > 0) {
-    const { error } = await supabase.from('debtor_accounts').delete().in('id', ids)
+    /* THE DATABASE DECIDES TOO (Raptor H22): an account goes only for somebody who may load accounts for this
+       client, and only while nothing has happened on it. A row it refuses is not an error, it is simply not
+       deleted -- so the rows that went are counted, and a batch that only partly went is said, not marked
+       discarded with accounts still on the book. */
+    const { data: gone, error } = await supabase.from('debtor_accounts').delete().in('id', ids).select('id')
     if (error) throw new Error(error.message)
+    const left = ids.length - (gone?.length ?? 0)
+    if (left > 0) {
+      throw new Error(gone?.length
+        ? `${left} of the ${ids.length} accounts could not be taken out, because something has happened on them since. The batch is still live.`
+        : 'These accounts could not be taken out. Either something has happened on them, or loading accounts for this client is not one of your permissions.')
+    }
   }
 
   /* The draft is the record of what was corrected on the way IN, and what it corrected its way

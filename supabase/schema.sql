@@ -69828,3 +69828,458 @@ update public.message_templates
                       'duly authorised agent of', 'representative of'),
        updated_at = now()
  where body ilike '%duly authorised agent of%';
+
+-- =====================================================================================
+-- Raptor H22 (migration h22_workflow_internals_not_callable, staging 3 Dec) -- THE WORKFLOW'S OWN LEVERS ARE NOT AN API.
+--
+-- Code review, the rest of the app (who may do what). workflow_exit_account, workflow_hold_account and
+-- workflow_resume_account run with the owner's rights and check nobody -- and were granted to anon, so anybody holding
+-- the publishable key (it is in the browser bundle) and an account's id could end a statutory sequence, or let go one
+-- that a promise or a dispute was holding, without signing in. stop_workflows_on_close and bureau_removal_task were
+-- open to every signed-in user the same way. Nothing in the app calls any of the five: they are called by triggers and
+-- by settle_account / withdraw_account / closed_account_after_reversal / the settlement functions, every one of which
+-- is security definer and so runs as the owner, who keeps execute. The service role keeps it too.
+revoke execute on function public.workflow_exit_account(uuid, text, text) from public, anon, authenticated;
+revoke execute on function public.workflow_hold_account(uuid, text, text, uuid) from public, anon, authenticated;
+revoke execute on function public.workflow_resume_account(uuid, text, text) from public, anon, authenticated;
+revoke execute on function public.stop_workflows_on_close(uuid, text) from public, anon, authenticated;
+revoke execute on function public.bureau_removal_task(uuid, text, text) from public, anon, authenticated;
+
+-- =====================================================================================
+-- Raptor H22 (migration h22_deactivated_is_locked_out, staging 3 Dec) -- DEACTIVATED MEANS LOCKED OUT, NOT HIDDEN.
+--
+-- Code review, the rest of the app (who may do what). Settings > Users flips profiles.status to 'Inactive', and the
+-- only thing that read it was the browser (RequireAuth draws "Account deactivated") and the device-code route. The
+-- sign-in still worked, the session still refreshed, every "auth.uid() is not null" policy still answered and
+-- current_user_role() still said Administrator -- so somebody who had left could go on reading and writing the book
+-- from outside the app's own screens. Nobody was in that state on either database when this was written.
+--
+-- THREE THINGS, because one token outlives the others:
+--   1. the sign-in is banned and every session ended, the moment the status changes (and un-banned when it changes
+--      back) -- no new sign-in, no refresh, and every /api route refuses at once, because they ask the auth server;
+--   2. current_user_role() and has_capability() answer nothing for a deactivated profile, so nothing gated on a role
+--      or a permission (money, settings, deletes) is open to a token that was issued before the ban;
+--   3. what is left is that one already-issued token, for the rest of its hour, at the level of "signed in" only.
+-- The ban is 100 years, the figure invite-user uses for a former user who was never given a sign-in.
+create or replace function public.profile_status_locks_sign_in()
+returns trigger
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+begin
+  if new.status is not distinct from old.status then
+    return new;
+  end if;
+  if new.status = 'Inactive' then
+    update auth.users set banned_until = now() + interval '100 years' where id = new.id;
+    delete from auth.sessions where user_id = new.id;
+  elsif new.status = 'Active' then
+    update auth.users set banned_until = null where id = new.id;
+  end if;
+  return new;
+end $$;
+
+revoke execute on function public.profile_status_locks_sign_in() from public, anon, authenticated;
+
+drop trigger if exists profile_status_locks_sign_in on public.profiles;
+create trigger profile_status_locks_sign_in
+  after update of status on public.profiles
+  for each row execute function public.profile_status_locks_sign_in();
+
+create or replace function public.current_user_role()
+returns text
+language sql
+stable security definer
+set search_path to 'public'
+as $$
+  select role from public.profiles where id = auth.uid() and status is distinct from 'Inactive';
+$$;
+
+create or replace function public.has_capability(p_capability text)
+returns boolean
+language sql
+stable security definer
+set search_path to 'public'
+as $$
+  select p_capability = any(public.all_capabilities())
+     and exists (
+       select 1 from public.profiles p
+        where p.id = auth.uid()
+          -- A DEACTIVATED PERSON HOLDS NOTHING (Raptor H22), whatever their role, grants or duties say.
+          and p.status is distinct from 'Inactive'
+          and (
+            p_capability = any(public.role_capabilities(p.role))
+            or p_capability = any(coalesce(p.grants, array[]::text[]))
+            or exists (
+              select 1 from public.departments d, unnest(d.duties) as u(duty)
+               where d.id = p.department_id
+                 and p_capability = any(public.duty_capabilities(u.duty)))
+          )
+          -- LAST, so it beats the template, the grant and the duty alike.
+          and not (p_capability = any(coalesce(p.revokes, array[]::text[])))
+     )
+$$;
+
+-- =====================================================================================
+-- Raptor H22 (migration h22_an_account_is_not_deleted_by_whoever_asks, staging 3 Dec) -- A SCREEN IS NOT A RULE.
+--
+-- Code review, loading and the book. debtor_accounts_delete was "anybody signed in", and the delete CASCADES: fees,
+-- imported payments, allocations, notes, emails, SMSs, promises, disputes, the diary and the workflow runs go with the
+-- account (a cascade is not stopped by the ledgers having no delete policy). The only thing between any login and the
+-- book was handoverDiscard.ts asking, in the browser, whether anything had happened on the batch. That question is
+-- now the database's:
+--   * an account goes only for somebody who may load accounts for its client (may_load_accounts -- the people the
+--     Discard button is drawn for), and only while NOTHING HAS HAPPENED on it: no payment, no promise, no document,
+--     no remittance line, no trust entry -- handoverDiscard's own four refusals, plus the trust ledger;
+--   * a promise and a dispute are never deleted by a login at all (the app never does; each is the record of what a
+--     debtor said) -- written and changed as before;
+--   * a workflow hold is written by the database's own functions only; the app reads it.
+-- discard_import_batch is owner-rights and Administrator-with-finance only, and is unchanged.
+create or replace function public.account_nothing_happened(p_account uuid)
+returns boolean
+language sql
+stable security definer
+set search_path to 'public'
+as $$
+  /* Owner's rights, because account_payments is finance-only to read: asked as the caller, somebody without
+     finance would count nought and be allowed to delete an account that holds money (S20 met this in the browser). */
+  select not exists (select 1 from public.account_payments where account_id = p_account)
+     and not exists (select 1 from public.promises_to_pay where account_id = p_account)
+     and not exists (select 1 from public.account_documents where account_id = p_account)
+     and not exists (select 1 from public.payover_run_lines where account_id = p_account)
+     and not exists (select 1 from public.trust_creditor_entries where account_id = p_account)
+$$;
+revoke execute on function public.account_nothing_happened(uuid) from public, anon;
+
+drop policy if exists debtor_accounts_delete on public.debtor_accounts;
+create policy debtor_accounts_delete on public.debtor_accounts for delete to authenticated
+  using (public.may_load_accounts(company_id) and public.account_nothing_happened(id));
+
+drop policy if exists promises_write on public.promises_to_pay;
+create policy promises_insert on public.promises_to_pay for insert with check (auth.uid() is not null);
+create policy promises_update on public.promises_to_pay for update using (auth.uid() is not null) with check (auth.uid() is not null);
+
+drop policy if exists account_queries_write on public.account_queries;
+create policy account_queries_insert on public.account_queries for insert with check (auth.uid() is not null);
+create policy account_queries_update on public.account_queries for update using (auth.uid() is not null) with check (auth.uid() is not null);
+
+drop policy if exists workflow_run_holds_write on public.workflow_run_holds;
+
+-- =====================================================================================
+-- Raptor H22 (migration h22_account_money_is_not_typed_by_a_login, staging 3 Dec) -- THE FIGURES ON AN ACCOUNT ARE THE
+-- ENGINE'S AND THE IMPORT'S, NOT A LOGIN'S.
+--
+-- Code review, loading and the book. debtor_accounts_update is "anybody signed in, any column", and has to stay wide:
+-- a collector changes the status, the comment, the debtor's names, the practitioner, the freeze. But the same rule
+-- let any login set capital_outstanding to R1, the commission rate to nought, the account closed as paid up and its
+-- case number to somebody else's, straight against the API (tried as a Sales Representative, rolled back: all of it
+-- took). Nothing the app does from the browser writes those columns -- they are written by the payment engine, the
+-- closing functions, the Swordfish opening and the import's INSERT, every one of which runs with the owner's rights.
+-- So a login may not change them, and the guard is the desk guard's: `current_user` is the login's role only when the
+-- statement is the login's own, and the owner inside a security definer function.
+--
+-- RAISED, NOT REVERTED: a silent revert reads as "saved" to whoever tried, and to a screen that one day starts
+-- writing one of these by mistake.
+create or replace function public.debtor_accounts_money_guard()
+returns trigger
+language plpgsql
+set search_path to 'public'
+as $$
+declare v_col text;
+begin
+  if current_user not in ('authenticated', 'anon') then
+    return new;
+  end if;
+  v_col := case
+    when new.company_id is distinct from old.company_id then 'the client'
+    when new.handover_id is distinct from old.handover_id then 'the batch'
+    when new.import_batch_id is distinct from old.import_batch_id then 'the import'
+    when new.source is distinct from old.source then 'where it came from'
+    when new.case_number is distinct from old.case_number then 'the case number'
+    when new.capital_handed_over is distinct from old.capital_handed_over then 'the capital handed over'
+    when new.capital_outstanding is distinct from old.capital_outstanding then 'the capital outstanding'
+    when new.in_duplum_ceiling is distinct from old.in_duplum_ceiling
+      or new.in_duplum is distinct from old.in_duplum then 'the in duplum ceiling'
+    when new.commission_rate is distinct from old.commission_rate then 'the commission rate'
+    when new.interest_rate_annual is distinct from old.interest_rate_annual
+      or new.interest_from is distinct from old.interest_from then 'the interest'
+    when new.default_date is distinct from old.default_date then 'the date of default'
+    when new.opening_as_at is distinct from old.opening_as_at
+      or new.opening_capital is distinct from old.opening_capital
+      or new.opening_fees is distinct from old.opening_fees
+      or new.opening_interest is distinct from old.opening_interest then 'the opening position'
+    when new.handover_date is distinct from old.handover_date
+      or new.handover_balance is distinct from old.handover_balance
+      or new.handover_interest is distinct from old.handover_interest
+      or new.handover_legal_fees is distinct from old.handover_legal_fees
+      or new.payments_to_date is distinct from old.payments_to_date then 'what was handed over'
+    when new.swordfish_balance_at_import is distinct from old.swordfish_balance_at_import
+      or new.swordfish_fees_at_import is distinct from old.swordfish_fees_at_import
+      or new.swordfish_interest_taken is distinct from old.swordfish_interest_taken
+      or new.swordfish_costs_taken is distinct from old.swordfish_costs_taken
+      or new.swordfish_opening_on is distinct from old.swordfish_opening_on
+      or new.swordfish_receipt_fees is distinct from old.swordfish_receipt_fees then 'the Swordfish figures'
+    when new.ended_as is distinct from old.ended_as
+      or new.ended_on is distinct from old.ended_on
+      or new.ended_at is distinct from old.ended_at
+      or new.ended_by is distinct from old.ended_by then 'how the account ended'
+    when new.is_test_account is distinct from old.is_test_account then 'the test mark'
+  end;
+  if v_col is not null then
+    raise exception 'An account''s figures are not changed directly: % is set by the payment, the closing or the import that owns it.', v_col
+      using errcode = '42501';
+  end if;
+  return new;
+end $$;
+
+drop trigger if exists debtor_accounts_money_guard on public.debtor_accounts;
+create trigger debtor_accounts_money_guard
+  before update on public.debtor_accounts
+  for each row execute function public.debtor_accounts_money_guard();
+
+-- =====================================================================================
+-- Raptor H22 (migration h22_the_import_clears_only_its_own, staging 3 Dec) -- A RE-IMPORT TAKES BACK WHAT IT BROUGHT.
+--
+-- Code review, loading and the book. The Swordfish debtor export is run more than once, and accountEnrich clears what
+-- the last run brought (source = 'swordfish') before writing it again. Two faults met there:
+--   * account_notes had NO delete rule, so "Clearing previously imported comments" deleted nothing and said nothing,
+--     and every re-run wrote the imported comments a second time;
+--   * promises_to_pay lost its delete rule an hour ago (h22_an_account_is_not_deleted_by_whoever_asks), which would
+--     have done the same to imported promises.
+-- So an Administrator -- the only role the import screen is drawn for -- may delete a note or a promise THE IMPORT
+-- WROTE, and nothing a person wrote: the source column is the line.
+drop policy if exists promises_delete_imported on public.promises_to_pay;
+create policy promises_delete_imported on public.promises_to_pay for delete to authenticated
+  using (source = 'swordfish' and public.current_user_role() = 'Administrator');
+
+drop policy if exists account_notes_delete_imported on public.account_notes;
+create policy account_notes_delete_imported on public.account_notes for delete to authenticated
+  using (source = 'swordfish' and public.current_user_role() = 'Administrator');
+
+-- =====================================================================================
+-- Raptor H22 (migration h22_a_run_is_written_by_the_runner, staging 3 Dec) -- A STEP'S DATE AND STATE ARE NOT A LOGIN'S.
+--
+-- Code review, what goes out to a debtor. workflow_runs and workflow_run_steps each had an all-commands rule for
+-- Administrator, Pre-legal Team Leader and Pre-legal Agent. Nothing in the browser writes either table -- runs are
+-- started, dated, sent, released and stopped by /api/workflow/* (the service role) and by the owner-rights functions
+-- -- so the rule bought nothing and cost every guard those routes hold: a login could insert a second run of a
+-- statutory sequence, pull a step's due_on forward so the morning sweep sends "your default has been listed" early,
+-- mark a notice sent that never went, or delete the record of one that did. CLAUDE.md, of the release guard: "a guard
+-- that lives only in the planner is one bad row away from telling a debtor something untrue." Reading is unchanged.
+drop policy if exists workflow_runs_write on public.workflow_runs;
+drop policy if exists workflow_run_steps_write on public.workflow_run_steps;
+
+-- =====================================================================================
+-- Raptor H22 (migration h22_a_step_is_claimed_before_it_is_sent, staging 3 Dec) -- ONE PASS SENDS A STEP.
+--
+-- Code review, what goes out to a debtor. The runner read a step as pending, sent it, and only then marked it sent;
+-- the morning timer, a hand-out's nudge, a release and a second press all read the same row, so two that overlapped
+-- each sent the notice and each raised its fee. api/_lib/workflow/step.ts now stamps claimed_at in one UPDATE --
+-- only where the step is still waiting and no claim younger than fifteen minutes stands -- and sends only if that
+-- update returned the row. Real time, not the firm's clock: it is bookkeeping between two processes.
+alter table public.workflow_run_steps add column if not exists claimed_at timestamptz;
+comment on column public.workflow_run_steps.claimed_at is
+  'When a pass last claimed this step for sending (real time). A second pass stands down while a claim younger than 15 minutes stands.';
+
+
+-- ---------------------------------------------------------------------------------------------
+-- raptor h22: a freeze pauses the workflow
+--
+-- THE FIRM, ASKED WHY THERE WERE TWO (Stephan, 3 Dec): "the on hold is the workflow that is on
+-- hold. Yeah, and if an account is frozen, it's also on hold ... It should also be on hold, the
+-- workflows." Freeze and On hold stay two things on the screen. What was wrong is that only one of
+-- them stopped the notices: hold_account pauses every running sequence, and a freeze -- which is a
+-- status the browser writes -- paused nothing, so a client could say "stop" and the final notice
+-- still went on its day.
+--
+-- A TRIGGER ON THE STATUS AND NOT A LINE IN THE SCREEN, because a freeze is written from three
+-- places (the freeze box, parking an account nobody can be reached on, release_account) and the
+-- next one would forget. Whoever changes the status, the sequences follow it.
+--
+-- THE SAME HOLD ROW A PROMISE USES, so the clock is the one already there: the days a freeze
+-- lasted are added to every step still to come (plan.ts adds up holds by run, whatever caused
+-- them), and the sweep sends only for a run that is 'running'.
+-- ---------------------------------------------------------------------------------------------
+alter table public.workflow_run_holds drop constraint if exists workflow_run_holds_cause_check;
+alter table public.workflow_run_holds add constraint workflow_run_holds_cause_check
+  check (cause in ('promise', 'dispute', 'on_hold', 'settlement', 'frozen'));
+
+create or replace function public.freeze_pauses_workflows()
+returns trigger
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  v_was boolean := coalesce(old.status, '') ilike 'Frozen%';
+  v_is  boolean := coalesce(new.status, '') ilike 'Frozen%';
+begin
+  if v_is and not v_was then
+    -- ON CONFLICT DO NOTHING: a run has one open hold at a time, and a run that is 'running' has
+    -- none, so this is belt and braces against a row somebody left in a state nobody planned.
+    with opened as (
+      insert into public.workflow_run_holds (run_id, cause, cause_id, reason, started_by)
+      select r.id, 'frozen', new.id,
+             'Frozen' || coalesce(': ' || nullif(btrim(new.frozen_reason), ''), ''), auth.uid()
+        from public.workflow_runs r
+       where r.account_id = new.id and r.state = 'running'
+      on conflict do nothing
+      returning run_id
+    )
+    update public.workflow_runs r set state = 'held'
+      from opened where r.id = opened.run_id;
+
+  elsif v_was and not v_is then
+    if new.hold_reason is not null then
+      -- UNFROZEN AND STILL ON HOLD. The firm placed a hold as well, and that one has its own way
+      -- back (release_account). The pause is handed to it rather than ended, or taking the freeze
+      -- off would restart notices on an account the firm has said to wait on.
+      update public.workflow_run_holds h
+         set cause = 'on_hold'
+        from public.workflow_runs r
+       where h.run_id = r.id and r.account_id = new.id
+         and h.cause = 'frozen' and h.ended_on is null;
+    else
+      -- CLOSE THE HOLD FIRST, THEN LET THE RUN GO: the hold's ended_on is what moves the steps
+      -- still to come, and a run set running with its hold open would send the step it stopped on.
+      update public.workflow_run_holds h
+         set ended_on = public.raptor_today(),
+             ended_reason = coalesce(h.ended_reason, 'No longer frozen')
+        from public.workflow_runs r
+       where h.run_id = r.id and r.account_id = new.id
+         and h.cause = 'frozen' and h.ended_on is null;
+
+      -- AND ONLY WHERE NOTHING ELSE IS HOLDING IT. A run a promise or a dispute stopped stays
+      -- stopped; those end when the promise or the dispute does.
+      update public.workflow_runs r set state = 'running'
+       where r.account_id = new.id and r.state = 'held'
+         and not exists (select 1 from public.workflow_run_holds h
+                          where h.run_id = r.id and h.ended_on is null);
+    end if;
+  end if;
+  return new;
+end $$;
+
+revoke execute on function public.freeze_pauses_workflows() from public, anon, authenticated;
+
+drop trigger if exists freeze_pauses_workflows on public.debtor_accounts;
+create trigger freeze_pauses_workflows
+  after update of status on public.debtor_accounts
+  for each row
+  when (old.status is distinct from new.status)
+  execute function public.freeze_pauses_workflows();
+
+comment on function public.freeze_pauses_workflows() is
+  'A frozen account''s workflows are paused, and go on when it is unfrozen (Stephan, 3 Dec, Raptor H22). Owner rights because a collector may freeze and may not write a run.';
+
+
+-- ---------------------------------------------------------------------------------------------
+-- raptor h22: a signature is not typed by a login, and a client's commission and bank are finance's
+--
+-- CODE REVIEW, PART 4 (the sales side). Two rules that lived only in a screen.
+--
+-- 1. A SIGNING REQUEST. Its write rules were `true` for anybody signed in: a login could insert a
+--    request already 'signed', or update anybody's -- the state, the signature image, the name,
+--    the terms under a signature already given. A signed mandate sets a client's commission and
+--    bank details (mandate_on_signed) and a signed acknowledgment is evidence, so the record of
+--    WHO SIGNED WHAT has one author: the signer, through signing_sign / signing_accept, which run
+--    with owner rights and are not stopped here. What a login legitimately does is create the
+--    request and then, once, attach the lead, the deal and the terms (SendMandateModal). That is
+--    all this leaves.
+--
+-- 2. A CLIENT'S COMMISSION AND BANK DETAILS. companies_update lets the client's owner -- a sales
+--    representative -- or a sales or liaison manager change any column, and the bank columns are
+--    where the client's money is paid OUT to. The commission card asks for finance.view; the
+--    database asked for nothing. Now it asks for the same tick.
+--
+-- BOTH LOOK AT current_user, as debtor_accounts_money_guard does: 'authenticated' or 'anon' is a
+-- login's own statement; a function with owner rights and the service role are neither.
+-- ---------------------------------------------------------------------------------------------
+create or replace function public.signing_request_guard()
+returns trigger
+language plpgsql
+set search_path to 'public'
+as $$
+declare
+  v_open constant text[] := array['lead_id', 'deal_id', 'mandate', 'filled'];
+begin
+  if current_user not in ('authenticated', 'anon') then
+    return new;
+  end if;
+
+  if tg_op = 'INSERT' then
+    if new.state is distinct from 'sent'
+       or new.signed_at is not null or new.signature_png is not null or new.initials_png is not null
+       or new.signed_name is not null or new.signed_ip is not null or new.signed_agent is not null
+       or new.declined_reason is not null or new.fee_charged_at is not null or new.copy_sent_at is not null then
+      raise exception 'A document is sent out unsigned. Only the person it was sent to signs it.'
+        using errcode = '42501';
+    end if;
+    return new;
+  end if;
+
+  if old.state is distinct from 'sent' then
+    raise exception 'That document has been answered. It is a record now and cannot be changed.'
+      using errcode = '42501';
+  end if;
+  if (to_jsonb(new) - v_open) is distinct from (to_jsonb(old) - v_open) then
+    raise exception 'A document that has been sent out cannot be changed. Send a new one.'
+      using errcode = '42501';
+  end if;
+  -- THE TERMS ARE ATTACHED ONCE, straight after the request is made. Changed later they would be
+  -- terms the signer never saw, applied to the client the moment they sign.
+  if old.mandate is not null or old.lead_id is not null or old.deal_id is not null then
+    raise exception 'The terms on that document are already set. Send a new one.'
+      using errcode = '42501';
+  end if;
+  return new;
+end $$;
+
+-- NAMED TO FIRE FIRST. Postgres runs a table's BEFORE triggers in name order, and mandate_on_signed
+-- is one: under any later name a forged signature would be refused by whatever the mandate trigger
+-- tripped over rather than by the sentence that says why.
+drop trigger if exists signing_request_guard on public.signing_requests;
+drop trigger if exists aa_signing_request_guard on public.signing_requests;
+create trigger aa_signing_request_guard
+  before insert or update on public.signing_requests
+  for each row execute function public.signing_request_guard();
+
+create or replace function public.companies_money_guard()
+returns trigger
+language plpgsql
+set search_path to 'public'
+as $$
+declare v_col text;
+begin
+  if current_user not in ('authenticated', 'anon') then
+    return new;
+  end if;
+  v_col := case
+    when new.commission_rate is distinct from old.commission_rate
+      or new.commission_bands is distinct from old.commission_bands
+      or new.commission_bands_source is distinct from old.commission_bands_source
+      or new.commission_bands_dated is distinct from old.commission_bands_dated
+      or new.commission_tiers is distinct from old.commission_tiers then 'the commission'
+    when new.banking_details is distinct from old.banking_details
+      or new.bank_account_holder is distinct from old.bank_account_holder
+      or new.bank_name is distinct from old.bank_name
+      or new.bank_branch_code is distinct from old.bank_branch_code
+      or new.bank_account_number is distinct from old.bank_account_number then 'the bank details'
+  end;
+  if v_col is not null and not public.has_capability('finance.view') then
+    raise exception 'Changing a client''s % is not yours to do. Ask somebody who works the trust account.', v_col
+      using errcode = '42501';
+  end if;
+  return new;
+end $$;
+
+drop trigger if exists companies_money_guard on public.companies;
+create trigger companies_money_guard
+  before update on public.companies
+  for each row execute function public.companies_money_guard();
+
+comment on function public.signing_request_guard() is
+  'A login sends a document out unsigned and attaches its terms once; the signature is the signer''s (Raptor H22).';
+comment on function public.companies_money_guard() is
+  'A client''s commission and bank details change only for somebody with finance.view (Raptor H22).';

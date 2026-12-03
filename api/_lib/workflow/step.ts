@@ -38,6 +38,9 @@ import { repaymentPlan, settlementLadder } from '../../../src/lib/repaymentPlan.
 import { repaymentLetter, repaymentLetterRefusal } from '../../../src/lib/repaymentLetter.js'
 
 /** The workflows whose sends are never charged, by what starts them. See planSend.paidUp. */
+/** How long a claim on a step stands. Longer than a function can live (300 s), so only a dead pass outlasts it. */
+export const CLAIM_MINUTES = 15
+
 export const FREE_TRIGGERS = new Set(['settlement_accepted', 'settlement_countered', 'settlement_declined'])
 
 /**
@@ -557,6 +560,38 @@ export async function runOneStep(
     const note = 'Skipped (staging clock jump): it fell due on a day the clock jumped over, so it was not sent.'
     await admin.from('workflow_run_steps').update({ state: 'skipped', note }).eq('id', step.id)
     return { result: 'skipped', note }
+  }
+
+  /*
+   * ONE PASS SENDS A STEP, AND IT SAYS SO BEFORE IT SENDS (Raptor H22, code review).
+   *
+   * A step was read as pending, sent, and only THEN marked sent -- and building a PDF and handing it to a mail
+   * server takes seconds. The morning timer, the nudge a hand-out fires from the browser, a release and a
+   * second press of the same button all read the same row, so two of them overlapping each sent the notice:
+   * two section 129s in the debtor's inbox, two item 1(a) fees on the account. Nothing stopped it but timing.
+   *
+   * THE CLAIM IS ONE UPDATE, so the database decides who has it: the row is stamped only where it is still
+   * waiting AND nobody stamped it in the last quarter hour, and whoever gets no row back stands down. A function
+   * lives five minutes at most (vercel.json), so a stamp older than fifteen is a pass that died, and the step
+   * may be tried again -- a statutory notice stuck for ever behind a dead claim is the worse fault.
+   *
+   * THE REAL CLOCK, NOT THE FIRM'S: this is bookkeeping between two processes, and a staging clock standing in
+   * July must not make every claim look three months stale.
+   */
+  const claimedAt = new Date()
+  const stale = new Date(claimedAt.getTime() - CLAIM_MINUTES * 60_000).toISOString()
+  const { data: mine, error: claimError } = await admin.from('workflow_run_steps')
+    .update({ claimed_at: claimedAt.toISOString() })
+    .eq('id', step.id).in('state', ['pending', 'held'])
+    .or(`claimed_at.is.null,claimed_at.lt.${stale}`)
+    .select('id')
+  if (claimError) {
+    /* Not sent, and not marked: a step nobody could claim is tried again by the next pass. */
+    console.error(`[workflow] ${step.id}: could not be claimed: ${claimError.message}`)
+    return { result: 'stillHeld', note: 'This step could not be claimed for sending, so nothing went out.' }
+  }
+  if ((mine ?? []).length === 0) {
+    return { result: 'stillHeld', note: 'This step is already being sent.' }
   }
 
   const sentAt = (options.now ?? new Date()).toISOString()

@@ -380,6 +380,113 @@ its Swordfish figures have not been given.
   later than today). A failure there does not undo the import: it says the openings were not set and where to set
   them. The Trust settings screen stays, for a fresher report and for the list of what was held back.
   e2e/swordfish-import +7 (50).
+- **THE REST OF THE CODE REVIEW HAS STARTED (3 Dec, Stephan: "let's move on to the rest of the code review").** Order,
+  by what a fault costs: (1) who may do what -- the server routes and the database's access rules; (2) what goes out to
+  a debtor -- workflows, notices, SMS, email; (3) loading and the book -- imports, hand-out, diary; (4) the sales side
+  and the screens. **Part 1 is read and two faults are fixed, ON STAGING ONLY (production waits for his word):**
+  `h22_workflow_internals_not_callable` -- workflow_exit_account / _hold_account / _resume_account ran with the owner's
+  rights, checked nobody and were granted to signed-OUT callers (anybody with the publishable key and an account id
+  could end a statutory sequence or let go one a promise was holding); they, stop_workflows_on_close and
+  bureau_removal_task are now revoked from every login -- only triggers and other owner-rights functions call them.
+  `h22_deactivated_is_locked_out` -- Settings > Users "Inactive" only changed what the browser drew; the sign-in,
+  the session and every policy still worked. A trigger on the status now bans the sign-in and ends the sessions (and
+  lifts the ban on Active), and current_user_role() / has_capability() answer nothing for a deactivated profile.
+  What is left is one already-issued token for the rest of its hour at "signed in" level; closing that needs a
+  pre-request hook on every API call, not built. Also: the SMS router's bare route lookup (a hang on
+  `?action=constructor`) and a missing semicolon in the report-only content policy. check-access-locks (30).
+  **Read and found sound:** the timed routes (a missing CRON_SECRET refuses), the SMS and BuzzBox callbacks, the
+  storage buckets, the profile guard, search_path on all 306 owner-rights functions. **Seen, left, for Stephan to
+  decide:** the anonymous error-report route can be made to send an alert email per distinct made-up message (no
+  hourly cap); the owner-rights reporting functions (client_book_totals, client_money_by_day, collector_performance)
+  give collected totals to anybody signed in, finance permission or not -- deliberate as far as the dashboards go.
+- **CODE REVIEW, PART 3 BEGUN: WHAT GOES OUT TO A DEBTOR (3 Dec) -- two faults fixed ON STAGING ONLY, one question.**
+  `h22_a_step_is_claimed_before_it_is_sent` -- the runner read a step as pending, SENT it, and only then marked it
+  sent, so the morning timer, a hand-out's nudge, a release and a double press could each send the same notice and
+  raise its fee. `runOneStep` now stamps `workflow_run_steps.claimed_at` in one UPDATE (still waiting, no claim
+  younger than CLAIM_MINUTES = 15) and sends only if the row came back; a claim outlives a function (300 s), so only
+  a dead pass is retried. **The code needs the column: on production, apply the migration BEFORE the code.**
+  `h22_a_run_is_written_by_the_runner` -- workflow_runs and workflow_run_steps had an all-commands rule for
+  Administrator / Pre-legal Team Leader / Pre-legal Agent, and no screen writes either: a login could insert a
+  second statutory run, pull a due_on forward, mark a notice sent, or delete one. Both rules dropped; the routes use
+  the service role. A FROZEN account did not touch its workflow -- answered and built, see the next note.
+  **Read in the runner and sound:** the release refuses before due_on; a missing CRON_SECRET refuses the sweep;
+  paid-up letters are free; the SMS is priced on the text that leaves. **Not yet read in part 3:** campaigns
+  (`api/_lib/campaign`), the manual email and SMS composers, the mail sync and the template/letter rendering.
+- **FREEZE AND ON HOLD STAY TWO, AND A FREEZE NOW PAUSES THE WORKFLOWS (Stephan, 3 Dec; built on STAGING,
+  `h22_a_freeze_pauses_the_workflow`).** He first said "we should just have one of them", then, shown the two:
+  *"I don't think like insolvency, business rescue, and deceased and that stuff should be like on hold. Maybe the on
+  hold would not be a status. The on hold is the workflow that is on hold. Yeah, and if an account is frozen, it's
+  also on hold. Okay, let's keep it like that. It should also be on hold, the workflows."* So nothing was merged or
+  removed. What changed: trigger `freeze_pauses_workflows` on `debtor_accounts.status` -- becoming `Frozen%` opens a
+  `workflow_run_holds` row (new cause `'frozen'`) on every running sequence and sets it held; leaving it closes the
+  hold and lets the run go where nothing else holds it (a promise or dispute hold stays); if the firm ALSO placed a
+  hold, the pause is handed to it (cause becomes `on_hold`) so `release_account` is the way back. The held days move
+  the remaining steps, as for any hold. `api/_lib/workflow/start.ts` refuses a frozen or on-hold account. Tested in
+  a rolled-back transaction, four cases; `check-access-locks` 2f. **Parking an uncontactable account is a freeze**
+  (ParkTraceModal), so it pauses too -- tracing itself still does not. **HIS VOCABULARY NOTE, NOT BUILT, do not
+  build without asking:** insolvency, business rescue and deceased are not "on hold" to him -- on hold means the
+  workflow is paused, not a kind of account. Today they are three of the seven `HOLD_REASONS`; where they should
+  live instead (their own position? "Under administration"?) is his to say. **Known edge, same for both doors:** a
+  promise or dispute made WHILE an account is frozen opens no hold of its own (the run is not running), so the
+  unfreeze lets the run go; nobody has asked about it.
+- **CODE REVIEW, PART 4, THE SALES SIDE'S DATABASE RULES (3 Dec; STAGING, `h22_a_signature_is_not_typed_by_a_login`).**
+  Leads, deals, contacts, tasks, activities, proposals and targets are sound: owner or Administrator / Sales Manager /
+  Liaison Manager to change or delete, anybody signed in to add. Two gaps closed. **(1) `signing_requests`** had
+  write rules of `true`: a login could insert a request already 'signed' or rewrite anybody's -- state, signature
+  image, name, or the terms under a signature (and a signed mandate sets the client's commission and bank through
+  `mandate_on_signed`). Trigger `aa_signing_request_guard` (named to fire BEFORE `mandate_on_signed`; Postgres runs
+  BEFORE triggers in name order): a login inserts only an unsigned 'sent' request, may attach lead/deal/mandate/
+  filled ONCE (what SendMandateModal does), and changes nothing else; an answered request is a record. The signer's
+  functions run with owner rights and are untouched. **(2) `companies`**: the client's owner (a sales rep) or a
+  sales/liaison manager could change commission and the bank columns remittance is paid OUT to; the commission card
+  asked for `finance.view`, the database for nothing. Trigger `companies_money_guard` asks for the same tick.
+  Both tested rolled back (rep refused, administrator allowed, signer still signs); `check-access-locks` 2g, 113.
+  **LEFT FOR STEPHAN:** a client with no accounts can be DELETED by its owner, and the delete cascades its
+  `client_documents` (a signed mandate), deals, proposals and SMS history -- accounts block it, nothing else does.
+  **NOT READ in part 4:** the sales screens themselves line by line (pipeline, lead capture, proposals), `emailSync.ts`,
+  letter/PDF rendering.
+- **CODE REVIEW, PART 3, THE REST OF SENDING READ (3 Dec), nothing further to fix:** debtor campaigns
+  (`api/_lib/campaign/send.ts`) already claim their messages (`campaign_claim`), keep to call hours, re-check scope
+  and skip reasons per account at send time; the manual email goes from the caller's own or the central mailbox
+  only, attachments capped; the mail reader is a sandboxed frame with no scripts; a signing link is a random token
+  checked in the database with state and expiry. **Not read line by line:** `api/_lib/emailSync.ts` (1 984 lines --
+  how an inbound message is matched to an account) and the letter/PDF rendering, which has the heaviest check
+  coverage in the repo. Left to do in the review: part 4, the sales side and the screens.
+- **CODE REVIEW, PART 2: LOADING AND THE BOOK (3 Dec) -- three faults, fixed ON STAGING ONLY.** All three are "a
+  screen is not a rule": the browser asked the right question and the database let anybody skip it.
+  `h22_an_account_is_not_deleted_by_whoever_asks` -- any login could DELETE any account, and the delete cascades to
+  its fees, imported payments, notes, promises, diary and workflow runs. Now only somebody who may load accounts
+  for that client, and only while nothing has happened on it (`account_nothing_happened`: no payment, promise,
+  document, remittance line or trust entry). Promises and disputes lost their delete rule altogether; workflow
+  holds are written by the database only. `discardHandover` counts the rows that really went and refuses to mark a
+  half-gone batch discarded. `h22_account_money_is_not_typed_by_a_login` -- any login could set an account's
+  capital, commission rate, in duplum ceiling, interest, Swordfish figures, case number, client or ending directly
+  (tried as a Sales Representative, rolled back: it all took). `debtor_accounts_money_guard` raises for a login;
+  the engine, the closing functions and the import run with the owner's rights and pass. **If a screen ever needs
+  to write one of those columns it must go through an owner-rights function** -- check-access-locks scans for it.
+  `h22_the_import_clears_only_its_own` -- account_notes had no delete rule, so every re-run of the Swordfish debtor
+  export wrote the imported comments AGAIN (the clear deleted nothing, silently); an Administrator may now delete
+  a note or promise whose source is 'swordfish', nothing a person wrote. check-access-locks is now 67.
+  Staging held ONE account when this was tested, so the guard has met no real day's work yet: if a tester reports
+  "An account's figures are not changed directly", a screen writes a guarded column and I missed it.
+- **PRODUCTION HAS THE CODE REVIEW'S PARTS 1 TO 4 (3 Dec, Stephan: "Push to production", the third time).** Nine
+  migrations that were staging-only -- `h22_workflow_internals_not_callable`, `h22_deactivated_is_locked_out`,
+  `h22_an_account_is_not_deleted_by_whoever_asks`, `h22_account_money_is_not_typed_by_a_login`,
+  `h22_the_import_clears_only_its_own`, `h22_a_run_is_written_by_the_runner`, `h22_a_step_is_claimed_before_it_is_sent`,
+  `h22_a_freeze_pauses_the_workflow`, `h22_a_signature_is_not_typed_by_a_login` -- were tried on production in one
+  rolled-back transaction, applied in one, and the eight functions, the policies on seven tables, the triggers, the
+  grants, `claimed_at` and the hold-cause check then fingerprint the same on both databases (48 items). The database
+  went first, then the code to Main. Where a line below says "staging only" of these nine, this line is the later
+  one. **Watch on the first real day:** `debtor_accounts_money_guard` and `companies_money_guard` have met no day's
+  work by the firm; a screen that legitimately writes a guarded column from the browser would now be refused with
+  a sentence (42501), and the fix is to move that write behind a function, not to loosen the guard.
+- **PRODUCTION HAS THE REST OF THE FINANCE REVIEW TOO (3 Dec, Stephan: "Push to production", the second time).**
+  `h22_left_to_take_knows_the_opening`, `h22_put_back_keeps_the_listing`, `h22_settlement_payment_default` and
+  `h22_fees_on_the_firm_day` were tried on production in a rolled-back transaction, applied in one, and the view, the
+  three functions, the two constraints and fee_split's grant then read the same on both databases. The code is on
+  Main (fc6d76dc, deployed) and merged into the preview line. Nothing of the finance review is staging-only now;
+  where a line below says "staging only" of these four, this line is the later one. Still open: the one-calculation
+  balance item (waits for the Swordfish book on staging) and the credit bureau lists (Corinda).
 - **A SETTLEMENT WHOSE PAYMENT BOUNCED READS "PAYMENT DEFAULT" (Stephan, 3 Dec; staging only).** *"A settlement whose
   payment bounced should read payment default, and it should be back ... the client needs to be informed."* Migration
   `h22_settlement_payment_default`: a stored status `defaulted` (never back to `approved`, which would let somebody

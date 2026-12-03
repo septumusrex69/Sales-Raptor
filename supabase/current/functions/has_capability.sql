@@ -13,6 +13,8 @@ AS $function$
      and exists (
        select 1 from public.profiles p
         where p.id = auth.uid()
+          -- A DEACTIVATED PERSON HOLDS NOTHING (Raptor H22), whatever their role, grants or duties say.
+          and p.status is distinct from 'Inactive'
           and (
             p_capability = any(public.role_capabilities(p.role))
             or p_capability = any(coalesce(p.grants, array[]::text[]))

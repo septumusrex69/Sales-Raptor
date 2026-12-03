@@ -44,6 +44,11 @@
    "md5": "c0bf8c4d88f7e3e80fc4c87cc02d778b"
   },
   {
+   "name": "account_nothing_happened",
+   "args": "p_account uuid",
+   "md5": "fa7c98ec082b331681c22a1ac72d31e6"
+  },
+  {
    "name": "account_query_stage_log",
    "args": "",
    "md5": "424dcd0db03f56ce2e72a1543668e757"
@@ -554,6 +559,11 @@
    "md5": "b0f55b13f7b568c5510bfca0b7987739"
   },
   {
+   "name": "companies_money_guard",
+   "args": "",
+   "md5": "ec4c906f687e4fe2689edcdcbad21e56"
+  },
+  {
    "name": "company_intake_by_day",
    "args": "p_from date, p_to date",
    "md5": "3a9bc8e2bb5734e8ae4a2c9814cdf4d4"
@@ -571,12 +581,17 @@
   {
    "name": "current_user_role",
    "args": "",
-   "md5": "dfb8941a144a55ee5a9a0206224d3e7d"
+   "md5": "bf416d5ddd2363383a102f1db084efda"
   },
   {
    "name": "debtor_accounts_desk_guard",
    "args": "",
    "md5": "eb29ed54fd82290ebb6847612cac4218"
+  },
+  {
+   "name": "debtor_accounts_money_guard",
+   "args": "",
+   "md5": "6e7b0bcc0870d28d075ad40397c6bc41"
   },
   {
    "name": "debtor_full_name",
@@ -734,6 +749,11 @@
    "md5": "4cccbe07e18b0b22f15fe349db7ff048"
   },
   {
+   "name": "freeze_pauses_workflows",
+   "args": "",
+   "md5": "712cb6ad3e80f018de4d48de5eb511a2"
+  },
+  {
    "name": "global_search",
    "args": "p_q text, p_limit integer",
    "md5": "54ddb1bf1a6e1bb8188519476c24b177"
@@ -746,7 +766,7 @@
   {
    "name": "has_capability",
    "args": "p_capability text",
-   "md5": "b1faa28ba0be5f381bd9933300305eec"
+   "md5": "84eff7ca5692deb946709294d1e8855f"
   },
   {
    "name": "hold_account",
@@ -1257,6 +1277,11 @@
    "name": "profile_start_date_history",
    "args": "",
    "md5": "d682085b99cd08ad11ce07166b1857ec"
+  },
+  {
+   "name": "profile_status_locks_sign_in",
+   "args": "",
+   "md5": "9b9964f52d131089a833b0370340c3b1"
   },
   {
    "name": "profile_team_department",
@@ -1827,6 +1852,11 @@
    "name": "signing_open",
    "args": "p_token text",
    "md5": "32fffb18e485fe28f29054916727726f"
+  },
+  {
+   "name": "signing_request_guard",
+   "args": "",
+   "md5": "d054a8019cdbd21c88e15414117a3487"
   },
   {
    "name": "signing_sign",
