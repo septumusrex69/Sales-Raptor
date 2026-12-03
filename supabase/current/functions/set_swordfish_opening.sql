@@ -1,4 +1,4 @@
--- LIVE on staging (kvkajxpremantdkhmjvb), taken 2026-12-02 with pg_get_functiondef. GENERATED: do not edit.
+-- LIVE on staging (kvkajxpremantdkhmjvb), as pg_get_functiondef gives it. GENERATED: do not edit.
 -- To change it, write a migration, apply it, mirror it into supabase/schema.sql, and run
 -- scripts/db-snapshot/snapshot.sh again.
 
@@ -34,7 +34,7 @@ begin
   end if;
 
   /* Measured from nought, so setting it twice gives the same answer. */
-  update public.debtor_accounts set swordfish_interest_taken = 0, swordfish_costs_taken = 0 where id = p_account;
+  update public.debtor_accounts set swordfish_interest_taken = 0, swordfish_costs_taken = 0, swordfish_receipt_fees = 0 where id = p_account;
   /* INTEREST UP TO THE OPENING DAY IS POSTED FIRST. An imported account's accruals already reach it and this does
      nothing; one brought across by hand has none, and left unposted its first payment would post the whole period on
      top of the opening figure. */

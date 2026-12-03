@@ -33,7 +33,8 @@ ok('...only an email may carry it', /check \(attaches_statement = false or kind 
 const flagged = /update public\.message_templates\s+set attaches_statement = true\s+where seed_key in \(([^)]*)\)/.exec(schema)
 check('...set on exactly the two arrangement reminder emails', flagged ? flagged[1].split(',').map((x) => x.trim()).sort() : null,
   ["'email-ptp-reminder-company'", "'email-ptp-reminder-individual'"])
-ok('the runner reads the flag', /attachment_id, attaches_schedule, attaches_statement, seed_key/.test(step))
+/* attaches_summary sits between them since Raptor H22 (the section 129's summary of account). */
+ok('the runner reads the flag', /attachment_id, attaches_schedule, attaches_statement(, attaches_summary)?, seed_key/.test(step))
 ok('...and builds the statement for THIS account today when it is set',
   /r\.attaches_statement\s*\?\s*\{ key: 'Statement of account', doc: statementDocument\(buildStatement\(balanceInput\)/.test(step))
 ok('the portal download is drawn by the same statementDocument', /const doc = statementDocument\(st,/.test(stmt) && /export function statementDocument\(/.test(stmt))

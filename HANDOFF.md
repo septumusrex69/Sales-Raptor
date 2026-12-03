@@ -51,6 +51,201 @@ collected-to-10th paid on the 15th): **Prime Medical Casualty Group** (parent; m
   framed or worded). Code went first: the old code knows only the old 24 and would have shown Llandudno.
 - `Main` (the live site) and production's database: untouched. Staging: no schema change in S23.
 
+## THE LETTER OF DEMAND, SIMPLIFIED -- ONE LETTER, MADE IN TWO PLACES (Raptor · Handover 22, 3 Dec; branch `claude/busy-shannon-g5eo18`)
+
+Stephan sent a specimen ("Letter of Demand Refined", two pages) and: "they should look exactly the same and have the
+same format and everything ... currently it's just a little bit too busy. Let's simplify things. After we've simplified
+this, we're going to look at the rest of the letters."
+
+- **`src/lib/letterFormat.ts` (new)** is the format, by what each piece is on the page (reference line, title, two
+  shaded tiles, ruled fact rows, numbered sections at 12pt, bold-led options, a three-line sign-off with no rule, the
+  reference and page number at the foot; Arial/Helvetica 10pt) -- and **`demandLetter()`**, the letter itself. No
+  runtime imports, so `scripts/letters/build.mjs` (plain node) and the browser both import it as it stands.
+- **The workflow's letter** (`letter-demand-company`) is `F.demandLetter({...merge fields})`: two pages where there
+  were three, the specimen's wording, a hard page break before section 3. **Loaded on staging** (`message_templates`
+  c7a97979..., md5 `4f063c52...` = the build, compact JSON; the row was unedited before). **Production's copy is still
+  the old three-page letter** -- update it there on Stephan's word.
+- **The builder under Clients is the same function.** A first pass kept its invoice table, rewording and
+  acknowledgement page in the new format; Stephan: "The first one that you made was fine ... Now you're complicating
+  things", and asked, chose the IDENTICAL letter, **paid into the client's account** (not the trust account). So the
+  form asks six things (client, debtor, balance, date, deadline, reference), the preview is the PDF drawn with pdf.js,
+  and `demandLetterPdf.ts`, `letterOfDemand.css`, the Noto/Inter fonts, the invoice list, "Reword the letter" and the
+  acknowledgement of receipt are GONE (Ryno's; tell him). It leaves out what nobody typed: handover date, paid since
+  handover, the 2%-a-month interest sentence, the delivery note.
+- The section number now takes its heading's own size (`letterDocument.ts`, `letterLayout.ts`).
+- Open: the specimen has no registration-number line under the addressee, so neither has the letter
+  (`check-letters` exempts it via `SIMPLIFIED`); the letter is worded for a COMPANY ("The Directors /", liquidation) and
+  the builder now uses it for any debtor. The other notices followed the same day (next section but one).
+- Checks: `check-letter-demand` (44), `e2e/letter-demand` (43), `check-letters`; qa --fast green (24 447), build clean.
+
+## EVERY NOTICE IN THE ONE FORMAT; "REPRESENTATIVE"; ONE PLACE TO ADD SOMEBODY, AND IT IS Cc (Raptor · Handover 22, Stephan, 3 Dec, late)
+
+*"Let's go through all of the letters and then we try to simplify and unify all of them. Don't say verified agent on
+behalf of Lord Farquad, just say like representative ... there's already a CC function ... just keep one of them, just
+the CC is fine."*
+- **All 23 notices are drawn from `letterFormat.ts`** -- `scripts/letters/notices.mjs` (new) holds the final notice,
+  listing, summons, paid-up, settlement, the three answers to an offer, and the two that lived only in `schema.sql`
+  (default on arrangement, deemed undisputed); `build.mjs` only assembles. Same shape as the demand and the s129:
+  reference line, title + one line, tiles, ruled facts, the column table, options, `payBlock`, plain sign-off. Gone:
+  boxed grids, capital banners, the signature rule, "Note on delivery". The final notice's four "what this means"
+  bullets are one paragraph. **What each notice asserts is unchanged** (periods, steps, statutes, merge fields).
+  Demands draw on 2 pages, confirmations and answers on 1 -- `check-notice-pages` (42) renders all of them.
+- **AoD and affordability keep their layout** (they are signed documents, Charter); only the wording changed. Not yet
+  looked at: the letters built in code (`repaymentLetter`, `settlementProposalLetter`, `queryLetters`, the mandate).
+- **"Representative of {{client_name}}"** under every signatory (`signOff`), in the AoD ("its representative"), the
+  affordability form, the repayment schedule, and 16 covering emails on staging (mirrored). `check-letters` refuses
+  "authorised agent" on any notice.
+- **Layout engine (`letterLayout.ts`), two rules**: a kept-together table's first unit is all of it, and a heading asks
+  for a keep-with-next paragraph under it plus what that keeps with. Found on "How to pay" stranded at a page foot.
+- **Compose: the box under the Send-to ticks is gone.** Anybody not on the file goes on Cc. Opened to an address that
+  is not on the file (a reply to a stranger), there is no checklist: To is the plain box.
+- **Staging**: 24 letters updated by seed_key from `letters.json` (incl. `letter-demand-individual`, which is in the
+  database and in no script -- wording only). **Production: none of this** -- waits with the rebuild below.
+- qa --fast green (24 923), build clean.
+
+## PRODUCTION IS BEHIND STAGING AGAIN (3 Dec inventory) -- NEXT: THE REBUILD
+
+Stephan, 3 Dec: "we should start trying to get all of the other things like in line." Inventory that day: staging has 5
+tables (`client_quote_lines`, `client_quotes`, `demand_letter_claims`, `document_numbers`, `service_prices`) and 12
+functions production lacks; 69 functions differ (many money functions); templates 97 only on staging, 9 old only on
+production, 4 differ; workflows 18 only on staging, 13 only on production; `Main` 21+ commits behind preview. The way
+is `scripts/production-rebuild/README.md`. **Nothing started**: the rehearsal (backup + dry runs, which roll back) was
+refused by the session's permission guard, and Stephan has been asked (a) to allow the rehearsal, (b) whether to copy
+templates, workflows and letterhead from staging. The real run still needs his "go ahead with the production rebuild".
+
+## THE SECTION 129 ON TWO PAGES, WITH THE SUMMARY OF ACCOUNT (Raptor · Handover 22, Stephan, 3 Dec)
+
+*"Put that in a sentence rather than have like a little table thing ... let's try to put it in 2 pages"*, then, having
+seen it: *"what happens if you do not respond, put that in the column format and just do something else with the how
+to pay, like put it in a little block ... when you send out a section 129 ... the summary of account."*
+- **Rights**: one paragraph (the five bodies, their numbers, the 10 business days -- same words). **Consequences**: the
+  column table again. **How to pay**: one shaded block (`payBlock` in letterFormat: bank / branch / account number,
+  account name / reference) under the "only this account, email proof to ..." sentence. No forced page break; the
+  closing pleasantry and the delivery line (both said twice) are gone. **Both notices draw on 2 pages** in the real
+  PDF, at their longest (long name, ID/reg number, long client name) -- `check-s129-layout` renders them and counts.
+- **Summary of account with the notice**: `message_templates.attaches_summary` (email only; staging 3 Dec; mirrored),
+  set on `email-s129-cover-individual` and `-company`. The runner builds `summaryOfAccount` from the notice's own
+  position and attaches it **beside** the notice; if the account cannot fill it, it is left off (never the notice held)
+  and the account note says so. **Only the workflow send does this** -- a section 129 sent by hand from the compose box
+  with the template attaches the notice only.
+- The md5s recorded here earlier are superseded: both letters were rebuilt later on 3 Dec for "Representative of" (below).
+  **Production has the two-page letters, the `email_to` and `attaches_summary` columns and Calibri (3 Dec, on Stephan's
+  "send it to production")** -- but with the OLD sign-off wording, and it has no section 129 covering emails or
+  workflow, so the summary flag matched nothing there.
+
+## "SEND TO": EVERY ADDRESS ON THE FILE, TICKED AT THE PRESS (Raptor · Handover 22, Stephan, 3 Dec)
+
+*"If you want to send a section 129 and there are multiple email addresses on the account ... can it immediately ask
+you which email addresses you want to send this email, from all the stuff that's loaded on?"* Shown the design: *"Put
+it in like this."* Before: an account email had one To address; a workflow emailed the **primary** only, every step.
+
+- **The rule is `src/lib/sendTo.ts`**, imported by the browser and the runner: live email addresses only (retired never),
+  primary ticked and nobody else; on an **individual** a contact with a person's name is **not the debtor** (never
+  ticked unasked, POPIA warning when ticked); on a company named people are the company's own. **One email to all
+  ticked = one item 1(a) fee.**
+- **Account email** (`ComposeEmailModal` `sendTo`): the To line is `SendToChecklist` + a box for somebody not on the
+  file. **Not on a forward or the settlement proposal to the client** (`composeToClient`) -- an empty client address
+  would otherwise fall back to ticking the debtor. Opened to an address not on the file, nothing is ticked. The Cc box
+  no longer offers the file's addresses (they are ticked above). `account_emails.debtor_address` keeps the **first**
+  address (the history reads it as one); the note lists all. Filed with who it actually went to, not who it opened to.
+- **Starting a workflow by hand** (`StartWorkflowAsk`): the same list where the account has 2+ addresses. Stored on
+  **`workflow_runs.email_to`** (staging, 3 Dec; mirrored); `start` keeps only live addresses on THIS account and refuses
+  anything else. **Every email step** reads the run's own row (`step.ts` `runToRes`, deliberately not added to the five
+  DueStep selects) and sends to those still live, else the primary. NULL = primary, so allocation-started runs and every
+  older run are unchanged. A re-issue (`ReissueNoticeModal`) passes none -> primary.
+- **Not done:** SMS to several numbers (each is a separate item 1(c) charge -- not asked to build); the reissue modal
+  does not ask. Production has neither the column nor the code.
+- Checks: `check-send-to` (48), `e2e/send-to` (13). Four older checks re-pinned to the new shapes (compose-cc-signature,
+  recipient-suggest, reply-all, workflow-transport). **Trap seen:** a fake iOS keyboard copied into a desktop e2e made
+  Send "do nothing" -- the dialog moved on focusout and the click landed on the form.
+
+## A Cc TAPPED ON THE iPAD NOW LANDS (Raptor · Handover 22, Stephan, 3 Dec)
+
+*"If I want to send a section 129 and I want to CC someone ... it just doesn't put that email address in there if I
+click on it."* A mouse click on a suggested address always worked; a **tap did nothing**. On a touchscreen the click
+comes last -- after focus has left the box, the keyboard has gone down and the dialog has moved -- so it landed on
+whatever was then under the finger. `RecipientField`'s `press()` now takes on **pointer-up** for touch and cancels the
+ghost mouse events; a mouse keeps focus (mousedown preventDefault) and takes on click; Enter still works. The guard is
+the pointer type, **not a time window** -- the tests pin the clock, and a time guard there swallowed every mouse click.
+`e2e/cc-tap.mjs` taps it three ways with a played iOS keyboard (fails without the fix); the harness takes `hasTouch`.
+
+**Asked and unanswered:** the email font and signature. Every send (compose and workflow, via `sendAsUser`) already
+wraps the message in `firm_settings.email_font` and appends the sender's saved signature. On 3 Dec production's font
+was Georgia and Stephan had **no signature on production**; staging had the Charter stack and an image-only signature.
+He then chose **Calibri** ("Use Calibri as the email font"). `EMAIL_FONTS` offers it as
+`CALIBRI_EMAIL_STACK` (Calibri, Carlito, Arial, Helvetica, sans-serif), labelled "Arial where it is not installed"
+because Apple devices without Office do not have it; check-charter holds the label. **Set on staging 3 Dec. NOT yet on
+production** -- the write was refused by the session's permission guard; Stephan to set it in firm settings once this
+is deployed, or allow the write. He was also sent his signature, cropped and transparent, to upload himself under
+Settings → Email signature (never committed: the repo is public).
+
+## SECTION 129 IN THE NEW FORMAT; QUOTES FOR LIAISONS AND SALES; PAID LETTERS OF DEMAND (Raptor · Handover 22, 3 Dec)
+
+- **Section 129, individual and company, now in the simplified format** (`section129Letter` in `letterFormat.ts`,
+  built by `scripts/letters/build.mjs`; `s129.json` kept as the record). Stephan sent one to the test debtor Frikkie
+  Balsak (LFT0001) and it "came out as the old section 129". **Every statutory sentence is the old notice's word for
+  word**; only the layout moved. Three pages: page 3 opens on How to pay (hard break, bank table kept together).
+  Arial/Helvetica now, not Charter -- the format he chose for all letters. Staging templates updated and md5-verified
+  (individual 8ce9d095..., company 583729e0...). **Production: ADDED on Stephan's word, 3 Dec** -- it had neither
+  section 129 nor the letter of demand at all, so the three rows were copied from staging (same ids, md5 verified:
+  demand 4f063c52..., s129 company 583729e0..., individual 8ce9d095...). Production has NO section 129 or Handover
+  workflow (only Paid-up and the four settlement ones active; Pre-legal collections is a draft), so nothing sends
+  them automatically there yet; nor the covering emails/SMSs (templates: staging 190, production 102). The company version was made on staging by another session earlier on 3 Dec; it is now in the
+  build and `attachments.json`.
+- **Who may quote**: new tick `quotes.raise` -- Administrator, Sales Manager, Sales Representative, Liaison Manager,
+  Liaison (his words). In both role lists. Cancelling an invoice still needs business.view. People without a money
+  tick get a **Quotes** tab on the client, not the Account tab ("sales representatives never see the payment split").
+- **Invoice numbers continue the firm's series**: Business -> Invoicing (was "Price list") sets prefix, next number and
+  digits (`set_document_series`, never backwards over an issued number). **He has not given the series yet.** He said
+  there are no fixed prices, so the saved lines there are optional.
+- **A letter of demand goes out once paid**: a quote line can be marked "Letters of demand"; each one on an invoice
+  PAID IN FULL lets one letter go out from the builder (`demand_letters_paid`, `claim_demand_letter`, table
+  `demand_letter_claims`; the same client+debtor+reference claimed twice uses one). Send and a COMPLETE download claim
+  first; a draft with gaps downloads freely; a letter about an account on the book (accountId) is not held back.
+  **Enforced at the builder, not at /api/email/send** -- someone posting their own PDF to the send endpoint is not
+  stopped. Say so if it matters.
+
+## QUOTES THAT BECOME INVOICES, AND SERVICES DECIDE THE MANDATE WARNING (Raptor · Handover 22, Stephan, 3 Dec)
+
+**Built on staging, on his "Perfect. Proceed."** Not on the preview branch, not on production.
+
+- **One document that changes status**: quote -> sent -> accepted -> tax invoice -> paid. `client_quotes` +
+  `client_quote_lines`, numbers from `document_numbers` (QUO-0001 / INV-0001, row-locked, never reused).
+  **The invoice IS a client charge** (`client_charges`, new kind `service`, settlement `invoice`): so it is owed in
+  "What this client owes", paid through `record_client_payment` into the business account, and counted by
+  `business_income` -- nothing new after the issue. The panel has no "mark paid" on purpose.
+- **No write policy on the quote tables.** `save_client_quote`, `set_client_quote_status`, `issue_client_invoice`,
+  `cancel_client_invoice`, `client_quotes_list`, all behind `business.view` (Administrator only today). An issued
+  invoice refuses an edit; it is cancelled with a reason (not once money is in) and keeps its number.
+- **Screens**: `ClientQuotesPanel` on the client's Account tab (tab now shows for finance.view OR business.view);
+  `/business/prices` (`BusinessPrices`, `service_prices`) -- **no prices seeded, he must give them**. PDF in the
+  letter format on the letterhead (`quoteDocument` in `clientQuotes.ts`), business account, never trust.
+- **Clear staging** lists the two new tables. schema.sql's last `clear_staging` is this branch's copy plus them;
+  staging's live copy also has the WhatsApp tables, so it stays in check-function-snapshot's KNOWN.
+- **The snapshot was NOT taken whole**: staging has another session's money functions (allocate_payment,
+  place_bank_line, restatement_compute, swordfish openings ...) that this branch's schema.sql does not. Only this
+  session's six functions and clear_staging went into `supabase/current/`.
+- **Services**: `collects()` in `mandateRule.ts`. A client whose recorded services leave out Debt Collection gets no
+  mandate warning and an "Add debt collection" button on the mandate card; loading debtors still needs the mandate
+  for everybody (database unchanged). Services not on record = treated as a debt collection client.
+- Checks: `check-client-quotes` (69, break-tested four ways), e2e `client-quotes` (17).
+
+**NOT BUILT, AND WAITING ON HIM**: (1) the price list itself; (2) pay-before-issue for a letter of demand -- needs
+a price-list item to tie the letter to; (3) emailing the quote/invoice from Raptor (PDF download only today);
+(4) who besides Administrators may quote; (5) a starting invoice number if an existing series must continue;
+(6) a credit note for an invoice already paid.
+
+## A MANDATE FILED WITH NO DATE NOW SAYS SO (Raptor · Handover 22, Stephan, 3 Dec)
+
+Testers on staging filed a document as the mandate for "Lord Farquad Test" and the import still refused: the
+gate is `companies.mandate_signed_at`, never the document, and nothing said that. The gate is unchanged.
+What changed: filing a Mandate for a client with no date opens the date box with today's date to confirm
+(never saved for them); the mandate card and Attention required say "filed, date not recorded" rather than
+"No mandate on record"; the import's refusal adds that Raptor goes by the date. `check-client-mandate`
+holds all four. Stephan also wondered whether a client should be loadable at all without a mandate --
+NOT decided, nothing built; `HandoverImportCard` carries the firm's earlier reason it is refused at the
+import and not on the add-client form.
+
 ## START HERE (S24) -- what is open (Raptor · Handover 22, 30 Nov)
 
 1. **PRODUCTION IS REBUILT AND THE CODE IS ON `Main` (30 Nov - 1 Dec, on Stephan's "go ahead with the production
@@ -161,22 +356,245 @@ which posts interest to the opening day and records what Swordfish must have tak
 exactly those figures. Nought on every other account, so nothing changed for them. Tried on DCR2181 in a rolled-back
 transaction (1 200 / 286,74 / 1 500 in, the same out). **NO OPENING HAS BEEN SET ON ANY ACCOUNT**, DCR2181 included:
 its Swordfish figures have not been given.
-- **STILL TO BUILD when the export arrives:** `swordfishImport.ts` calls `set_swordfish_opening` per account from the
-  export's "left" columns (fees VAT INCLUDED -- check what the export means), and stops setting `capital_outstanding`
-  to the capital handed over (line ~848) for those accounts. Report `raptor_interest` / `raptor_costs` beside
-  Swordfish's where they differ: the difference is the firm's to look at, not ours to correct.
+- **THE EXPORT ARRIVED (2 Dec): Swordfish's Payover Details Report**, one row per payment with what was RETAINED from
+  it. Stephan confirmed the reading: Legal Fee Retained = Annexure B fees + receipt fees, VAT included; Interest
+  Retained = interest, no VAT; Cost Retained = the two added. It says what was TAKEN, not what is left -- which is what
+  the engine stores. Migration `h22_swordfish_opening_from_what_was_taken` (staging, mirrored, snapshot refreshed):
+  **`set_swordfish_opening_taken(account, interest_taken, fees_taken, capital_paid, as_at)`**, and
+  `debtor_accounts.swordfish_receipt_fees` -- the receipt fees Swordfish charged on the imported payments (priced as
+  account_movements prices them), added to the fees by `engine_balances` before the in duplum ceiling, because Legal
+  Fee Retained includes the receipt fees Swordfish collected and a Swordfish payment has no item 9 row.
+  **DCR2181, rolled back: with all ten payments the engine's settle figure is R2 986,74, the account page's exactly.**
+- **`src/lib/swordfishOpening.ts`** (pure; check-swordfish-opening, 17) adds the report up per account and says which
+  may be opened. The capital is the two "Payment To Client (Trust/Client Direct)" columns, NOT "After Cost Retained"
+  (a refund to the debtor comes out of that one, on 4 400 rows). Over the real report (93 769 rows, never committed):
+  **25 201 of 25 467 accounts add up**; 266 are held back for a person (248 with a payment that does not add up, 17
+  with a payment listed twice, 3 with more reversed than taken); 26 rows carry no account.
+- **THE SCREEN IS BUILT (3 Dec): Trust settings -> "Opening positions from Swordfish"** (`/trust/swordfish-openings`,
+  `SwordfishOpenings.tsx`, Administrator). It reads the report in the browser, adds it up per account, asks Raptor
+  what it holds (`swordfish_opening_candidates`), shows what will be opened and what is held back with the reason,
+  and sends only the accounts that reconcile -- reference and five sums, no names -- in batches to
+  `set_swordfish_openings`, which decides again for itself and answers account by account. The held-back list
+  downloads as a sheet. Migration `h22_swordfish_openings_in_bulk` (staging, mirrored, snapshot refreshed).
+  - **The MONEY is held against the report, not the count**: a reversed payment is two rows on the report and one
+    payment marked reversed in Raptor.
+  - **An account is refused where Swordfish took more interest, or more fees, than Raptor has on it**
+    (`set_swordfish_opening_taken`): opened anyway the difference would vanish from what the debtor owes. It comes
+    back on the screen with both figures.
+  - Tried in a real browser with the real report (never committed): 93 769 payments on 25 467 accounts read and
+    matched in about 42 seconds, database answers faked.
+  - check-swordfish-opening (39), e2e/swordfish-openings (25).
+- **AND IT COMES IN WITH THE REST OF THE IMPORT (3 Dec; Stephan: "Shouldn't this be imported with all of the rest of
+  the files at the same time? ... when we import an account, that it's already there").** Settings -> Data Import has a
+  seventh, optional file, **Payover Details Report**. Read with the others, cut down to the accounts the import is
+  bringing in (`openingsForImport`), previewed in one line, and after the book is written and recorded each account
+  is opened -- the one moment it is certain nothing has been approved on it. As at the settled-through day (never
+  later than today). A failure there does not undo the import: it says the openings were not set and where to set
+  them. The Trust settings screen stays, for a fresher report and for the list of what was held back.
+  e2e/swordfish-import +7 (50).
+- **THE REST OF THE CODE REVIEW HAS STARTED (3 Dec, Stephan: "let's move on to the rest of the code review").** Order,
+  by what a fault costs: (1) who may do what -- the server routes and the database's access rules; (2) what goes out to
+  a debtor -- workflows, notices, SMS, email; (3) loading and the book -- imports, hand-out, diary; (4) the sales side
+  and the screens. **Part 1 is read and two faults are fixed, ON STAGING ONLY (production waits for his word):**
+  `h22_workflow_internals_not_callable` -- workflow_exit_account / _hold_account / _resume_account ran with the owner's
+  rights, checked nobody and were granted to signed-OUT callers (anybody with the publishable key and an account id
+  could end a statutory sequence or let go one a promise was holding); they, stop_workflows_on_close and
+  bureau_removal_task are now revoked from every login -- only triggers and other owner-rights functions call them.
+  `h22_deactivated_is_locked_out` -- Settings > Users "Inactive" only changed what the browser drew; the sign-in,
+  the session and every policy still worked. A trigger on the status now bans the sign-in and ends the sessions (and
+  lifts the ban on Active), and current_user_role() / has_capability() answer nothing for a deactivated profile.
+  What is left is one already-issued token for the rest of its hour at "signed in" level; closing that needs a
+  pre-request hook on every API call, not built. Also: the SMS router's bare route lookup (a hang on
+  `?action=constructor`) and a missing semicolon in the report-only content policy. check-access-locks (30).
+  **Read and found sound:** the timed routes (a missing CRON_SECRET refuses), the SMS and BuzzBox callbacks, the
+  storage buckets, the profile guard, search_path on all 306 owner-rights functions. **Seen, left, for Stephan to
+  decide:** the anonymous error-report route can be made to send an alert email per distinct made-up message (no
+  hourly cap); the owner-rights reporting functions (client_book_totals, client_money_by_day, collector_performance)
+  give collected totals to anybody signed in, finance permission or not -- deliberate as far as the dashboards go.
+- **CODE REVIEW, PART 3 BEGUN: WHAT GOES OUT TO A DEBTOR (3 Dec) -- two faults fixed ON STAGING ONLY, one question.**
+  `h22_a_step_is_claimed_before_it_is_sent` -- the runner read a step as pending, SENT it, and only then marked it
+  sent, so the morning timer, a hand-out's nudge, a release and a double press could each send the same notice and
+  raise its fee. `runOneStep` now stamps `workflow_run_steps.claimed_at` in one UPDATE (still waiting, no claim
+  younger than CLAIM_MINUTES = 15) and sends only if the row came back; a claim outlives a function (300 s), so only
+  a dead pass is retried. **The code needs the column: on production, apply the migration BEFORE the code.**
+  `h22_a_run_is_written_by_the_runner` -- workflow_runs and workflow_run_steps had an all-commands rule for
+  Administrator / Pre-legal Team Leader / Pre-legal Agent, and no screen writes either: a login could insert a
+  second statutory run, pull a due_on forward, mark a notice sent, or delete one. Both rules dropped; the routes use
+  the service role. A FROZEN account did not touch its workflow -- answered and built, see the next note.
+  **Read in the runner and sound:** the release refuses before due_on; a missing CRON_SECRET refuses the sweep;
+  paid-up letters are free; the SMS is priced on the text that leaves. **Not yet read in part 3:** campaigns
+  (`api/_lib/campaign`), the manual email and SMS composers, the mail sync and the template/letter rendering.
+- **FREEZE AND ON HOLD STAY TWO, AND A FREEZE NOW PAUSES THE WORKFLOWS (Stephan, 3 Dec; built on STAGING,
+  `h22_a_freeze_pauses_the_workflow`).** He first said "we should just have one of them", then, shown the two:
+  *"I don't think like insolvency, business rescue, and deceased and that stuff should be like on hold. Maybe the on
+  hold would not be a status. The on hold is the workflow that is on hold. Yeah, and if an account is frozen, it's
+  also on hold. Okay, let's keep it like that. It should also be on hold, the workflows."* So nothing was merged or
+  removed. What changed: trigger `freeze_pauses_workflows` on `debtor_accounts.status` -- becoming `Frozen%` opens a
+  `workflow_run_holds` row (new cause `'frozen'`) on every running sequence and sets it held; leaving it closes the
+  hold and lets the run go where nothing else holds it (a promise or dispute hold stays); if the firm ALSO placed a
+  hold, the pause is handed to it (cause becomes `on_hold`) so `release_account` is the way back. The held days move
+  the remaining steps, as for any hold. `api/_lib/workflow/start.ts` refuses a frozen or on-hold account. Tested in
+  a rolled-back transaction, four cases; `check-access-locks` 2f. **Parking an uncontactable account is a freeze**
+  (ParkTraceModal), so it pauses too -- tracing itself still does not. **HIS VOCABULARY NOTE, NOT BUILT, do not
+  build without asking:** insolvency, business rescue and deceased are not "on hold" to him -- on hold means the
+  workflow is paused, not a kind of account. Today they are three of the seven `HOLD_REASONS`; where they should
+  live instead (their own position? "Under administration"?) is his to say. **Known edge, same for both doors:** a
+  promise or dispute made WHILE an account is frozen opens no hold of its own (the run is not running), so the
+  unfreeze lets the run go; nobody has asked about it.
+- **CODE REVIEW, PART 4, THE SALES SIDE'S DATABASE RULES (3 Dec; STAGING, `h22_a_signature_is_not_typed_by_a_login`).**
+  Leads, deals, contacts, tasks, activities, proposals and targets are sound: owner or Administrator / Sales Manager /
+  Liaison Manager to change or delete, anybody signed in to add. Two gaps closed. **(1) `signing_requests`** had
+  write rules of `true`: a login could insert a request already 'signed' or rewrite anybody's -- state, signature
+  image, name, or the terms under a signature (and a signed mandate sets the client's commission and bank through
+  `mandate_on_signed`). Trigger `aa_signing_request_guard` (named to fire BEFORE `mandate_on_signed`; Postgres runs
+  BEFORE triggers in name order): a login inserts only an unsigned 'sent' request, may attach lead/deal/mandate/
+  filled ONCE (what SendMandateModal does), and changes nothing else; an answered request is a record. The signer's
+  functions run with owner rights and are untouched. **(2) `companies`**: the client's owner (a sales rep) or a
+  sales/liaison manager could change commission and the bank columns remittance is paid OUT to; the commission card
+  asked for `finance.view`, the database for nothing. Trigger `companies_money_guard` asks for the same tick.
+  Both tested rolled back (rep refused, administrator allowed, signer still signs); `check-access-locks` 2g, 113.
+  **LEFT FOR STEPHAN:** a client with no accounts can be DELETED by its owner, and the delete cascades its
+  `client_documents` (a signed mandate), deals, proposals and SMS history -- accounts block it, nothing else does.
+  **NOT READ in part 4:** the sales screens themselves line by line (pipeline, lead capture, proposals), `emailSync.ts`,
+  letter/PDF rendering.
+- **CODE REVIEW, PART 3, THE REST OF SENDING READ (3 Dec), nothing further to fix:** debtor campaigns
+  (`api/_lib/campaign/send.ts`) already claim their messages (`campaign_claim`), keep to call hours, re-check scope
+  and skip reasons per account at send time; the manual email goes from the caller's own or the central mailbox
+  only, attachments capped; the mail reader is a sandboxed frame with no scripts; a signing link is a random token
+  checked in the database with state and expiry. **Not read line by line:** `api/_lib/emailSync.ts` (1 984 lines --
+  how an inbound message is matched to an account) and the letter/PDF rendering, which has the heaviest check
+  coverage in the repo. Left to do in the review: part 4, the sales side and the screens.
+- **CODE REVIEW, PART 2: LOADING AND THE BOOK (3 Dec) -- three faults, fixed ON STAGING ONLY.** All three are "a
+  screen is not a rule": the browser asked the right question and the database let anybody skip it.
+  `h22_an_account_is_not_deleted_by_whoever_asks` -- any login could DELETE any account, and the delete cascades to
+  its fees, imported payments, notes, promises, diary and workflow runs. Now only somebody who may load accounts
+  for that client, and only while nothing has happened on it (`account_nothing_happened`: no payment, promise,
+  document, remittance line or trust entry). Promises and disputes lost their delete rule altogether; workflow
+  holds are written by the database only. `discardHandover` counts the rows that really went and refuses to mark a
+  half-gone batch discarded. `h22_account_money_is_not_typed_by_a_login` -- any login could set an account's
+  capital, commission rate, in duplum ceiling, interest, Swordfish figures, case number, client or ending directly
+  (tried as a Sales Representative, rolled back: it all took). `debtor_accounts_money_guard` raises for a login;
+  the engine, the closing functions and the import run with the owner's rights and pass. **If a screen ever needs
+  to write one of those columns it must go through an owner-rights function** -- check-access-locks scans for it.
+  `h22_the_import_clears_only_its_own` -- account_notes had no delete rule, so every re-run of the Swordfish debtor
+  export wrote the imported comments AGAIN (the clear deleted nothing, silently); an Administrator may now delete
+  a note or promise whose source is 'swordfish', nothing a person wrote. check-access-locks is now 67.
+  Staging held ONE account when this was tested, so the guard has met no real day's work yet: if a tester reports
+  "An account's figures are not changed directly", a screen writes a guarded column and I missed it.
+- **PRODUCTION HAS THE CODE REVIEW'S PARTS 1 TO 4 (3 Dec, Stephan: "Push to production", the third time).** Nine
+  migrations that were staging-only -- `h22_workflow_internals_not_callable`, `h22_deactivated_is_locked_out`,
+  `h22_an_account_is_not_deleted_by_whoever_asks`, `h22_account_money_is_not_typed_by_a_login`,
+  `h22_the_import_clears_only_its_own`, `h22_a_run_is_written_by_the_runner`, `h22_a_step_is_claimed_before_it_is_sent`,
+  `h22_a_freeze_pauses_the_workflow`, `h22_a_signature_is_not_typed_by_a_login` -- were tried on production in one
+  rolled-back transaction, applied in one, and the eight functions, the policies on seven tables, the triggers, the
+  grants, `claimed_at` and the hold-cause check then fingerprint the same on both databases (48 items). The database
+  went first, then the code to Main. Where a line below says "staging only" of these nine, this line is the later
+  one. **Watch on the first real day:** `debtor_accounts_money_guard` and `companies_money_guard` have met no day's
+  work by the firm; a screen that legitimately writes a guarded column from the browser would now be refused with
+  a sentence (42501), and the fix is to move that write behind a function, not to loosen the guard.
+- **PRODUCTION HAS THE REST OF THE FINANCE REVIEW TOO (3 Dec, Stephan: "Push to production", the second time).**
+  `h22_left_to_take_knows_the_opening`, `h22_put_back_keeps_the_listing`, `h22_settlement_payment_default` and
+  `h22_fees_on_the_firm_day` were tried on production in a rolled-back transaction, applied in one, and the view, the
+  three functions, the two constraints and fee_split's grant then read the same on both databases. The code is on
+  Main (fc6d76dc, deployed) and merged into the preview line. Nothing of the finance review is staging-only now;
+  where a line below says "staging only" of these four, this line is the later one. Still open: the one-calculation
+  balance item (waits for the Swordfish book on staging) and the credit bureau lists (Corinda).
+- **A SETTLEMENT WHOSE PAYMENT BOUNCED READS "PAYMENT DEFAULT" (Stephan, 3 Dec; staging only).** *"A settlement whose
+  payment bounced should read payment default, and it should be back ... the client needs to be informed."* Migration
+  `h22_settlement_payment_default`: a stored status `defaulted` (never back to `approved`, which would let somebody
+  quote a figure the debtor already failed to pay). Putting a SETTLED account back after a reversal closes the
+  settlement so, says so in the note, and gives the liaison (or whoever put it back) a task to tell the client. The
+  Settlement card says "Payment default ... the full balance is owing again" with **Tell the client**, which opens
+  the compose box to the client with `settlementDefaultMessage`. The client's report words it too, and the position
+  is Broken arrangement, as a lapse is. check-closed-after-reversal 31.
+- **THE CREDIT BUREAU LISTS ARE ASKED FOR AND NOT BUILT (Stephan, 3 Dec) -- CORINDA WILL BUILD THEM, not this session.**
+  The shape he agreed: one screen, Credit bureau, under Collections, tabs "To come off" and "To be listed", a Done tick per
+  monthly batch; to be listed = an arrangement with two instalments missed in a row, or no payment for 60 days after the
+  final notice period, and never listed automatically -- a person approves the list. Monthly: an Excel sheet of every account
+  paid up that month, emailed to one of the firm's addresses, so the listings are taken off in one sitting, and a tick
+  per batch once it is done -- this replaces relying on the per-account task, which a client with no liaison never
+  gets. And a list of people TO BE listed, weekly or monthly; his first thoughts on the rule: no payment for 60 days,
+  or two missed instalments ("something like that"). Not decided: the sheet's columns, the address, the listing rule,
+  where the screen lives.
+- **TWO LOOSE ENDS OF THE REVIEW, ON STAGING ONLY (3 Dec; production waits for Stephan's word).**
+  (1) `h22_left_to_take_knows_the_opening`: the `account_money_position` view ("What is left to take") counts what
+  Swordfish took -- interest, fees, and the receipt fees it charged as an item 9 line -- so the panel and
+  `engine_balances` agree on an opened account (R5 700.90 "left" where the engine had R3 875.90, rolled back; equal
+  after). (2) `h22_put_back_keeps_the_listing`: putting an account back after a reversal withdraws the open "Remove
+  the credit bureau listing" task and says so in the note; where that task was already DONE the note says the listing
+  has to go back by hand. **Found and NOT changed -- the firm's call:** `settle_account` takes the account off the
+  collector's desk BEFORE it raises that task, so the task goes to the client's liaison, and **a client with no
+  liaison gets no task at all**: the listing of a paid-up debtor is then never asked to come off. And a settlement
+  whose payment was reversed still reads `paid` after a put-back. check-function-snapshot KNOWN gained the ten
+  functions `claude/busy-shannon-g5eo18` has on staging.
+- **TWO KINDS OF EMAIL STEPHAN KEPT GETTING, AND WHY (3 Dec).** (1) "Run failed: Checks" on every push: the workflow
+  ran `npm test` and there has been no `test` script since the checks moved to `npm run qa`. It now runs the build and
+  `npm run qa -- --fast`; the fix is on Main, the preview branch, the handover branch and this one. A branch cut
+  before it still fails in 15 seconds until it has that commit -- cherry-pick `628b7a6c`. (2) "[Raptor bug] undefined
+  is not an object (evaluating 'e._result.default')": the stale tab again. main.tsx cancels Vite's preload error
+  while it reloads, so React.lazy is handed nothing and throws in the moment before the reload lands.
+  `staleChunk.reloadUnderWay` names that moment; the reporter sends nothing and the boundary draws nothing in it.
+  check-stale-chunk (10).
+- **PRODUCTION HAS ALL OF IT (3 Dec, Stephan: "Push to production").** The four migrations that were staging-only
+  (`h22_money_is_held_while_it_is_written`, `h22_swordfish_opening_from_what_was_taken`,
+  `h22_swordfish_openings_in_bulk`, `h22_restatement_compares_the_same_days`) are applied to production, and every
+  one of the 433 functions there now matches staging with comments and white space taken out. The code went to Main
+  with them. Where a line below says "staging only" or "not on production" of these four, this line is the later one.
+- **THE REVIEW'S READING IS FINISHED (3 Dec): restatements and the trust reporting functions were the last unread.**
+  One fault, fixed on staging (`h22_restatement_compares_the_same_days`, NOT on production): `restatement_compute`
+  replayed interest only to each payment's day, while the Swordfish opening posts interest to the opening day with no
+  payment on it -- so a payment found late and dated before the opening day was "corrected" by every day between the
+  last payment and the opening (R75.53 for R17.09, rolled back). The replay is now carried to the day interest was
+  posted to before. check-backdated-payments +1 (71). Read and left alone: a correction on an account whose
+  paying-up payment is replayed is still refused as "the overpayment would change" -- safe, but the words do not say
+  the account is closed; and `trust_position` tells the PTC share and set-off charges apart by the WORDING of
+  `trust_creditor_entries.reason`, so nobody may reword those reasons without changing it.
+- **NOT YET TRIED AGAINST A REAL BOOK. STAGING WAS CLEARED between 2 and 3 Dec (not by this session): 0 accounts, so
+  DCR2181 and its ten Swordfish payments are gone**, and the database functions were tested on a throwaway account made
+  and rolled back inside one transaction. The first real run needs the Swordfish book loaded on staging and a report
+  run up to the same day. **No opening has been set on any account, anywhere.** `swordfishImport.ts` still sets
+  `capital_outstanding` to the capital handed over (line ~848), which is right until an opening is set.
 - **The account PAGE still works its own balance** (computeBalance: capital + interest + fees - payments). Where
   Swordfish's figures and that arithmetic differ, the page and the engine will differ by the same amount. That is
   the "one calculation" item, and it can now be done: the engine's figure is right once an opening is set.
-- `account_money_position` (the "What is left to take" panel) does not know about the opening yet.
+- ~~`account_money_position` does not know about the opening yet~~ -- done 3 Dec, `h22_left_to_take_knows_the_opening`.
+- **Read and found deliberate (3 Dec):** a payment MOVED from the debtor's other account is never matched to a
+  settlement and carries no receipt fee -- it is an overpayment already split once there (`payment_split`'s own comment).
 
-**Smaller, not done:** `fee_split` / `payment_split` still order fees on `date(incurred_at)` (UTC); `fee_split` is
-granted to every signed-in user with no capability check; the dead marginal-band path in `allocate_payment` /
-`finance_commission`; `account_commission_rate` and `ruleRateFor` answer differently for a banded client's account with no
-capital handed over.
+**Smaller -- three of the four DONE 3 Dec (staging only, migration `h22_fees_on_the_firm_day`):** `fee_split` /
+`payment_split` read a fee's day in Johannesburg, not UTC (a fee raised at 00:30 the day after a payment had taken that
+payment's whole receipt fee: R0.00 where R92.00 was due, rolled back); `fee_split` is no longer granted to every login;
+and the account's commission label (`accountRate`) shows what `account_commission_rate` charges -- the client's flat rate
+where no band applies -- instead of "No rate set". **Left alone on purpose:** the dead marginal-band path in
+`allocate_payment` / `finance_commission` -- removing it means rewriting the engine's largest function for no change in
+any figure.
 
-**Not read in the review:** buildStatement, the remittance advice and PDF, restatements, the trust views,
-import_bank_lines, dispose_excess_credit, approve_payment(s), client charges, the debtor portal's payments.
+**SECOND PASS OF THE REVIEW (2 Dec) -- ON STAGING AND THIS BRANCH (`claude/inspiring-fermat-n9dlew`), NOT ON PRODUCTION, NOT ON
+`Main`** (Stephan, 2 Dec: "We'll push to main later"). Production needs `h22_money_is_held_while_it_is_written`,
+`h22_swordfish_opening_from_what_was_taken` and `h22_swordfish_openings_in_bulk` with it (all at the end of `schema.sql`).
+- **A function that moves money holds its row** (migration `h22_money_is_held_while_it_is_written`): reverse_payment,
+  place_bank_line, split_bank_line, dispose_excess_credit, take_parked_credit, return_parked_credit, draw_from_trust
+  checked "not already done" with nothing holding the row, so two people pressing at once both wrote. And
+  place_bank_line let a SPLIT line be placed whole on top of its split (seen on staging: three payments for one R500
+  line). check-money-rows-held (22). Two people at once was not itself reproduced; the lock is what is held.
+- **Remittance advice:** the workings left out the direct-payment line when it was below nought (a reversed PTC), so
+  they no longer added up to the net; "Less our commission at X%" named the client's flat rate over accounts billed
+  at their own; the issue date was the UTC day. check-remittance-advice +8.
+- **Debtor portal:** an instalment typed "1,500" was R1,50; it reads with readRand now (a proposal, never a payment).
+- **THE STALE-TAB RELOAD WAS BROKEN ON THE LIVE SITE BY THE BUG-ALERT MERGE, and is fixed here only.** The page-level
+  ErrorBoundary (from Main, 4 Nov) catches a missing screen file before the router's RouteError does, so a tab left
+  open across a deploy got "Something went wrong" instead of reloading -- and emailed a bug alert per tab. The boundary
+  now reloads once and says "Raptor has been updated"; the reporter ignores those errors. e2e/stale-chunk failed on
+  `984bbb85`; passes here.
+- **The seven browser tests failing since Handover 19 are fixed** -- each had fallen behind the app (see the commit).
+  e2e/people was also flaky on a busy machine (it asked twice whether the menu link was visible).
+- Full `npm run qa`, 2 Dec, before the last fixes: 2 of 510 failing (people, flaky; stale-chunk, above). Both pass now
+  alone; the full run has not been repeated since.
+- Read and found sound: buildStatement, approve_payment(s), approve / void / reset of a payover run, client charges,
+  record_client_payment, import_bank_lines, allocate_bank_line, reconcile_bank_debit.
+
+**Not read in the review:** restatements (S20's independent review covered them), the trust reporting views and
+client_ledger (they report; they move nothing).
 
 ## What S23 built (24-30 Nov, branch `claude/pensive-clarke-2pmrho`, from the preview branch at e45cfb8)
 
@@ -222,6 +640,15 @@ import_bank_lines, dispose_excess_credit, approve_payment(s), client charges, th
   days are untouched (December 2026 has 8). The images could not be loaded from this container (images.unsplash.com
   is blocked here) -- ids and paths are copied from Unsplash's own search results; an unreachable one shows Llandudno.
   Checks: new check-portal-photos (10; a no-skip break caught), e2e portal-looks +2 (seen failing on the old page).
+- **Portal photographs: approve under Settings -> Appearance, and turn any down (1-2 Dec).** Stephan: "Under settings,
+  under appearance. Build it there" and "if I don't agree with anything, it should go and look for other ones and then
+  bring it to me ... For approval." The Appearance card (Administrators) shows this month and next; tap a day for
+  **Not this one -- find another** (also on /portal-looks per day). `rejectAndReplace` records the photograph in
+  `portal_photo_rejections` (new table, migration `s23_portal_photo_rejections`, applied to staging AND production,
+  policies and grants identical, mirrored) and gives the day the next fresh photograph -- not rejected, not used the
+  month before, of, or after -- unapproved with the framing reset. `draftMonthRows` never picks a rejected one (Prepare,
+  Approve the month, the morning draft). **Each rejection shrinks the pool of 64**: past 3, a 31-day month after a
+  30-day one has to repeat one; add photographs (or give Raptor an Unsplash API key to fetch them) when it runs low.
 - **The Management API token is dead:** `api.supabase.com` answers 401 "Invalid access token" through the proxy, so
   `scripts/production-rebuild/q.sh` cannot run. The Supabase connector works (used for everything above). Before the
   rebuild, Stephan saves a fresh token as the network secret for `api.supabase.com` (environment settings -> Network

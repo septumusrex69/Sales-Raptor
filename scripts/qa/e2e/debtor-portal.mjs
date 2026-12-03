@@ -8,7 +8,12 @@
  * Run: node scripts/qa/e2e/debtor-portal.mjs
  */
 import { OUT, PORT, chromium, makeRunner, startServer, stopServer, stubSupabase } from './harness.mjs'
-import { DEBTOR_CODE_SENT } from '../../../src/lib/debtorPortal.ts'
+/* debtorPortal.ts imports its neighbours with `.js` specifiers (Vercel needs them), which plain Node cannot follow to
+   the `.ts` sources. run-all starts a browser test WITHOUT the resolver, so this one registers it for itself -- and
+   imports the library dynamically, because a static import is resolved before any code in this file runs. Failing
+   since R-30 with ERR_MODULE_NOT_FOUND, before a single assertion. */
+import '../tsresolve.mjs'
+const { DEBTOR_CODE_SENT } = await import('../../../src/lib/debtorPortal.ts')
 
 const t = makeRunner('debtor-portal')
 const plain = (x) => x.split(String.fromCharCode(0xa0)).join(' ')

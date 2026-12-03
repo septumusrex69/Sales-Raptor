@@ -66994,3 +66994,3292 @@ end $$;
 
 revoke execute on function public.closed_account_after_reversal(uuid, boolean, text) from public, anon;
 grant execute on function public.closed_account_after_reversal(uuid, boolean, text) to authenticated, service_role;
+
+-- =====================================================================================
+-- Migration s23_portal_photo_rejections (staging and production, 2 Dec, Raptor · Handover 22; applied to both, policies and grants identical)
+-- ============================================================================================
+-- Stephan, 2 Dec, of the portal's photographs: "some of these pictures now, I don't want to agree with. So if I don't
+-- agree with anything, it should go and look for other ones and then bring it to me ... For approval." A photograph an
+-- Administrator turns down is never offered again -- not by "Prepare the month", not by the morning check's draft, not
+-- as a replacement. One row per photograph (Unsplash id); the day it was showing gets another, unapproved, to approve.
+create table if not exists public.portal_photo_rejections (
+  photo_id text primary key,
+  rejected_by uuid references public.profiles (id) on delete set null,
+  rejected_at timestamptz not null default now()
+);
+alter table public.portal_photo_rejections enable row level security;
+drop policy if exists portal_photo_rejections_read on public.portal_photo_rejections;
+create policy portal_photo_rejections_read on public.portal_photo_rejections for select to authenticated
+  using (auth.uid() is not null);
+drop policy if exists portal_photo_rejections_write on public.portal_photo_rejections;
+create policy portal_photo_rejections_write on public.portal_photo_rejections for all to authenticated
+  using (public.current_user_role() = 'Administrator') with check (public.current_user_role() = 'Administrator');
+
+-- ============================================================================================
+-- Raptor H22 (migration h22_money_is_held_while_it_is_written, staging 2 Dec) -- THE ROW IS HELD WHILE IT IS CHECKED.
+--
+-- Finance review, second pass. Seven functions that move money read the row, checked "not already done", and then
+-- wrote -- with nothing holding the row in between. Two people pressing at the same moment (the same receipt is
+-- listed on Payments in AND on To sort; the same overpayment is on two people's screens) both passed the check and
+-- both wrote: a bank receipt placed twice, an overpayment refunded twice, a reversal that left two copies to
+-- approve, a parked credit taken twice, two drawings that together exceed what the firm may draw.
+-- allocate_bank_line, approve_restatement and credit_fee already held their row; these now do as well. Nothing
+-- else about them changes, except that place_bank_line also refuses a line that has been split (it read only the
+-- single-payment link, which a split line does not carry).
+-- ============================================================================================
+
+create or replace function public.reverse_payment(p_payment uuid, p_reason text)
+returns uuid
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  v_reason text := nullif(btrim(coalesce(p_reason, '')), '');
+  v_pay public.account_payments%rowtype;
+  v_copy uuid;
+begin
+  if not public.has_capability('payment.reverse') then
+    raise exception 'You are not allowed to reverse a payment.' using errcode = '42501';
+  end if;
+  if v_reason is null then
+    raise exception 'Say why the payment is being reversed.' using errcode = '22023';
+  end if;
+  /* HELD WHILE IT IS CHECKED AND WRITTEN (Raptor H22, finance review). Read without a lock, two people pressing at the
+     same moment both passed the check below and both wrote: two copies of one payment in the approval queue. */
+  select * into v_pay from public.account_payments where id = p_payment for update;
+  if not found then
+    raise exception 'That payment no longer exists.' using errcode = 'P0002';
+  end if;
+  if v_pay.reversed_at is not null then
+    raise exception 'That payment has already been reversed.' using errcode = '22023';
+  end if;
+  /*
+   * NOR ONE SWORDFISH ALREADY PAID OVER. Reversing writes a fresh copy of an approved payment for
+   * the engine to split, and the copy does not carry the flag -- so this would have turned frozen
+   * history into a Raptor receipt, fees, trust and all. Imported history is frozen at what was
+   * imported (CLAUDE.md); a correction to it is the firm's decision, made case by case.
+   */
+  if v_pay.paid_over_in_swordfish then
+    raise exception 'That receipt was already paid over in Swordfish. It is history and cannot be reversed here.'
+      using errcode = '22023';
+  end if;
+
+  /* NOR ONE WHOSE OVERPAYMENT WAS MOVED. Reversing re-splits a copy, which would make a second
+     undecided overpayment of money already sitting on the other account -- free to be moved
+     or refunded twice. */
+  if exists (select 1 from public.payment_allocations a where a.payment_id = p_payment
+               and a.status <> 'reversed' and a.excess_disposal = 'moved') then
+    raise exception 'Its overpayment was moved to another of the debtor''s accounts. Reversing it here would count that money twice.'
+      using errcode = '22023';
+  end if;
+
+  update public.account_payments
+     set reversed_at = public.raptor_now(), reversal_reason = v_reason
+   where id = p_payment;
+
+  if v_pay.approved_at is not null then
+    insert into public.account_payments (
+      account_id, received_at, amount, method, reference, source, details, depositor_name,
+      paid_to_client, is_demo, bank_line_id, created_by, replaces_payment_id,
+      moved_from_allocation_id
+    ) values (
+      v_pay.account_id, v_pay.received_at, v_pay.amount, v_pay.method, v_pay.reference,
+      v_pay.source, v_pay.details, v_pay.depositor_name,
+      v_pay.paid_to_client, v_pay.is_demo,
+      coalesce(v_pay.bank_line_id, (select l.id from public.bank_statement_lines l where l.payment_id = v_pay.id limit 1)),
+      auth.uid(), v_pay.id,
+      v_pay.moved_from_allocation_id
+    )
+    returning id into v_copy;
+  end if;
+
+  return v_copy;
+end $$;
+
+create or replace function public.place_bank_line(p_line uuid, p_account uuid)
+returns uuid
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  v_line public.bank_statement_lines;
+  v_payment uuid;
+begin
+  if not public.has_capability('finance.view') then
+    raise exception 'The trust account is not yours to place a receipt in.' using errcode = '42501';
+  end if;
+
+  /* HELD WHILE IT IS CHECKED AND WRITTEN (Raptor H22, finance review). Read without a lock, two people pressing at the
+     same moment both passed the check below and both wrote: two payments for one line on the bank statement, and the trigger that guards
+     the line keeps the first link quietly, so nothing said so. */
+  select * into v_line from public.bank_statement_lines where id = p_line for update;
+  if v_line.id is null then raise exception 'That statement line no longer exists.'; end if;
+  if v_line.direction <> 'credit' then
+    raise exception 'Only money received can be placed against an account.';
+  end if;
+  /* `status` as well as the link: a line that was SPLIT carries no single payment_id, and read on that alone it
+     could be placed whole on top of its own split. */
+  if v_line.payment_id is not null or v_line.status = 'allocated' then
+    raise exception 'That receipt has already been placed.';
+  end if;
+  if not exists (select 1 from public.debtor_accounts where id = p_account) then
+    raise exception 'That account no longer exists.';
+  end if;
+
+  insert into public.account_payments (
+    account_id, received_at, amount, method, reference, details, source, paid_to_client,
+    created_by, bank_line_id
+  ) values (
+    p_account,
+    (v_line.txn_date::timestamp at time zone 'Africa/Johannesburg'),
+    v_line.amount, 'EFT',
+    coalesce(v_line.reference, left(v_line.description, 60)),
+    v_line.description, 'bank', false, auth.uid(), p_line
+  ) returning id into v_payment;
+
+  update public.bank_statement_lines
+     set status = 'allocated', account_id = p_account, payment_id = v_payment,
+         placed_at = public.raptor_now(), placed_by = auth.uid()
+   where id = p_line;
+
+  return v_payment;
+end $$;
+
+create or replace function public.split_bank_line(p_line uuid, p_parts jsonb)
+returns integer
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  v_line public.bank_statement_lines;
+  v_part jsonb;
+  v_total numeric := 0;
+  v_count integer := 0;
+  v_account uuid;
+  v_amount numeric;
+  v_payment uuid;
+begin
+  if not public.may_record_payment() then
+    raise exception 'You are not allowed to record payments.' using errcode = '42501';
+  end if;
+
+  /* HELD WHILE IT IS CHECKED AND WRITTEN (Raptor H22, finance review). Read without a lock, two people pressing at the
+     same moment both passed the check below and both wrote: the same receipt split twice. */
+  select * into v_line from public.bank_statement_lines where id = p_line for update;
+  if v_line.id is null then raise exception 'That statement line no longer exists.'; end if;
+  if v_line.direction <> 'credit' then
+    raise exception 'Only money received can be split between accounts.';
+  end if;
+  if v_line.payment_id is not null or v_line.status = 'allocated' then
+    raise exception 'That receipt has already been placed.';
+  end if;
+
+  /*
+   * THE PARTS MUST ADD UP TO THE PAYMENT, EXACTLY, AND THIS IS THE RULE THE WHOLE FUNCTION IS
+   * FOR. Short, and money the bank received belongs to nobody and silently leaves the trust
+   * account unreconciled; over, and the firm has credited debtors with more than arrived and will
+   * remit clients for it. Neither is recoverable once a remittance has gone out, because
+   * account_payments has no delete.
+   *
+   * CHECKED BEFORE ANYTHING IS WRITTEN, so a split that does not balance creates no payments at
+   * all rather than three of five.
+   */
+  if p_parts is null or jsonb_array_length(p_parts) < 2 then
+    raise exception 'A split needs at least two accounts. Use Place it for a single account.';
+  end if;
+
+  for v_part in select * from jsonb_array_elements(p_parts) loop
+    v_amount := (v_part->>'amount')::numeric;
+    if v_amount is null or v_amount <= 0 then
+      raise exception 'Every part of a split has to be more than nothing.';
+    end if;
+    v_total := v_total + v_amount;
+  end loop;
+
+  if v_total <> v_line.amount then
+    raise exception 'The parts come to % and the payment was %. A split has to account for all of it.',
+      to_char(v_total, 'FM999999990.00'), to_char(v_line.amount, 'FM999999990.00');
+  end if;
+
+  /* AND EVERY ACCOUNT HAS TO EXIST, checked in the same pass and before the first insert. */
+  for v_part in select * from jsonb_array_elements(p_parts) loop
+    v_account := (v_part->>'account_id')::uuid;
+    if not exists (select 1 from public.debtor_accounts where id = v_account) then
+      raise exception 'One of those accounts no longer exists.';
+    end if;
+  end loop;
+
+  for v_part in select * from jsonb_array_elements(p_parts) loop
+    v_account := (v_part->>'account_id')::uuid;
+    v_amount := (v_part->>'amount')::numeric;
+
+    /*
+     * EACH PART IS AN ORDINARY PAYMENT. It arrives unapproved like every other, is split by the
+     * engine on approval, and carries the bank line so the five can be found together later.
+     * `details` keeps the bank's own words, which is what somebody reads when asking why a debtor
+     * was credited R900 out of a R5 000 deposit.
+     */
+    insert into public.account_payments (
+      account_id, received_at, amount, method, reference, details,
+      source, paid_to_client, created_by, bank_line_id
+    ) values (
+      v_account,
+      (v_line.txn_date::timestamp at time zone 'Africa/Johannesburg'),
+      v_amount, 'EFT',
+      coalesce(v_line.reference, left(v_line.description, 60)),
+      v_line.description, 'bank', false, auth.uid(), p_line
+    ) returning id into v_payment;
+
+    v_count := v_count + 1;
+  end loop;
+
+  /*
+   * THE LINE IS PLACED, AND ITS OWN payment_id STAYS NULL -- no single payment is the answer to
+   * "which payment is this line". The reverse link carries that, and the status is what keeps it
+   * off the suspense list.
+   */
+  update public.bank_statement_lines
+     set status = 'allocated', placed_at = public.raptor_now(), placed_by = auth.uid()
+   where id = p_line;
+
+  return v_count;
+end $$;
+
+create or replace function public.dispose_excess_credit(p_allocation uuid, p_disposal text, p_reason text, p_payable_to text default null::text, p_move_to uuid default null::uuid)
+returns uuid
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  v_a public.payment_allocations%rowtype;
+  v_status text;
+  v_out uuid;
+  v_months integer;
+  v_why text := nullif(btrim(coalesce(p_reason, '')), '');
+  v_until date;
+  v_company uuid;
+  v_from_case text;
+  v_to_case text;
+  v_received timestamptz;
+begin
+  if not public.may_approve_payment() then
+    raise exception 'You are not allowed to decide what happens to an overpayment.' using errcode = '42501';
+  end if;
+  if v_why is null then
+    raise exception 'Say why it is going that way.' using errcode = '22023';
+  end if;
+
+  /* HELD WHILE IT IS CHECKED AND WRITTEN (Raptor H22, finance review). Read without a lock, two people pressing at the
+     same moment both passed the check below and both wrote: two refunds, or two moved payments, of one overpayment. */
+  select * into v_a from public.payment_allocations where id = p_allocation for update;
+  if not found then raise exception 'That allocation no longer exists.' using errcode = 'P0002'; end if;
+  if coalesce(v_a.excess_credit, 0) <= 0 then
+    raise exception 'There is no overpayment on that receipt to decide about.' using errcode = '22023';
+  end if;
+  if v_a.excess_disposal is not null then
+    raise exception 'That overpayment has already been dealt with.' using errcode = '22023';
+  end if;
+
+  if v_a.payover_run_id is not null then
+    select status into v_status from public.payover_runs where id = v_a.payover_run_id;
+    if not public.payover_run_is_open(coalesce(v_status, 'paid')) then
+      raise exception 'That receipt is on a payover that has gone out. The credit belongs in the next run.'
+        using errcode = '22023';
+    end if;
+  end if;
+
+  if p_disposal = 'refund' then
+    if nullif(btrim(coalesce(p_payable_to, '')), '') is null then
+      raise exception 'Say who the refund is payable to.' using errcode = '22023';
+    end if;
+    insert into public.trust_payments_out (
+      account_id, kind, amount, payable_to, reason, instructed_by)
+    values (v_a.account_id, 'refund', v_a.excess_credit, btrim(p_payable_to), v_why, auth.uid())
+    returning id into v_out;
+
+  elsif p_disposal = 'moved' then
+    if p_move_to is null then
+      raise exception 'Say which account it moves to.' using errcode = '22023';
+    end if;
+    if p_move_to = v_a.account_id then
+      raise exception 'That is the account it is already on.' using errcode = '22023';
+    end if;
+    if not exists (select 1 from public.debtor_accounts where id = p_move_to) then
+      raise exception 'That account no longer exists.' using errcode = '22023';
+    end if;
+
+  elsif p_disposal = 'parked' then
+    /*
+     * PARKED IS A DECISION TO WAIT, NOT A DECISION ABOUT THE MONEY.
+     *
+     * The firm, on the small ones: "who are we going to pay five rand to? We're going to give the
+     * guy a call, and the costs are going to be already more than 20 rand." Refunding a sum smaller
+     * than the phone call costs more than it returns -- but the money is still the DEBTOR'S until
+     * somebody says otherwise, so nothing moves in the trust ledger here. It simply stops holding
+     * the payover run and gets a date to come back on.
+     */
+    select coalesce(parked_credit_months, 6) into v_months from public.firm_settings limit 1;
+    v_until := public.raptor_today() + (coalesce(v_months, 6) || ' months')::interval;
+
+  elsif p_disposal <> 'released' then
+    raise exception 'An overpayment is refunded, moved to another account, released to the client, or parked.'
+      using errcode = '22023';
+  end if;
+
+  update public.payment_allocations
+     set excess_disposal = p_disposal,
+         excess_decided_at = public.raptor_now(),
+         excess_decided_by = auth.uid(),
+         excess_moved_to = case when p_disposal = 'moved' then p_move_to end,
+         excess_parked_until = v_until,
+         excess_payment_out_id = v_out
+   where id = p_allocation;
+
+  /*
+   * A MOVE MOVES THE MONEY. It used to record where it should go and do nothing else: the credit
+   * stayed on the first account and nothing reached the second. The firm, 8 Oct: "If it's being
+   * moved to another account, then that will be allocated." So: the credit comes off the first
+   * account in the trust ledger, and lands on the second as an approved payment that the engine
+   * splits there like any other -- interest, costs, capital, commission. It is not new money: no
+   * second receipt fee (the firm's ruling) and no collection total counts it twice. Dated as the
+   * debtor paid it; the trust total does not move, because the money never left the bank.
+   */
+  if p_disposal = 'moved' then
+    select d.company_id, d.case_number into v_company, v_from_case
+      from public.debtor_accounts d where d.id = v_a.account_id;
+    select d.case_number into v_to_case from public.debtor_accounts d where d.id = p_move_to;
+    select p.received_at into v_received from public.account_payments p where p.id = v_a.payment_id;
+    insert into public.trust_creditor_entries (
+      party, company_id, account_id, amount, reason, payment_id, allocation_id)
+    values ('debtor', v_company, v_a.account_id, -v_a.excess_credit,
+      'Overpayment moved to ' || coalesce(v_to_case, 'another of the debtor''s accounts'),
+      v_a.payment_id, v_a.id);
+    insert into public.account_payments (
+      account_id, received_at, amount, method, reference, source, details, created_by,
+      approved_at, approved_by, allocated_on, moved_from_allocation_id
+    ) values (
+      p_move_to, coalesce(v_received, public.raptor_now()), v_a.excess_credit, 'Moved overpayment', v_from_case,
+      'moved', 'Overpayment moved from ' || coalesce(v_from_case, 'another account') || ': ' || v_why,
+      auth.uid(), public.raptor_now(), auth.uid(), public.raptor_today(), v_a.id
+    );
+  end if;
+
+  if v_a.payover_run_id is not null then
+    perform public.recompute_payover_run(v_a.payover_run_id);
+  end if;
+  return v_out;
+end $$;
+
+create or replace function public.take_parked_credit(p_allocation uuid, p_reason text)
+returns uuid
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  v_a public.payment_allocations%rowtype;
+  v_id uuid;
+  v_why text := nullif(btrim(coalesce(p_reason, '')), '');
+begin
+  if not public.has_capability('finance.view') then
+    raise exception 'Taking a parked credit is not yours to do.' using errcode = '42501';
+  end if;
+  if v_why is null then
+    raise exception 'Say why it is being taken.' using errcode = '22023';
+  end if;
+
+  /* HELD WHILE IT IS CHECKED AND WRITTEN (Raptor H22, finance review). Read without a lock, two people pressing at the
+     same moment both passed the check below and both wrote: the same parked credit taken to the firm twice. */
+  select * into v_a from public.payment_allocations where id = p_allocation for update;
+  if not found then raise exception 'That allocation no longer exists.' using errcode = 'P0002'; end if;
+  if v_a.excess_disposal is distinct from 'parked' then
+    raise exception 'That overpayment is not parked.' using errcode = '22023';
+  end if;
+  if v_a.excess_taken_at is not null then
+    raise exception 'That credit has already been taken.' using errcode = '22023';
+  end if;
+  /*
+   * IT WAITS OUT ITS PERIOD. The firm's instruction was "taken to the firm after a period" -- the
+   * period is the point. Taking it the day it is parked is keeping a debtor's money, not giving up
+   * on returning it, and the difference is the only thing that makes this defensible.
+   */
+  if v_a.excess_parked_until > public.raptor_today() then
+    raise exception 'That credit is parked until %. It cannot be taken before then.',
+      to_char(v_a.excess_parked_until, 'DD Mon YYYY') using errcode = '22023';
+  end if;
+
+  /*
+   * TWO ENTRIES, NOT AN EDIT. The ledger is append-only and has no update or delete policy at all
+   * -- check-financial-immutability exists to keep it that way. So the debtor's balance is reduced
+   * by a new negative entry and the firm's raised by a matching positive one, and the pair carries
+   * the allocation it came from. Nothing that was written is rewritten.
+   */
+  insert into public.trust_creditor_entries (party, account_id, allocation_id, amount, reason, created_by)
+  values ('debtor', v_a.account_id, p_allocation, -round(v_a.excess_credit, 2),
+          'Parked credit taken to the firm - ' || v_why, auth.uid());
+
+  insert into public.trust_creditor_entries (party, account_id, allocation_id, amount, reason, created_by)
+  values ('firm', v_a.account_id, p_allocation, round(v_a.excess_credit, 2),
+          'Parked credit taken to the firm - ' || v_why, auth.uid())
+  returning id into v_id;
+
+  update public.payment_allocations
+     set excess_taken_at = public.raptor_now(), excess_taken_by = auth.uid(), excess_taken_reason = v_why
+   where id = p_allocation;
+
+  return v_id;
+end $$;
+
+create or replace function public.return_parked_credit(p_allocation uuid, p_reason text)
+returns uuid
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  v_a public.payment_allocations%rowtype;
+  v_id uuid;
+  v_why text := nullif(btrim(coalesce(p_reason, '')), '');
+begin
+  if not public.has_capability('finance.view') then
+    raise exception 'Returning a parked credit is not yours to do.' using errcode = '42501';
+  end if;
+  if v_why is null then
+    raise exception 'Say why it is being given back.' using errcode = '22023';
+  end if;
+
+  /* HELD WHILE IT IS CHECKED AND WRITTEN (Raptor H22, finance review). Read without a lock, two people pressing at the
+     same moment both passed the check below and both wrote: the same credit given back twice. */
+  select * into v_a from public.payment_allocations where id = p_allocation for update;
+  if not found then raise exception 'That allocation no longer exists.' using errcode = 'P0002'; end if;
+  if v_a.excess_taken_at is null then
+    raise exception 'That credit was never taken, so there is nothing to give back.' using errcode = '22023';
+  end if;
+
+  /*
+   * THE DEBTOR CAME BACK. The firm takes a parked credit because nobody claimed it, and somebody
+   * claiming it afterwards is exactly the case this has to survive -- so it reverses, and reverses
+   * the same way it moved: two fresh entries, nothing rewritten.
+   */
+  insert into public.trust_creditor_entries (party, account_id, allocation_id, amount, reason, created_by)
+  values ('firm', v_a.account_id, p_allocation, -round(v_a.excess_credit, 2),
+          'Parked credit returned to the debtor - ' || v_why, auth.uid());
+
+  insert into public.trust_creditor_entries (party, account_id, allocation_id, amount, reason, created_by)
+  values ('debtor', v_a.account_id, p_allocation, round(v_a.excess_credit, 2),
+          'Parked credit returned to the debtor - ' || v_why, auth.uid())
+  returning id into v_id;
+
+  update public.payment_allocations
+     set excess_taken_at = null, excess_taken_by = null,
+         excess_taken_reason = 'Given back: ' || v_why
+   where id = p_allocation;
+
+  return v_id;
+end $$;
+
+create or replace function public.draw_from_trust(p_amount numeric, p_reference text, p_company uuid default null::uuid)
+returns uuid
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  v_id uuid;
+  v_held numeric;
+  v_drawable numeric;
+  v_ref text := nullif(btrim(coalesce(p_reference, '')), '');
+begin
+  -- BOTH TICKS. A drawing is made from the business side and moves trust money, so it needs the
+  -- business workspace AND the trust account -- the firm's ruling of 7 Oct 2026.
+  if not (public.has_capability('finance.view') and public.has_capability('business.view')) then
+    raise exception 'Drawing from the trust account needs both the trust and the business ticks.'
+      using errcode = '42501';
+  end if;
+  if coalesce(p_amount, 0) <= 0 then
+    raise exception 'A drawing is an amount, so it has to be more than nothing.' using errcode = '22023';
+  end if;
+  if v_ref is null then
+    raise exception 'Say which transfer this is.' using errcode = '22023';
+  end if;
+
+  -- THE FIRM DRAWS ONLY WHAT IS ITS OWN AND WHOSE CLIENT HAS BEEN PAID (10 Oct) -- see
+  -- firm_trust_split. Drawing more is a trust shortfall, refused here rather than found at a
+  -- reconciliation three weeks later.
+  /* ONE DRAWING AT A TIME (Raptor H22, finance review). Two measured at the same moment each fitted inside what the
+     firm may draw and together did not: a trust shortfall made of two honest transfers. */
+  perform pg_advisory_xact_lock(hashtextextended('trust_drawing', 0));
+  select s.held, s.drawable into v_held, v_drawable from public.firm_trust_split(p_company) s;
+  if p_amount > coalesce(v_drawable, 0) then
+    if p_amount <= coalesce(v_held, 0) then
+      /* Below nil when a receipt whose share was already drawn is reversed: the firm owes that back
+         first, so it may draw nothing -- said as nothing, not as a minus. */
+      raise exception 'The firm may draw % now. The rest of its % in trust waits until the clients it came from have been paid.',
+        case when coalesce(v_drawable, 0) > 0 then 'R ' || to_char(v_drawable, 'FM999999990.00') else 'nothing' end,
+        'R ' || to_char(v_held, 'FM999999990.00')
+        using errcode = '22023';
+    end if;
+    raise exception 'The firm has % in trust and this would draw %. Drawing more than is earned is a trust shortfall.',
+      to_char(coalesce(v_held, 0), 'FM999999990.00'), to_char(p_amount, 'FM999999990.00')
+      using errcode = '22023';
+  end if;
+
+  insert into public.trust_creditor_entries (party, company_id, amount, reason, created_by)
+  values ('firm', p_company, -round(p_amount, 2),
+          'Drawn to the business account - ' || v_ref, auth.uid())
+  returning id into v_id;
+  return v_id;
+end $$;
+
+
+-- ============================================================================================
+-- Raptor H22 (migration h22_swordfish_opening_from_what_was_taken, staging 2 Dec) -- THE OPENING FROM THE PAYOVER REPORT.
+--
+-- Stephan sent Swordfish's Payover Details Report (2 Dec): one row per payment, with what was RETAINED from it --
+-- Interest Retained, Legal Fee Retained, and what went to the client. Not what is left: what was taken. He confirmed:
+-- Legal Fee Retained is the Annexure B fees and the receipt fees, VAT included; Interest Retained is the interest (no
+-- VAT); Cost Retained is the two added.
+--
+-- set_swordfish_opening_taken is given an account's three sums. Interest taken and fees taken go where
+-- set_swordfish_opening already put them; capital outstanding is the capital handed over less what went to the
+-- client. ONE THING HAD TO BE ADDED. Legal Fee Retained includes the receipt fee on every payment Swordfish took, and
+-- a Swordfish payment has no item 9 row in Raptor -- so the engine would have set the fees Swordfish collected
+-- against fees that left the receipt fees out, and come out short. swordfish_receipt_fees is what Swordfish charged
+-- in receipt fees on the account's imported payments, priced exactly as account_movements already prices them (the
+-- fee Swordfish recorded where the import has it, item 9 on the day otherwise), and engine_balances adds it to the
+-- fees before the in duplum ceiling.
+--
+-- DCR2181, tried on staging and rolled back: the engine and the account page come to the same R2 986,74 once all ten
+-- payments are counted. The report held nine of them, which is why the function hands back what Raptor holds -- how
+-- many Swordfish payments, and how much -- for the import to hold against the report before it trusts either.
+-- ============================================================================================
+alter table public.debtor_accounts
+  add column if not exists swordfish_receipt_fees numeric(14,2) not null default 0;
+
+comment on column public.debtor_accounts.swordfish_receipt_fees is
+  'Receipt fees, VAT included, Swordfish charged on this account''s imported payments (set_swordfish_opening_taken). They have no item 9 row; engine_balances adds this to the fees before the in duplum ceiling, because swordfish_costs_taken includes the receipt fees Swordfish collected.';
+
+create or replace function public.engine_balances(p_account uuid, p_exclude_payment uuid, p_interest_pending numeric)
+returns table(interest numeric, costs numeric, capital numeric)
+language plpgsql
+stable security definer
+set search_path to 'public'
+as $$
+declare
+  v_acct public.debtor_accounts%rowtype;
+begin
+  select * into v_acct from public.debtor_accounts where id = p_account;
+  if not found then
+    interest := 0; costs := 0; capital := 0; return next; return;
+  end if;
+
+  /* Interest is `amount_recoverable`, not `amount_accrued`: interest the in duplum ceiling put out
+     of reach was never ours to take, and half A must not pretend otherwise. */
+  select coalesce(sum(amount_recoverable), 0) into interest
+    from public.account_interest_accruals where account_id = p_account;
+  select interest - coalesce(sum(a.to_interest), 0) into interest
+    from public.payment_allocations a
+   where a.account_id = p_account
+     and (p_exclude_payment is null or a.payment_id <> p_exclude_payment)
+     and a.status <> 'reversed';
+  /* AND WHAT SWORDFISH HAD ALREADY TAKEN (Raptor H22). A payment Swordfish paid over has no allocation here, so
+     nothing above knows it happened: the account opened owing every rand of interest it ever earned. The opening
+     position (set_swordfish_opening) records what Swordfish took; nought on every account Raptor opened itself. */
+  interest := interest - coalesce(v_acct.swordfish_interest_taken, 0);
+
+  /* Costs INCLUDING VAT -- the firm's decision 1 -- with fees raised above the items 1-7 ceiling
+     (billed = false) left out, because those may not be recovered, and cancelled fees left out
+     through fee_stands, which keeps the one exception the firm named. */
+  select coalesce(sum(f.amount_excl_vat + coalesce(f.vat_amount, 0)), 0) into costs
+    from public.account_fees f
+   where f.account_id = p_account
+     and public.fee_stands(f.cancelled_at, f.legacy_name)
+     and f.billed is not false
+     and (p_exclude_payment is null or coalesce(f.payment_id, '00000000-0000-0000-0000-000000000000'::uuid) <> p_exclude_payment);
+
+  /*
+   * AND IN DUPLUM TAKES THEM DOWN TO WHAT INTEREST LEAVES -- see in_duplum_cost_room, which is the
+   * one place that decides it.
+   *
+   * `p_interest_pending` IS INTEREST THAT HAS NOT BEEN POSTED YET AND IS ABOUT TO BE, and without
+   * it the dry run breached the ceiling. in_duplum_cost_room counts POSTED accruals, so on an
+   * account at its ceiling preview_allocation -- which asks for the open period and does not write
+   * it -- was handed the whole ceiling for costs AND then added the open interest on top of it.
+   * RRC00005 showed the firm R380,00 of fees available where the posting would allow R374,38, the
+   * difference being exactly the R5,62 of interest the approval was about to post. Found by
+   * probing a real approval against its own preview, in a transaction that rolled back.
+   *
+   * CLIPPED BEFORE THE ALLOCATIONS ARE NETTED OFF, so an account that has already had costs taken
+   * is measured against the same ceiling as one that has not.
+   */
+  /* AND THE RECEIPT FEES SWORDFISH CHARGED (Raptor H22, 2 Dec). A payment Swordfish took has no item 9 row here, so
+     its receipt fee was in nobody's sum -- while "Legal Fee Retained" in Swordfish's payover report, which is what
+     swordfish_costs_taken holds, includes the receipt fees it collected. Charged on one side and not the other, the
+     fees left came out short by every receipt fee Swordfish ever took. Added BEFORE the ceiling, like any fee. */
+  costs := costs + coalesce(v_acct.swordfish_receipt_fees, 0);
+  costs := least(costs, public.in_duplum_cost_room(p_account, p_interest_pending));
+
+  select costs - coalesce(sum(a.to_costs), 0) into costs
+    from public.payment_allocations a
+   where a.account_id = p_account
+     and (p_exclude_payment is null or a.payment_id <> p_exclude_payment)
+     and a.status <> 'reversed';
+  /* An account that has already been paid more costs than the ceiling now allows owes no more of
+     them; it must never read as a negative and pull the split the other way. */
+  /* Less what Swordfish had taken of them, on the same footing as an allocation (Raptor H22, above). */
+  costs := costs - coalesce(v_acct.swordfish_costs_taken, 0);
+  costs := greatest(0, costs);
+
+  capital := greatest(coalesce(v_acct.capital_outstanding, v_acct.capital_handed_over, 0), 0);
+  return next;
+end $$;
+
+create or replace function public.allocate_payment(p_payment_id uuid)
+returns uuid
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  v_pay public.account_payments%rowtype;
+  v_acct public.debtor_accounts%rowtype;
+  v_cutover timestamptz;
+  v_vat numeric;
+  v_fee_rate numeric;
+  v_fee_cap numeric;
+  v_tariff_from date;
+  b record;
+  o record;
+  k record;
+  v_rate numeric;
+  v_bands jsonb;
+  v_cumulative numeric;
+  v_mandate timestamptz;
+  s record;
+  v_commission numeric;
+  v_commission_vat numeric;
+  v_status text := 'allocated';
+  v_to_client numeric;
+  v_due_to_bf numeric;
+  v_id uuid;
+  v_day date;
+  v_accrued numeric;
+  v_recoverable numeric;
+  v_interest_retained numeric;
+  v_costs_taken numeric;
+  v_replay_open boolean;
+begin
+  select * into v_pay from public.account_payments where id = p_payment_id;
+  if not found then return null; end if;
+  if v_pay.paid_over_in_swordfish then return null; end if;
+  if v_pay.is_demo or v_pay.reversed_at is not null then return null; end if;
+  if v_pay.approved_at is null then return null; end if;
+
+  select vat_rate, finance_cutover_at into v_vat, v_cutover from public.firm_settings limit 1;
+  if v_cutover is null or v_pay.created_at < v_cutover then return null; end if;
+
+  select * into v_acct from public.debtor_accounts where id = v_pay.account_id;
+  if not found then return null; end if;
+
+  /* A PAYMENT THAT WAS SPLIT WHILE THE ACCOUNT WAS OPEN IS SPLIT THE SAME WAY WHEN IT IS REPLAYED (finance review,
+     30 Nov). settle_account dates the close today, and "received on or after the close" is true of the very payment
+     that paid the account up -- so reversing any other payment (which replays the rest) turned it into the debtor's
+     credit: nothing to capital, nothing to the client. reallocate_account names the payments it is replaying that
+     were split as open; no clock is compared, because staging's clock is not the server's. */
+  v_replay_open := p_payment_id::text = any(string_to_array(
+    coalesce(current_setting('raptor.replay_open', true), ''), ','));
+  if not v_replay_open and ((v_acct.ended_as is not null
+        and ((v_pay.received_at at time zone 'Africa/Johannesburg')::date >= v_acct.ended_on or v_pay.hold_as_credit))
+     or (v_acct.ended_as is null and (coalesce(v_acct.write_off_reason, '') <> ''
+                                      or v_acct.status ~* '^(written.off|closed)'))) then
+    select * into b from public.engine_balances(v_acct.id, p_payment_id);
+    insert into public.payment_allocations (
+      payment_id, account_id, payment_amount, half_a,
+      receipt_fee_excl, receipt_fee_vat,
+      to_interest, to_costs, to_capital, excess_credit,
+      to_receipt_fee, to_fees,
+      commission, commission_vat, to_client, due_to_bf,
+      capital_before, capital_after, commission_rate, vat_rate,
+      paid_to_client, status, engine_version, computed_at, excess_disposal,
+      interest_before, interest_after, costs_before, costs_after
+    ) values (
+      p_payment_id, v_acct.id, v_pay.amount, 0,
+      0, 0,
+      0, 0, 0, v_pay.amount,
+      0, 0,
+      0, 0, 0, 0,
+      b.capital, b.capital, null, v_vat,
+      v_pay.paid_to_client, 'allocated', 'v2-closed-credit', public.raptor_now(),
+      case when v_pay.paid_to_client then 'with_client' end,
+      b.interest, b.interest, b.costs, b.costs
+    ) returning id into v_id;
+    return v_id;
+  end if;
+
+  v_day := (v_pay.received_at at time zone 'Africa/Johannesburg')::date;
+
+  select rate, cap_excl_vat, effective_from into v_fee_rate, v_fee_cap, v_tariff_from
+    from public.annexure_b_tariffs
+   where item = '9'
+     /* THE FIRM'S DAY, NOT THE SERVER'S (finance review, 30 Nov). A payment captured by hand is stored at midnight
+        in Johannesburg, which is 22:00 the day before in UTC -- so `received_at::date` priced a payment dated on the
+        first day of a new tariff on the old one. */
+     and v_day >= effective_from
+     and (effective_to is null or v_day <= effective_to)
+   order by effective_from desc limit 1;
+  if v_fee_rate is null then
+    raise exception 'No Annexure B item 9 tariff covers %', v_day;
+  end if;
+  if v_pay.moved_from_allocation_id is not null then v_fee_rate := 0; end if;
+
+  perform public.accrue_interest_to(v_acct.id, v_day, p_payment_id);
+
+  select * into b from public.engine_balances(v_acct.id, p_payment_id);
+
+  select * into s from public.payment_split(v_acct.id, v_day, p_payment_id, 
+    v_pay.amount, b.interest, b.costs, b.capital, v_vat, v_fee_rate, v_fee_cap);
+
+  if v_fee_rate > 0 then
+  insert into public.account_fees (
+    account_id, annexure_item, tariff_effective_from, description,
+    amount_excl_vat, vat_rate, vat_amount, counts_toward_fee_cap,
+    incurred_at, source, payment_id, billed, action_code
+  ) values (
+    v_acct.id, '9', v_tariff_from, 'Receipt of instalment',
+    s.fee_full_excl, v_vat * 100, s.fee_full_vat, false,
+    v_pay.received_at, 'raptor', p_payment_id, true, 'receipt'
+  ) on conflict do nothing;
+  end if;
+
+  select * into o from public.open_interest(v_acct.id, v_day, p_payment_id);
+  select coalesce(sum(ia.amount_accrued), 0), coalesce(sum(ia.amount_recoverable), 0)
+    into v_accrued, v_recoverable
+    from public.account_interest_accruals ia where ia.account_id = v_acct.id;
+  v_accrued := v_accrued + coalesce(o.accrued, 0);
+  v_recoverable := v_recoverable + coalesce(o.recoverable, 0);
+
+  select coalesce(sum(a.to_interest), 0), coalesce(sum(a.to_costs), 0)
+    into v_interest_retained, v_costs_taken
+    from public.payment_allocations a
+   where a.account_id = v_acct.id and a.status <> 'reversed'
+     and a.payment_id is distinct from p_payment_id;
+  /* What Swordfish took before the cut-over counts as taken (Raptor H22): fee_split settles the oldest fees with it,
+     as it does with what earlier Raptor payments took. */
+  v_interest_retained := v_interest_retained + coalesce(v_acct.swordfish_interest_taken, 0);
+  /* ...less the receipt fees Swordfish charged, which are no row fee_split can settle: what is left is what its
+     collections paid off the fees that ARE rows. */
+  v_costs_taken := v_costs_taken
+    + greatest(coalesce(v_acct.swordfish_costs_taken, 0) - coalesce(v_acct.swordfish_receipt_fees, 0), 0);
+
+  select * into k from public.fee_split(
+    v_acct.id, p_payment_id, s.fee_full_excl + s.fee_full_vat, v_day, v_costs_taken, s.to_costs, 0);
+
+  v_rate := public.account_commission_rate(v_acct.id);
+  v_bands := null;
+
+  v_cumulative := 0;
+  if v_bands is not null then
+    select coalesce(sum(a.to_capital), 0) into v_cumulative
+      from public.payment_allocations a
+      join public.debtor_accounts d on d.id = a.account_id
+     where d.company_id = v_acct.company_id
+       and a.status <> 'reversed'
+       and a.payment_id <> p_payment_id
+       and (v_mandate is null or a.computed_at >= v_mandate);
+  end if;
+
+  v_commission := public.finance_commission(s.to_capital, v_rate, v_bands, v_cumulative);
+
+  if v_commission is null then
+    v_status := 'needs_rate';
+    v_commission := 0;
+  end if;
+  v_commission_vat := round(v_commission * v_vat, 2);
+
+  if v_pay.paid_to_client then
+    v_to_client := 0;
+    v_due_to_bf := s.to_interest + s.to_costs + v_commission;
+  else
+    v_to_client := s.to_capital - v_commission - v_commission_vat;
+    v_due_to_bf := 0;
+  end if;
+
+  insert into public.payment_allocations (
+    payment_id, account_id, payment_amount, half_a,
+    receipt_fee_excl, receipt_fee_vat,
+    to_interest, to_costs, to_capital, excess_credit,
+    to_receipt_fee, to_fees,
+    commission, commission_vat, to_client, due_to_bf,
+    capital_before, capital_after, commission_rate, vat_rate,
+    paid_to_client, status, engine_version, computed_at, excess_disposal,
+    interest_total, interest_cant, interest_retained, interest_before, interest_after,
+    rf_total, rf_cant, rf_retained,
+    fees_total, fees_cant, fees_retained,
+    costs_before, costs_after
+  ) values (
+    p_payment_id, v_acct.id, v_pay.amount, s.half_a,
+    s.fee_excl, s.fee_vat,
+    s.to_interest, s.to_costs, s.to_capital, s.excess,
+    k.to_receipt_fees, k.to_fees,
+    v_commission, v_commission_vat, v_to_client, v_due_to_bf,
+    b.capital, b.capital - s.to_capital, v_rate, v_vat,
+    v_pay.paid_to_client, v_status, case when s.settlement is not null then 'v2-settlement' else 'v2-5050-split' end, public.raptor_now(),
+    case when v_pay.paid_to_client and s.excess > 0 then 'with_client' end,
+    v_accrued, greatest(v_accrued - v_recoverable, 0), v_interest_retained,
+    b.interest, b.interest - s.to_interest,
+    k.rf_total, k.rf_cant, k.rf_retained,
+    k.fees_total, k.fees_cant, k.fees_retained,
+    b.costs, b.costs + s.fee_excl + s.fee_vat - s.to_costs
+  ) returning id into v_id;
+
+  update public.debtor_accounts
+     set capital_outstanding = greatest(b.capital - s.to_capital, 0),
+         last_payment_at = greatest(coalesce(last_payment_at, v_pay.received_at), v_pay.received_at)
+   where id = v_acct.id;
+
+  return v_id;
+end $$;
+
+create or replace function public.preview_allocation(p_account uuid, p_amount numeric, p_paid_to_client boolean default false, p_as_at date default null::date, p_exclude_payment uuid default null::uuid)
+returns table(receipt_fee_excl numeric, receipt_fee_vat numeric, to_interest numeric, to_costs numeric, to_capital numeric, excess_credit numeric, commission numeric, commission_vat numeric, to_client numeric, due_to_bf numeric, bf_takes numeric, interest_before numeric, costs_before numeric, capital_before numeric, interest_after numeric, costs_after numeric, capital_after numeric, has_rate boolean, interest_open numeric, interest_open_from date, interest_total numeric, interest_cant numeric, interest_retained numeric, rf_total numeric, rf_cant numeric, rf_retained numeric, to_receipt_fees numeric, fees_total numeric, fees_cant numeric, fees_retained numeric, to_fees numeric)
+language plpgsql
+stable security definer
+set search_path to 'public'
+as $$
+declare
+  v_vat numeric; v_fee_rate numeric; v_fee_cap numeric;
+  b record; s record; o record; k record;
+  v_rate numeric; v_bands jsonb; v_mandate timestamptz; v_cumulative numeric := 0;
+  v_company uuid;
+  v_day date := coalesce(p_as_at, public.raptor_today());
+  v_interest numeric;
+  v_accrued numeric; v_recoverable numeric;
+  v_costs_taken numeric;
+begin
+  if not (public.has_capability('finance.view') or public.has_capability('settlement.approve')) then
+    raise exception 'Trust is for people with finance access.' using errcode = '42501';
+  end if;
+  select vat_rate into v_vat from public.firm_settings limit 1;
+  select rate, cap_excl_vat into v_fee_rate, v_fee_cap
+    from public.annexure_b_tariffs
+   where item = '9' and v_day >= effective_from
+     and (effective_to is null or v_day <= effective_to)
+   order by effective_from desc limit 1;
+  if v_fee_rate is null then return; end if;
+
+  if exists (select 1 from public.debtor_accounts d where d.id = p_account
+               and ((d.ended_as is not null and v_day >= d.ended_on)
+                    or (d.ended_as is null and (coalesce(d.write_off_reason, '') <> ''
+                                                or d.status ~* '^(written.off|closed)')))) then
+    select * into b from public.engine_balances(p_account, p_exclude_payment, 0);
+    receipt_fee_excl := 0; receipt_fee_vat := 0; to_interest := 0; to_costs := 0; to_capital := 0;
+    excess_credit := greatest(coalesce(p_amount, 0), 0);
+    commission := 0; commission_vat := 0; to_client := 0; due_to_bf := 0; bf_takes := 0;
+    interest_before := b.interest; costs_before := b.costs; capital_before := b.capital;
+    interest_after := b.interest; costs_after := b.costs; capital_after := b.capital;
+    has_rate := true; interest_open := 0; interest_open_from := null;
+    interest_total := 0; interest_cant := 0; interest_retained := 0;
+    rf_total := 0; rf_cant := 0; rf_retained := 0; to_receipt_fees := 0;
+    fees_total := 0; fees_cant := 0; fees_retained := 0; to_fees := 0;
+    return next;
+    return;
+  end if;
+
+  select * into o from public.open_interest(p_account, v_day, p_exclude_payment);
+  interest_open := coalesce(o.recoverable, 0);
+  interest_open_from := o.from_day;
+
+  select * into b from public.engine_balances(p_account, p_exclude_payment, interest_open);
+  v_interest := b.interest + interest_open;
+
+  select * into s from public.payment_split(p_account, v_day, p_exclude_payment, 
+    greatest(coalesce(p_amount, 0), 0), v_interest, b.costs, b.capital, v_vat, v_fee_rate, v_fee_cap, interest_open);
+
+  select coalesce(sum(ia.amount_accrued), 0), coalesce(sum(ia.amount_recoverable), 0)
+    into v_accrued, v_recoverable
+    from public.account_interest_accruals ia where ia.account_id = p_account;
+  v_accrued := v_accrued + coalesce(o.accrued, 0);
+  v_recoverable := v_recoverable + coalesce(o.recoverable, 0);
+  interest_total := v_accrued;
+  interest_cant := greatest(v_accrued - v_recoverable, 0);
+  select coalesce(sum(a.to_interest), 0) into interest_retained
+    from public.payment_allocations a
+   where a.account_id = p_account and a.status <> 'reversed'
+     and (p_exclude_payment is null or a.payment_id is distinct from p_exclude_payment);
+
+  select coalesce(sum(a.to_costs), 0) into v_costs_taken
+    from public.payment_allocations a
+   where a.account_id = p_account and a.status <> 'reversed'
+     and (p_exclude_payment is null or a.payment_id is distinct from p_exclude_payment);
+  /* What Swordfish took before the cut-over counts as taken, as in allocate_payment (Raptor H22). */
+  select interest_retained + coalesce(d.swordfish_interest_taken, 0),
+         v_costs_taken + greatest(coalesce(d.swordfish_costs_taken, 0) - coalesce(d.swordfish_receipt_fees, 0), 0)
+    into interest_retained, v_costs_taken
+    from public.debtor_accounts d where d.id = p_account;
+
+  select * into k from public.fee_split(
+    p_account, p_exclude_payment, s.fee_full_excl + s.fee_full_vat, v_day, v_costs_taken, s.to_costs,
+    interest_open);
+  rf_total := k.rf_total; rf_cant := k.rf_cant; rf_retained := k.rf_retained;
+  to_receipt_fees := k.to_receipt_fees;
+  fees_total := k.fees_total; fees_cant := k.fees_cant; fees_retained := k.fees_retained;
+  to_fees := k.to_fees;
+
+  select d.company_id into v_company from public.debtor_accounts d where d.id = p_account;
+  v_rate := public.account_commission_rate(p_account);
+  v_bands := null;
+
+  if v_bands is not null then
+    select coalesce(sum(a.to_capital), 0) into v_cumulative
+      from public.payment_allocations a
+      join public.debtor_accounts d on d.id = a.account_id
+     where d.company_id = v_company and a.status <> 'reversed'
+       and (v_mandate is null or a.computed_at >= v_mandate);
+  end if;
+
+  commission := public.finance_commission(s.to_capital, v_rate, v_bands, v_cumulative);
+  has_rate := commission is not null;
+  if commission is null then commission := 0; end if;
+  commission_vat := round(commission * v_vat, 2);
+
+  receipt_fee_excl := s.fee_excl;
+  receipt_fee_vat := s.fee_vat;
+  to_interest := s.to_interest;
+  to_costs := s.to_costs;
+  to_capital := s.to_capital;
+  excess_credit := s.excess;
+
+  if p_paid_to_client then
+    to_client := 0;
+    due_to_bf := s.to_interest + s.to_costs + commission;
+  else
+    to_client := s.to_capital - commission - commission_vat;
+    due_to_bf := 0;
+  end if;
+  bf_takes := s.to_interest + s.to_costs + commission;
+
+  interest_before := v_interest; costs_before := b.costs; capital_before := b.capital;
+  interest_after := v_interest - s.to_interest;
+  costs_after := b.costs + s.fee_excl + s.fee_vat - s.to_costs;
+  capital_after := b.capital - s.to_capital;
+  return next;
+end $$;
+
+create or replace function public.set_swordfish_opening(p_account uuid, p_interest_left numeric, p_costs_left numeric, p_capital_left numeric, p_as_at date default null::date)
+returns table(interest_taken numeric, costs_taken numeric, capital_before numeric, raptor_interest numeric, raptor_costs numeric, opening_on date)
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  v_day date := coalesce(p_as_at, public.raptor_today());
+  b record;
+  v_cap numeric;
+begin
+  if public.current_user_role() is distinct from 'Administrator' or not public.has_capability('finance.view') then
+    raise exception 'Only an Administrator with the trust account sets an opening position.' using errcode = '42501';
+  end if;
+  if p_interest_left is null or p_costs_left is null or p_capital_left is null
+     or p_interest_left < 0 or p_costs_left < 0 or p_capital_left < 0 then
+    raise exception 'Say what is left of the interest, the fees and the capital; none of them below nought.' using errcode = '22023';
+  end if;
+  if v_day > public.raptor_today() then
+    raise exception 'An opening position is as at a day that has happened.' using errcode = '22023';
+  end if;
+  select coalesce(capital_outstanding, capital_handed_over, 0) into v_cap
+    from public.debtor_accounts where id = p_account for update;
+  if not found then raise exception 'That account no longer exists.' using errcode = 'P0002'; end if;
+  /* ONCE RAPTOR HAS SPLIT A PAYMENT ON IT, THE OPENING IS HISTORY: the split was worked on it, and a client may have
+     been paid over on that split. */
+  if exists (select 1 from public.payment_allocations a where a.account_id = p_account and a.status <> 'reversed') then
+    raise exception 'Raptor has already split a payment on this account, so its opening position cannot be reset.' using errcode = '22023';
+  end if;
+
+  /* Measured from nought, so setting it twice gives the same answer. */
+  update public.debtor_accounts set swordfish_interest_taken = 0, swordfish_costs_taken = 0, swordfish_receipt_fees = 0 where id = p_account;
+  /* INTEREST UP TO THE OPENING DAY IS POSTED FIRST. An imported account's accruals already reach it and this does
+     nothing; one brought across by hand has none, and left unposted its first payment would post the whole period on
+     top of the opening figure. */
+  perform public.accrue_interest_to(p_account, v_day, null);
+  select * into b from public.engine_balances(p_account, null);
+
+  update public.debtor_accounts
+     set swordfish_interest_taken = round(b.interest - p_interest_left, 2),
+         swordfish_costs_taken = round(b.costs - p_costs_left, 2),
+         capital_outstanding = round(p_capital_left, 2),
+         swordfish_opening_on = v_day
+   where id = p_account;
+
+  interest_taken := round(b.interest - p_interest_left, 2);
+  costs_taken := round(b.costs - p_costs_left, 2);
+  capital_before := v_cap;
+  /* What Raptor's own arithmetic had owing, beside what Swordfish says: the difference is for the firm to look at. */
+  raptor_interest := b.interest;
+  raptor_costs := b.costs;
+  opening_on := v_day;
+  return next;
+end $$;
+
+create or replace function public.set_swordfish_opening_taken(
+  p_account uuid, p_interest_taken numeric, p_fees_taken numeric, p_capital_paid numeric, p_as_at date default null)
+returns table(interest_left numeric, fees_left numeric, capital_left numeric,
+              receipt_fees numeric, swordfish_payments integer, swordfish_paid numeric, opening_on date)
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  v_day date := coalesce(p_as_at, public.raptor_today());
+  v_a public.debtor_accounts%rowtype;
+  v_vat numeric;
+  v_rf numeric;
+  v_n integer;
+  v_paid numeric;
+  b record;
+begin
+  if public.current_user_role() is distinct from 'Administrator' or not public.has_capability('finance.view') then
+    raise exception 'Only an Administrator with the trust account sets an opening position.' using errcode = '42501';
+  end if;
+  if p_interest_taken is null or p_fees_taken is null or p_capital_paid is null
+     or p_interest_taken < 0 or p_fees_taken < 0 or p_capital_paid < 0 then
+    raise exception 'Say what Swordfish took in interest and in fees, and what went to the client; none of them below nought.' using errcode = '22023';
+  end if;
+  if v_day > public.raptor_today() then
+    raise exception 'An opening position is as at a day that has happened.' using errcode = '22023';
+  end if;
+  select * into v_a from public.debtor_accounts where id = p_account for update;
+  if not found then raise exception 'That account no longer exists.' using errcode = 'P0002'; end if;
+  if exists (select 1 from public.payment_allocations a where a.account_id = p_account and a.status <> 'reversed') then
+    raise exception 'Raptor has already split a payment on this account, so its opening position cannot be reset.' using errcode = '22023';
+  end if;
+  if p_capital_paid > coalesce(v_a.capital_handed_over, 0) + 0.005 then
+    raise exception 'R % went to the client and only R % of capital was handed over. Look at this account before it is opened.',
+      to_char(p_capital_paid, 'FM999999990.00'), to_char(coalesce(v_a.capital_handed_over, 0), 'FM999999990.00') using errcode = '22023';
+  end if;
+
+  select coalesce(vat_rate, 0.15) into v_vat from public.firm_settings limit 1;
+  /* THE RECEIPT FEES SWORDFISH CHARGED, priced as account_movements prices them: what Swordfish recorded where the
+     import has it, item 9 on the payment's own day otherwise. */
+  select count(*)::integer, coalesce(sum(p.amount), 0),
+         coalesce(sum(case when p.receipt_fee_legacy is not null then round(p.receipt_fee_legacy * (1 + coalesce(v_vat, 0.15)), 2)
+                           else public.receipt_fee_incl_vat(p.amount, (p.received_at at time zone 'Africa/Johannesburg')::date) end), 0)
+    into v_n, v_paid, v_rf
+    from public.account_payments p
+   where p.account_id = p_account and p.paid_over_in_swordfish
+     and p.reversed_at is null and p.rejected_at is null and not p.is_demo
+     and (p.received_at at time zone 'Africa/Johannesburg')::date <= v_day;
+
+  /* Interest up to the opening day is posted first, as set_swordfish_opening does and for its reason. */
+  perform public.accrue_interest_to(p_account, v_day, null);
+  update public.debtor_accounts
+     set swordfish_interest_taken = round(p_interest_taken, 2),
+         swordfish_costs_taken = round(p_fees_taken, 2),
+         swordfish_receipt_fees = round(v_rf, 2),
+         capital_outstanding = greatest(round(coalesce(capital_handed_over, 0) - p_capital_paid, 2), 0),
+         swordfish_opening_on = v_day
+   where id = p_account;
+
+  select * into b from public.engine_balances(p_account, null);
+  interest_left := b.interest; fees_left := b.costs; capital_left := b.capital;
+  receipt_fees := round(v_rf, 2); swordfish_payments := v_n; swordfish_paid := v_paid; opening_on := v_day;
+  return next;
+end $$;
+
+revoke execute on function public.set_swordfish_opening_taken(uuid, numeric, numeric, numeric, date) from public, anon;
+grant execute on function public.set_swordfish_opening_taken(uuid, numeric, numeric, numeric, date) to authenticated, service_role;
+
+
+-- ============================================================================================
+-- Raptor H22 (migration h22_swordfish_openings_in_bulk, staging 3 Dec) -- THE WHOLE REPORT, AN ACCOUNT AT A TIME.
+--
+-- The screen that reads Swordfish's Payover Details Report (Trust settings -> Opening positions from Swordfish) adds
+-- the report up per account in the browser and sends the sums here. Twenty-five thousand accounts is not twenty-five
+-- thousand requests, so two functions take them a batch at a time:
+--
+--   swordfish_opening_candidates(refs)  what Raptor holds for each reference: which account (and whether more than
+--     one answers to it), how many Swordfish payments and what they come to, whether Raptor has split a payment on
+--     it already, whether an opening was set before. The screen draws its preview from this.
+--   set_swordfish_openings(rows, as_at) opens each account whose sums are sent -- and DECIDES AGAIN, HERE, whether it
+--     may: one account for the reference, and the report's total received equal to what Raptor holds from Swordfish.
+--     The browser's preview is a preview; this is the rule. Each account is its own attempt: one that is refused
+--     says why and the rest go on.
+--
+-- THE TOTAL IS WHAT IS HELD AGAINST THE REPORT, NOT THE COUNT. The report lists a reversed payment as two rows that
+-- net to nothing, and Raptor holds it as one payment marked reversed (and counts it as none) -- the counts differ on
+-- an account where nothing is wrong. The money does not.
+-- ============================================================================================
+create or replace function public.swordfish_opening_candidates(p_refs text[], p_as_at date default null)
+returns table(reference text, account_id uuid, matches integer, swordfish_payments integer, swordfish_paid numeric,
+              has_split boolean, opening_on date, capital_handed_over numeric)
+language sql
+stable
+security definer
+set search_path to 'public'
+as $$
+  with refs as (select distinct upper(btrim(r)) as reference from unnest(coalesce(p_refs, array[]::text[])) r where btrim(coalesce(r, '')) <> ''),
+  hit as (
+    select r.reference, d.id, d.swordfish_opening_on, d.capital_handed_over,
+           count(*) over (partition by r.reference) as matches
+      from refs r
+      join public.debtor_accounts d
+        on upper(d.case_number) = r.reference or upper(d.swordfish_reference) = r.reference
+  )
+  select h.reference, h.id, h.matches::integer,
+         coalesce(p.n, 0)::integer, coalesce(p.paid, 0)::numeric,
+         exists (select 1 from public.payment_allocations a where a.account_id = h.id and a.status <> 'reversed'),
+         h.swordfish_opening_on, coalesce(h.capital_handed_over, 0)::numeric
+    from hit h
+    left join lateral (
+      select count(*) as n, sum(x.amount) as paid
+        from public.account_payments x
+       where x.account_id = h.id and x.paid_over_in_swordfish
+         and x.reversed_at is null and x.rejected_at is null and not x.is_demo
+         and (x.received_at at time zone 'Africa/Johannesburg')::date <= coalesce(p_as_at, public.raptor_today())
+    ) p on true
+   where public.current_user_role() = 'Administrator' and public.has_capability('finance.view')
+$$;
+
+revoke execute on function public.swordfish_opening_candidates(text[], date) from public, anon;
+grant execute on function public.swordfish_opening_candidates(text[], date) to authenticated, service_role;
+
+create or replace function public.set_swordfish_openings(p_rows jsonb, p_as_at date default null)
+returns table(reference text, outcome text, detail text)
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  v_row jsonb;
+  v_ref text;
+  v_ids uuid[];
+  v_day date := coalesce(p_as_at, public.raptor_today());
+  v_paid numeric;
+  v_received numeric;
+begin
+  if public.current_user_role() is distinct from 'Administrator' or not public.has_capability('finance.view') then
+    raise exception 'Only an Administrator with the trust account sets opening positions.' using errcode = '42501';
+  end if;
+  for v_row in select * from jsonb_array_elements(coalesce(p_rows, '[]'::jsonb)) loop
+    v_ref := upper(btrim(coalesce(v_row->>'reference', '')));
+    reference := v_ref; outcome := 'held'; detail := null;
+    begin
+      if v_ref = '' then
+        detail := 'No reference.';
+      else
+        select array_agg(d.id) into v_ids from public.debtor_accounts d
+         where upper(d.case_number) = v_ref or upper(d.swordfish_reference) = v_ref;
+        if v_ids is null then
+          detail := 'Raptor has no account with this reference.';
+        elsif array_length(v_ids, 1) > 1 then
+          detail := 'More than one account in Raptor answers to this reference.';
+        else
+          select coalesce(sum(x.amount), 0) into v_paid
+            from public.account_payments x
+           where x.account_id = v_ids[1] and x.paid_over_in_swordfish
+             and x.reversed_at is null and x.rejected_at is null and not x.is_demo
+             and (x.received_at at time zone 'Africa/Johannesburg')::date <= v_day;
+          v_received := round(coalesce((v_row->>'received')::numeric, 0), 2);
+          if abs(v_paid - v_received) > 0.005 then
+            detail := 'The report has R ' || to_char(v_received, 'FM999999990.00') || ' received and Raptor holds R '
+              || to_char(v_paid, 'FM999999990.00') || ' from Swordfish.';
+          else
+            perform public.set_swordfish_opening_taken(
+              v_ids[1], (v_row->>'interest_taken')::numeric, (v_row->>'fees_taken')::numeric,
+              (v_row->>'capital_paid')::numeric, v_day);
+            outcome := 'opened';
+          end if;
+        end if;
+      end if;
+    exception when others then
+      /* ONE ACCOUNT'S REFUSAL IS THAT ACCOUNT'S: the block is its own savepoint, so nothing it wrote stands and the
+         rest of the batch goes on. The reason is the function's own sentence. */
+      outcome := 'held'; detail := sqlerrm;
+    end;
+    return next;
+  end loop;
+end $$;
+
+revoke execute on function public.set_swordfish_openings(jsonb, date) from public, anon;
+grant execute on function public.set_swordfish_openings(jsonb, date) to authenticated, service_role;
+
+-- set_swordfish_opening_taken, with the two refusals above added (the rest as h22_swordfish_opening_from_what_was_taken left it).
+create or replace function public.set_swordfish_opening_taken(
+  p_account uuid, p_interest_taken numeric, p_fees_taken numeric, p_capital_paid numeric, p_as_at date default null)
+returns table(interest_left numeric, fees_left numeric, capital_left numeric,
+              receipt_fees numeric, swordfish_payments integer, swordfish_paid numeric, opening_on date)
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  v_day date := coalesce(p_as_at, public.raptor_today());
+  v_a public.debtor_accounts%rowtype;
+  v_vat numeric;
+  v_rf numeric;
+  v_n integer;
+  v_paid numeric;
+  b record;
+  v_interest_had numeric;
+  v_fees_had numeric;
+begin
+  if public.current_user_role() is distinct from 'Administrator' or not public.has_capability('finance.view') then
+    raise exception 'Only an Administrator with the trust account sets an opening position.' using errcode = '42501';
+  end if;
+  if p_interest_taken is null or p_fees_taken is null or p_capital_paid is null
+     or p_interest_taken < 0 or p_fees_taken < 0 or p_capital_paid < 0 then
+    raise exception 'Say what Swordfish took in interest and in fees, and what went to the client; none of them below nought.' using errcode = '22023';
+  end if;
+  if v_day > public.raptor_today() then
+    raise exception 'An opening position is as at a day that has happened.' using errcode = '22023';
+  end if;
+  select * into v_a from public.debtor_accounts where id = p_account for update;
+  if not found then raise exception 'That account no longer exists.' using errcode = 'P0002'; end if;
+  if exists (select 1 from public.payment_allocations a where a.account_id = p_account and a.status <> 'reversed') then
+    raise exception 'Raptor has already split a payment on this account, so its opening position cannot be reset.' using errcode = '22023';
+  end if;
+  if p_capital_paid > coalesce(v_a.capital_handed_over, 0) + 0.005 then
+    raise exception 'R % went to the client and only R % of capital was handed over. Look at this account before it is opened.',
+      to_char(p_capital_paid, 'FM999999990.00'), to_char(coalesce(v_a.capital_handed_over, 0), 'FM999999990.00') using errcode = '22023';
+  end if;
+
+  select coalesce(vat_rate, 0.15) into v_vat from public.firm_settings limit 1;
+  /* THE RECEIPT FEES SWORDFISH CHARGED, priced as account_movements prices them: what Swordfish recorded where the
+     import has it, item 9 on the payment's own day otherwise. */
+  select count(*)::integer, coalesce(sum(p.amount), 0),
+         coalesce(sum(case when p.receipt_fee_legacy is not null then round(p.receipt_fee_legacy * (1 + coalesce(v_vat, 0.15)), 2)
+                           else public.receipt_fee_incl_vat(p.amount, (p.received_at at time zone 'Africa/Johannesburg')::date) end), 0)
+    into v_n, v_paid, v_rf
+    from public.account_payments p
+   where p.account_id = p_account and p.paid_over_in_swordfish
+     and p.reversed_at is null and p.rejected_at is null and not p.is_demo
+     and (p.received_at at time zone 'Africa/Johannesburg')::date <= v_day;
+
+  /* Interest up to the opening day is posted first, as set_swordfish_opening does and for its reason. */
+  perform public.accrue_interest_to(p_account, v_day, null);
+
+  /* SWORDFISH CANNOT HAVE TAKEN MORE THAN THE ACCOUNT EVER HAD ON IT (3 Dec). Where it says it did, Swordfish's
+     interest or fees and Raptor's record of the account disagree -- and opened anyway, the interest left would be
+     below nought, which the split reads as nought: the difference would simply vanish from what the debtor owes.
+     Imported history is the firm's to correct, case by case (CLAUDE.md), so the account is refused with both
+     figures and a person looks. */
+  select coalesce(sum(a.amount_recoverable), 0) into v_interest_had
+    from public.account_interest_accruals a where a.account_id = p_account;
+  if p_interest_taken > v_interest_had + 0.005 then
+    raise exception 'Swordfish took R % in interest and Raptor has R % of interest on this account up to %. Look at the interest before it is opened.',
+      to_char(p_interest_taken, 'FM999999990.00'), to_char(v_interest_had, 'FM999999990.00'), to_char(v_day, 'DD Mon YYYY')
+      using errcode = '22023';
+  end if;
+  select coalesce(sum(f.amount_excl_vat + coalesce(f.vat_amount, 0)), 0) + coalesce(v_rf, 0) into v_fees_had
+    from public.account_fees f
+   where f.account_id = p_account and public.fee_stands(f.cancelled_at, f.legacy_name) and f.billed is not false;
+  if p_fees_taken > v_fees_had + 0.005 then
+    raise exception 'Swordfish took R % in fees and Raptor has R % of fees on this account, receipt fees included. Look at the fees before it is opened.',
+      to_char(p_fees_taken, 'FM999999990.00'), to_char(v_fees_had, 'FM999999990.00') using errcode = '22023';
+  end if;
+  update public.debtor_accounts
+     set swordfish_interest_taken = round(p_interest_taken, 2),
+         swordfish_costs_taken = round(p_fees_taken, 2),
+         swordfish_receipt_fees = round(v_rf, 2),
+         capital_outstanding = greatest(round(coalesce(capital_handed_over, 0) - p_capital_paid, 2), 0),
+         swordfish_opening_on = v_day
+   where id = p_account;
+
+  select * into b from public.engine_balances(p_account, null);
+  interest_left := b.interest; fees_left := b.costs; capital_left := b.capital;
+  receipt_fees := round(v_rf, 2); swordfish_payments := v_n; swordfish_paid := v_paid; opening_on := v_day;
+  return next;
+end $$;
+
+-- Raptor H22 (migration h22_restatement_compares_the_same_days, staging 3 Dec) -- A CORRECTION COUNTS INTEREST TO THE DAY
+-- IT WAS COUNTED TO BEFORE. Finance review, second pass: restatements. See the comment in the function.
+create or replace function public.restatement_compute(p_payment uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  v public.account_payments%rowtype;
+  v_acct public.debtor_accounts%rowtype;
+  v_day date;
+  v_old jsonb;
+  v_rf_old jsonb;
+  v_new jsonb := '{}'::jsonb;
+  v_fees jsonb := '{}'::jsonb;
+  v_acc_old numeric; v_rec_old numeric; v_acc_new numeric; v_rec_new numeric;
+  v_cap_old numeric; v_cap_new numeric; v_covered date;
+  v_imported boolean; v_sword boolean; v_disposed boolean;
+  v_restore numeric;
+  v_shadow uuid;
+  v_map jsonb := '{}'::jsonb;
+  v_order jsonb := '[]'::jsonb;
+  e record;
+begin
+  select * into v from public.account_payments where id = p_payment;
+  if not found then raise exception 'That payment no longer exists.' using errcode = 'P0002'; end if;
+  if v.source = 'correction' then
+    raise exception 'A correction is not itself restated.' using errcode = '22023';
+  end if;
+  if v.reversed_at is not null or v.rejected_at is not null or v.is_demo or coalesce(v.paid_over_in_swordfish, false)
+     or v.suspended_at is not null then
+    raise exception 'Only a live Raptor receipt on an account can be restated.' using errcode = '22023';
+  end if;
+  select * into v_acct from public.debtor_accounts where id = v.account_id;
+  v_day := (v.received_at at time zone 'Africa/Johannesburg')::date;
+  v_cap_old := coalesce(v_acct.capital_outstanding, 0);
+
+  /* WHAT IS POSTED NOW, per real payment from the day on: its allocation plus any correction of it. */
+  select coalesce(jsonb_object_agg(x.pid::text, x.fig), '{}'::jsonb) into v_old
+    from (select coalesce(p.corrects_payment_id, p.id) as pid,
+                 jsonb_build_object(
+                   'to_interest', coalesce(sum(a.to_interest), 0), 'to_costs', coalesce(sum(a.to_costs), 0),
+                   'to_capital', coalesce(sum(a.to_capital), 0), 'to_receipt_fee', coalesce(sum(a.to_receipt_fee), 0),
+                   'to_fees', coalesce(sum(a.to_fees), 0), 'commission', coalesce(sum(a.commission), 0),
+                   'commission_vat', coalesce(sum(a.commission_vat), 0), 'to_client', coalesce(sum(a.to_client), 0),
+                   'due_to_bf', coalesce(sum(a.due_to_bf), 0), 'excess_credit', coalesce(sum(a.excess_credit), 0),
+                   'half_a', coalesce(sum(a.half_a), 0), 'receipt_fee_excl', coalesce(sum(a.receipt_fee_excl), 0),
+                   'receipt_fee_vat', coalesce(sum(a.receipt_fee_vat), 0),
+                   'excess_disposed', bool_or(a.excess_disposal is not null and a.excess_disposal <> 'with_client'),
+                   'run', max(r.invoice_number) filter (where r.status in ('approved', 'sent', 'paid'))) as fig
+            from public.payment_allocations a
+            join public.account_payments p on p.id = a.payment_id
+            left join public.payover_runs r on r.id = a.payover_run_id
+           where a.account_id = v.account_id and a.status <> 'reversed'
+             and (p.received_at at time zone 'Africa/Johannesburg')::date >= v_day
+           group by 1) x;
+  select coalesce(jsonb_object_agg(f.pid::text, f.amt), '{}'::jsonb) into v_rf_old
+    from (select f.payment_id as pid, sum(f.amount_excl_vat + coalesce(f.vat_amount, 0)) as amt
+            from public.account_fees f
+            join public.account_payments p on p.id = f.payment_id
+           where f.account_id = v.account_id and f.annexure_item = '9' and f.source = 'raptor' and f.cancelled_at is null
+             and (p.received_at at time zone 'Africa/Johannesburg')::date >= v_day
+           group by 1) f;
+  select coalesce(sum(amount_accrued), 0), coalesce(sum(amount_recoverable), 0), max(accrued_on + days)
+    into v_acc_old, v_rec_old, v_covered
+    from public.account_interest_accruals where account_id = v.account_id;
+  select exists (select 1 from public.account_interest_accruals
+                  where account_id = v.account_id and source not in ('engine', 'restatement')
+                    and accrued_on + days > v_day) into v_imported;
+  select exists (select 1 from public.account_payments q
+                  where q.account_id = v.account_id and coalesce(q.paid_over_in_swordfish, false)
+                    and q.reversed_at is null and (q.received_at at time zone 'Africa/Johannesburg')::date >= v_day)
+    into v_sword;
+  select coalesce(bool_or((value ->> 'excess_disposed')::boolean), false) into v_disposed
+    from jsonb_each(v_old);
+
+  begin
+    update public.account_interest_accruals
+       set amount_accrued = 0, amount_recoverable = 0, days = 0,
+           accrued_on = coalesce(v_acct.handover_date - 1, date '1900-01-01')
+     where account_id = v.account_id and source in ('engine', 'restatement') and accrued_on + days > v_day;
+
+    select coalesce(sum(a.to_capital), 0) into v_restore
+      from public.payment_allocations a join public.account_payments p on p.id = a.payment_id
+     where a.account_id = v.account_id and a.status <> 'reversed'
+       and (p.received_at at time zone 'Africa/Johannesburg')::date >= v_day;
+    update public.debtor_accounts set capital_outstanding = coalesce(capital_outstanding, 0) + v_restore
+     where id = v.account_id;
+
+    update public.account_fees f
+       set cancelled_at = public.raptor_now(), cancel_reason = 'restatement, rolled back'
+      from public.account_payments p
+     where f.payment_id = p.id and f.account_id = v.account_id and f.annexure_item = '9' and f.source = 'raptor'
+       and f.cancelled_at is null and (p.received_at at time zone 'Africa/Johannesburg')::date >= v_day;
+
+    update public.payment_allocations a set status = 'reversed'
+      from public.account_payments p
+     where a.payment_id = p.id and a.account_id = v.account_id and a.status <> 'reversed'
+       and (p.received_at at time zone 'Africa/Johannesburg')::date >= v_day;
+
+    for e in
+      select p.* from public.account_payments p
+       where p.account_id = v.account_id
+         and (p.received_at at time zone 'Africa/Johannesburg')::date >= v_day
+         and (p.approved_at is not null or p.id = v.id)
+         and p.reversed_at is null and p.rejected_at is null and p.suspended_at is null
+         and not p.is_demo and not coalesce(p.paid_over_in_swordfish, false) and p.source <> 'correction'
+       order by p.received_at, p.created_at, p.id
+    loop
+      if e.id = v.id and e.approved_at is null then
+        perform public.approve_payment(e.id);
+        v_map := v_map || jsonb_build_object(e.id::text, e.id::text);
+      else
+        /* Its old allocation parked on an R0.00 placeholder (no movement, no fee), the payment itself unapproved
+           and approved again in date order. */
+        insert into public.account_payments (account_id, received_at, amount, method, reference, details, source,
+                                             paid_to_client, created_by)
+        values (e.account_id, e.received_at, 0, e.method, e.reference, 'restatement placeholder', 'restatement',
+                e.paid_to_client, e.created_by)
+        returning id into v_shadow;
+        update public.payment_allocations set payment_id = v_shadow where payment_id = e.id;
+        update public.account_payments set approved_at = null where id = e.id;
+        perform public.approve_payment(e.id);
+        v_map := v_map || jsonb_build_object(e.id::text, e.id::text);
+      end if;
+      v_order := v_order || jsonb_build_object(
+        'id', e.id, 'day', (e.received_at at time zone 'Africa/Johannesburg')::date, 'amount', e.amount,
+        'ptc', coalesce(e.paid_to_client, false), 'approved', e.approved_at is not null);
+    end loop;
+
+    /* INTEREST IS COMPARED OVER THE SAME DAYS (Raptor H22, finance review 3 Dec). The replay posts interest only up
+       to each payment's own day, and what was posted before may run past the last of them: the Swordfish opening
+       position posts interest up to the opening day with no payment on it. A payment found late and dated before
+       that day was then "corrected" by every day of interest between the last payment and the opening day --
+       R75.53 where R18.88 was the difference, on staging, rolled back. So the replay is carried to the day the
+       account's interest was posted to before it began; nothing is posted when it already reaches it. */
+    if v_covered is not null then
+      perform public.accrue_interest_to(v.account_id, v_covered, null);
+    end if;
+    select coalesce(jsonb_object_agg(v_map ->> a.payment_id::text, to_jsonb(a)), '{}'::jsonb) into v_new
+      from public.payment_allocations a
+     where a.status <> 'reversed' and v_map ? a.payment_id::text;
+    select coalesce(jsonb_object_agg(v_map ->> f.payment_id::text, to_jsonb(f)), '{}'::jsonb) into v_fees
+      from public.account_fees f
+     where f.annexure_item = '9' and f.source = 'raptor' and f.cancelled_at is null and v_map ? f.payment_id::text;
+    select coalesce(sum(amount_accrued), 0), coalesce(sum(amount_recoverable), 0) into v_acc_new, v_rec_new
+      from public.account_interest_accruals where account_id = v.account_id;
+    select coalesce(capital_outstanding, 0) into v_cap_new from public.debtor_accounts where id = v.account_id;
+
+    raise exception using errcode = 'RQSIM', message = 'restatement_compute: rolled back';
+  exception when sqlstate 'RQSIM' then null;
+  end;
+
+  return jsonb_build_object(
+    'payment_id', v.id, 'account_id', v.account_id, 'day', v_day, 'approved', v.approved_at is not null,
+    'old', v_old, 'new', v_new, 'fees_new', v_fees, 'rf_old', v_rf_old, 'order', v_order,
+    'acc_old', v_acc_old, 'acc_new', v_acc_new, 'rec_old', v_rec_old, 'rec_new', v_rec_new,
+    'cap_old', v_cap_old, 'cap_new', v_cap_new, 'covered', v_covered,
+    'imported', v_imported, 'swordfish_after', v_sword, 'excess_disposed', v_disposed,
+    'in_duplum', coalesce(v_acct.in_duplum, false));
+end $$;
+
+-- ============================================================================================
+-- Raptor H22 (Stephan, 3 Dec): QUOTES THAT BECOME INVOICES, ON THE CLIENT.
+--
+-- "a client wants to create a quote and turn the quote into an invoice ... you could just issue an
+-- invoice or a quotation for them to accept. If they paid, you turn it into an invoice." Asked what
+-- is best, he approved ONE DOCUMENT THAT CHANGES STATUS: quote -> accepted -> invoice -> paid.
+--
+-- THE INVOICE IS A CLIENT CHARGE, not a second ledger. client_charges already carries a charge the
+-- client pays by invoice (settlement = 'invoice', invoice_number, paid_at), client_owed_items already
+-- lists it as owed, record_client_payment already takes the money into the business account against
+-- it and business_income already counts it. So issuing an invoice here RAISES that charge, and
+-- everything after the issue is the existing road. What is new is only what comes before: the price
+-- list, the quote and its lines, and a number.
+--
+-- NOTHING HERE HAS A WRITE POLICY. Every change goes through a function that checks business.view,
+-- because once a quote is invoiced its lines are a tax invoice a client holds: there is no function
+-- that edits them, so there is no way to. A wrong invoice is cancelled with a reason and keeps its
+-- number; numbers are never reused.
+-- ============================================================================================
+
+-- The price list. FIXED PRICES ONLY, excluding VAT; the firm fills it in -- none are seeded, because
+-- a made-up price on a quote is a price somebody sends.
+create table if not exists public.service_prices (
+  id uuid primary key default gen_random_uuid(),
+  name text not null check (btrim(name) <> ''),
+  unit_price numeric(12,2) not null check (unit_price >= 0),
+  active boolean not null default true,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  updated_by uuid references public.profiles(id)
+);
+create unique index if not exists service_prices_name_unique on public.service_prices (lower(btrim(name)));
+alter table public.service_prices enable row level security;
+drop policy if exists service_prices_select on public.service_prices;
+create policy service_prices_select on public.service_prices for select to authenticated
+  using ((select public.has_capability('business.view')));
+drop policy if exists service_prices_insert on public.service_prices;
+create policy service_prices_insert on public.service_prices for insert to authenticated
+  with check ((select public.has_capability('business.view')));
+drop policy if exists service_prices_update on public.service_prices;
+create policy service_prices_update on public.service_prices for update to authenticated
+  using ((select public.has_capability('business.view')))
+  with check ((select public.has_capability('business.view')));
+grant select, insert, update on public.service_prices to authenticated;
+
+-- One row per series. Taken with UPDATE ... RETURNING, so two people issuing at once queue on the row
+-- and a number is only spent by a transaction that commits: no gaps, which a sequence cannot promise.
+create table if not exists public.document_numbers (
+  series text primary key,
+  last_number integer not null default 0 check (last_number >= 0)
+);
+alter table public.document_numbers enable row level security;
+insert into public.document_numbers (series) values ('QUO'), ('INV') on conflict do nothing;
+
+create or replace function public.next_document_number(p_series text)
+returns text language plpgsql security definer set search_path to 'public' as $$
+declare v_n integer;
+begin
+  update public.document_numbers set last_number = last_number + 1
+   where series = p_series returning last_number into v_n;
+  if v_n is null then raise exception 'No number series called %.', p_series using errcode = 'P0002'; end if;
+  return p_series || '-' || lpad(v_n::text, 4, '0');
+end $$;
+revoke all on function public.next_document_number(text) from public, anon, authenticated;
+
+create table if not exists public.client_quotes (
+  id uuid primary key default gen_random_uuid(),
+  company_id uuid not null references public.companies(id),
+  quote_number text not null unique,
+  status text not null default 'draft'
+    check (status in ('draft', 'sent', 'accepted', 'declined', 'invoiced', 'cancelled')),
+  quoted_on date not null default ((now() at time zone 'Africa/Johannesburg')::date),
+  valid_until date,
+  notes text,
+  /* The rate in force when it was last saved as a quote, and frozen from the invoice on. */
+  vat_rate numeric(5,4) not null default 0 check (vat_rate >= 0 and vat_rate < 1),
+  subtotal numeric(12,2) not null default 0,
+  vat numeric(12,2) not null default 0,
+  accepted_at timestamptz,
+  invoice_number text unique,
+  invoiced_on date,
+  /* The charge the invoice raised. Its paid_at is the invoice's paid mark -- read, never copied. */
+  charge_id uuid references public.client_charges(id),
+  cancelled_reason text,
+  created_by uuid references public.profiles(id),
+  created_at timestamptz not null default now(),
+  constraint client_quotes_invoice_shape check (
+    (invoice_number is null and invoiced_on is null and charge_id is null and status <> 'invoiced')
+    or (invoice_number is not null and invoiced_on is not null and status in ('invoiced', 'cancelled')))
+);
+create index if not exists client_quotes_company_idx on public.client_quotes (company_id, created_at desc);
+
+create table if not exists public.client_quote_lines (
+  id uuid primary key default gen_random_uuid(),
+  quote_id uuid not null references public.client_quotes(id) on delete cascade,
+  position integer not null,
+  service_price_id uuid references public.service_prices(id),
+  description text not null check (btrim(description) <> ''),
+  quantity numeric(10,2) not null check (quantity > 0),
+  unit_price numeric(12,2) not null check (unit_price >= 0),
+  line_total numeric(12,2) not null,
+  unique (quote_id, position)
+);
+
+alter table public.client_quotes enable row level security;
+alter table public.client_quote_lines enable row level security;
+drop policy if exists client_quotes_select on public.client_quotes;
+create policy client_quotes_select on public.client_quotes for select to authenticated
+  using ((select public.has_capability('business.view')));
+drop policy if exists client_quote_lines_select on public.client_quote_lines;
+create policy client_quote_lines_select on public.client_quote_lines for select to authenticated
+  using ((select public.has_capability('business.view')));
+grant select on public.client_quotes, public.client_quote_lines to authenticated;
+
+-- A charge for a service the client bought, apart from 'other' so the statement can say what it was.
+alter table public.client_charges drop constraint if exists client_charges_kind_check;
+alter table public.client_charges add constraint client_charges_kind_check
+  check (kind in ('withdrawal', 'listing', 'other', 'brought_forward', 'service'));
+
+-- SAVE A QUOTE: new, or the lines of one not yet invoiced replaced whole. Editing one that was sent or
+-- accepted puts it back to draft -- what the client agreed to is no longer what it says.
+create or replace function public.save_client_quote(
+  p_quote uuid, p_company uuid, p_valid_until date, p_notes text, p_lines jsonb)
+returns uuid language plpgsql security definer set search_path to 'public' as $$
+declare
+  v_q public.client_quotes%rowtype;
+  v_id uuid := p_quote;
+  v_rate numeric;
+  v_sub numeric := 0;
+  v_line jsonb;
+  v_pos integer := 0;
+  v_desc text;
+  v_qty numeric;
+  v_price numeric;
+begin
+  if not public.has_capability('business.view') then
+    raise exception 'Quotes and invoices need See the firm''s own accounts (business.view).' using errcode = '42501';
+  end if;
+  if p_lines is null or jsonb_typeof(p_lines) <> 'array' or jsonb_array_length(p_lines) = 0 then
+    raise exception 'A quote needs at least one line.' using errcode = '22023';
+  end if;
+  select coalesce(max(vat_rate), 0) into v_rate from public.firm_settings;
+
+  if v_id is null then
+    if not exists (select 1 from public.companies where id = p_company) then
+      raise exception 'No such client.' using errcode = 'P0002';
+    end if;
+    insert into public.client_quotes (company_id, quote_number, quoted_on, created_by)
+    values (p_company, public.next_document_number('QUO'), public.raptor_today(), auth.uid())
+    returning id into v_id;
+  else
+    select * into v_q from public.client_quotes where id = v_id for update;
+    if not found then raise exception 'That quote no longer exists.' using errcode = 'P0002'; end if;
+    if v_q.invoice_number is not null then
+      raise exception '% has been invoiced as %. An invoice is not edited; cancel it and raise a new one.',
+        v_q.quote_number, v_q.invoice_number using errcode = '22023';
+    end if;
+    delete from public.client_quote_lines where quote_id = v_id;
+  end if;
+
+  for v_line in select * from jsonb_array_elements(p_lines) loop
+    v_pos := v_pos + 1;
+    v_desc := nullif(btrim(coalesce(v_line->>'description', '')), '');
+    v_qty := round(coalesce((v_line->>'quantity')::numeric, 0), 2);
+    v_price := round(coalesce((v_line->>'unit_price')::numeric, -1), 2);
+    if v_desc is null then raise exception 'Line % says nothing. Say what it is for.', v_pos using errcode = '22023'; end if;
+    if v_qty <= 0 then raise exception 'Line % needs a quantity.', v_pos using errcode = '22023'; end if;
+    if v_price < 0 then raise exception 'Line % needs a price.', v_pos using errcode = '22023'; end if;
+    insert into public.client_quote_lines (quote_id, position, service_price_id, description, quantity, unit_price, line_total)
+    values (v_id, v_pos, nullif(v_line->>'service_price_id', '')::uuid, v_desc, v_qty, v_price, round(v_qty * v_price, 2));
+    v_sub := v_sub + round(v_qty * v_price, 2);
+  end loop;
+  if v_sub <= 0 then
+    raise exception 'A quote for nothing is not a quote. Put a price on a line.' using errcode = '22023';
+  end if;
+
+  update public.client_quotes
+     set valid_until = p_valid_until, notes = nullif(btrim(coalesce(p_notes, '')), ''),
+         vat_rate = v_rate, subtotal = v_sub, vat = round(v_sub * v_rate, 2),
+         status = 'draft', accepted_at = null, cancelled_reason = null
+   where id = v_id;
+  return v_id;
+end $$;
+
+-- WHERE A QUOTE STANDS, before it is an invoice. Nothing here touches money.
+create or replace function public.set_client_quote_status(p_quote uuid, p_status text)
+returns void language plpgsql security definer set search_path to 'public' as $$
+declare v_q public.client_quotes%rowtype;
+begin
+  if not public.has_capability('business.view') then
+    raise exception 'Quotes and invoices need See the firm''s own accounts (business.view).' using errcode = '42501';
+  end if;
+  if p_status not in ('draft', 'sent', 'accepted', 'declined', 'cancelled') then
+    raise exception 'A quote can be a draft, sent, accepted, declined or cancelled.' using errcode = '22023';
+  end if;
+  select * into v_q from public.client_quotes where id = p_quote for update;
+  if not found then raise exception 'That quote no longer exists.' using errcode = 'P0002'; end if;
+  if v_q.invoice_number is not null then
+    raise exception '% has been invoiced as %, so the quote is closed.', v_q.quote_number, v_q.invoice_number
+      using errcode = '22023';
+  end if;
+  update public.client_quotes
+     set status = p_status,
+         accepted_at = case when p_status = 'accepted' then coalesce(accepted_at, public.raptor_now()) else null end
+   where id = p_quote;
+end $$;
+
+-- THE QUOTE BECOMES A TAX INVOICE: it takes the next invoice number and raises the charge the client
+-- now owes the business account. From here its lines cannot change.
+create or replace function public.issue_client_invoice(p_quote uuid)
+returns text language plpgsql security definer set search_path to 'public' as $$
+declare
+  v_q public.client_quotes%rowtype;
+  v_number text;
+  v_charge uuid;
+  v_what text;
+begin
+  if not public.has_capability('business.view') then
+    raise exception 'Quotes and invoices need See the firm''s own accounts (business.view).' using errcode = '42501';
+  end if;
+  select * into v_q from public.client_quotes where id = p_quote for update;
+  if not found then raise exception 'That quote no longer exists.' using errcode = 'P0002'; end if;
+  if v_q.invoice_number is not null then
+    raise exception '% has already been invoiced as %.', v_q.quote_number, v_q.invoice_number using errcode = '22023';
+  end if;
+  if v_q.status in ('declined', 'cancelled') then
+    raise exception '% was %. Reopen it before invoicing it.', v_q.quote_number, v_q.status using errcode = '22023';
+  end if;
+  if v_q.subtotal <= 0 then
+    raise exception 'There is nothing on % to invoice.', v_q.quote_number using errcode = '22023';
+  end if;
+
+  select string_agg(description, '; ' order by position) into v_what
+    from public.client_quote_lines where quote_id = p_quote;
+  v_number := public.next_document_number('INV');
+  insert into public.client_charges (
+    company_id, kind, description, amount, vat, settlement, invoice_number, raised_by, raised_on)
+  values (v_q.company_id, 'service', left(v_what, 500), v_q.subtotal, v_q.vat, 'invoice', v_number,
+          auth.uid(), public.raptor_today())
+  returning id into v_charge;
+
+  update public.client_quotes
+     set status = 'invoiced', invoice_number = v_number, invoiced_on = public.raptor_today(),
+         charge_id = v_charge, accepted_at = coalesce(accepted_at, public.raptor_now())
+   where id = p_quote;
+  return v_number;
+end $$;
+
+-- A WRONG INVOICE IS CANCELLED, WITH A REASON, AND KEEPS ITS NUMBER. Not once money has come in on it:
+-- cancel_client_charge's own rule, "a refund is a credit, not a cancellation".
+create or replace function public.cancel_client_invoice(p_quote uuid, p_reason text)
+returns void language plpgsql security definer set search_path to 'public' as $$
+declare
+  v_q public.client_quotes%rowtype;
+  v_reason text := nullif(btrim(coalesce(p_reason, '')), '');
+begin
+  if not public.has_capability('business.view') then
+    raise exception 'Quotes and invoices need See the firm''s own accounts (business.view).' using errcode = '42501';
+  end if;
+  if v_reason is null then raise exception 'Say why it is being cancelled.' using errcode = '22023'; end if;
+  select * into v_q from public.client_quotes where id = p_quote for update;
+  if not found then raise exception 'That invoice no longer exists.' using errcode = 'P0002'; end if;
+  if v_q.status = 'cancelled' then return; end if;
+  if v_q.invoice_number is null or v_q.charge_id is null then
+    raise exception '% is not an invoice yet.', v_q.quote_number using errcode = '22023';
+  end if;
+  if exists (select 1 from public.client_charges c where c.id = v_q.charge_id and c.paid_at is not null)
+     or public.client_charge_paid(v_q.charge_id) > 0 then
+    raise exception '% has been paid, in whole or in part. A refund is a credit, not a cancellation.',
+      v_q.invoice_number using errcode = '22023';
+  end if;
+  update public.client_charges
+     set cancelled_at = public.raptor_now(), cancelled_reason = v_reason
+   where id = v_q.charge_id and cancelled_at is null;
+  update public.client_quotes set status = 'cancelled', cancelled_reason = v_reason where id = p_quote;
+end $$;
+
+-- What the client page reads: each document with its lines and, for an invoice, what has come in on it.
+create or replace function public.client_quotes_list(p_company uuid)
+returns table (
+  id uuid, quote_number text, status text, quoted_on date, valid_until date, notes text,
+  vat_rate numeric, subtotal numeric, vat numeric, invoice_number text, invoiced_on date,
+  cancelled_reason text, paid numeric, paid_at timestamptz, lines jsonb)
+language sql stable security definer set search_path to 'public' as $$
+  select q.id, q.quote_number, q.status, q.quoted_on, q.valid_until, q.notes,
+         q.vat_rate, q.subtotal, q.vat, q.invoice_number, q.invoiced_on, q.cancelled_reason,
+         case when q.charge_id is null then 0
+              when c.paid_at is not null then round(c.amount + c.vat, 2)
+              else public.client_charge_paid(q.charge_id) end,
+         c.paid_at,
+         coalesce((select jsonb_agg(jsonb_build_object(
+                     'service_price_id', l.service_price_id, 'description', l.description,
+                     'quantity', l.quantity, 'unit_price', l.unit_price, 'line_total', l.line_total)
+                     order by l.position)
+                     from public.client_quote_lines l where l.quote_id = q.id), '[]'::jsonb)
+    from public.client_quotes q
+    left join public.client_charges c on c.id = q.charge_id
+   where q.company_id = p_company and public.has_capability('business.view')
+   order by q.created_at desc
+$$;
+
+revoke all on function public.save_client_quote(uuid, uuid, date, text, jsonb) from public, anon;
+revoke all on function public.set_client_quote_status(uuid, text) from public, anon;
+revoke all on function public.issue_client_invoice(uuid) from public, anon;
+revoke all on function public.cancel_client_invoice(uuid, text) from public, anon;
+revoke all on function public.client_quotes_list(uuid) from public, anon;
+grant execute on function public.save_client_quote(uuid, uuid, date, text, jsonb) to authenticated;
+grant execute on function public.set_client_quote_status(uuid, text) to authenticated;
+grant execute on function public.issue_client_invoice(uuid) to authenticated;
+grant execute on function public.cancel_client_invoice(uuid, text) to authenticated;
+grant execute on function public.client_quotes_list(uuid) to authenticated;
+
+-- CLEAR STAGING EMPTIES client_charges, and a quote points at one: both new tables join its list, or the
+-- truncate is refused. The function is rewritten from its own live text with that one change.
+do $$
+declare v_def text;
+begin
+  select pg_get_functiondef(p.oid) into v_def from pg_proc p
+   where p.pronamespace = 'public'::regnamespace and p.proname = 'clear_staging';
+  if v_def is null then raise exception 'clear_staging is not there.'; end if;
+  if position('public.client_quotes' in v_def) = 0 then
+    if position('public.client_charges, ' in v_def) = 0 then
+      raise exception 'clear_staging no longer lists client_charges the way this expects.';
+    end if;
+    execute replace(v_def, 'public.client_charges, ',
+                    'public.client_quote_lines, public.client_quotes, public.client_charges, ');
+  end if;
+end $$;
+
+-- AND THE SAME FUNCTION WRITTEN OUT, as this file's last copy of it must read (check-clear-staging reads the last
+-- definition here to hold every table that points into the truncate). It is this file's previous copy with the two
+-- quote tables added -- exactly what the block above makes of it. Staging's live copy also lists the WhatsApp
+-- tables, from that branch; supabase/current/functions/clear_staging.sql is the live text.
+create or replace function public.clear_staging(p_start date, p_confirm text)
+returns jsonb
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  v_old date := public.raptor_today();
+  v_accounts integer;
+begin
+  perform public.staging_clock_guard();
+  if p_confirm is distinct from 'CLEAR STAGING' then
+    raise exception 'Type CLEAR STAGING to clear it.' using errcode = '22023';
+  end if;
+  if p_start is null then
+    raise exception 'Say which date the clock starts on.' using errcode = '22023';
+  end if;
+
+  select count(*) into v_accounts from public.debtor_accounts;
+
+  execute 'trunc' || 'ate table public.client_payment_applications, public.client_payment_arrangements, '
+    || 'public.client_business_receipts, public.payover_run_sends, public.payover_run_lines, public.payover_runs, '
+    || 'public.payment_restatement_events, public.payment_restatements, '
+    || 'public.payment_allocations, public.trust_creditor_entries, public.trust_payments_out, '
+    || 'public.bank_statement_lines, public.client_quote_lines, public.client_quotes, public.client_charges, public.account_payments, '
+    || 'public.account_documents, public.account_trace_items, public.account_traces, '
+    || 'public.diary_entries, public.promises_to_pay, '
+    || 'public.workflow_run_holds, public.workflow_run_steps, public.workflow_runs, '
+    || 'public.sms_messages, public.signing_requests, public.account_fees, public.account_interest_accruals, '
+    || 'public.account_settlements, public.account_reminders, public.account_calls, public.account_emails, '
+    || 'public.account_queries, public.account_judgments, public.account_notes, public.account_status_events, '
+    || 'public.account_desk_history, public.account_director_companies, public.account_directors, '
+    || 'public.account_authorised_contacts, public.account_contacts, public.account_balances, '
+    || 'public.notifications, public.activities, public.tasks, public.proposals, public.business_expenses, '
+    || 'public.handover_draft_rows, public.handover_drafts, public.client_documents, public.swordfish_holding, ' || 'public.marketing_workflow_steps, public.marketing_workflows, public.marketing_send_events, public.marketing_sends, public.marketing_campaigns, ' || 'public.campaign_messages, public.campaigns, ' || 'public.clerk_commission_carried, ' || 'public.leave_applications, public.leave_records';
+
+  execute 'de' || 'lete from public.debtor_accounts';
+  execute 'de' || 'lete from public.handovers';
+  execute 'de' || 'lete from public.deals';
+  execute 'de' || 'lete from public.contacts';
+  execute 'de' || 'lete from public.leads';
+  execute 'de' || 'lete from public.marketing_lists';
+  execute 'de' || 'lete from public.companies';
+
+  perform set_config('raptor.trust_opening', 'on', true);
+  update public.firm_settings
+     set trust_opening_balance = null, trust_opening_date = null
+   where id = true;
+  perform set_config('raptor.trust_opening', '', true);
+
+  update public.staging_clock set business_date = p_start, set_at = now(), set_by = auth.uid() where id;
+  if not found then
+    insert into public.staging_clock (id, business_date, set_at, set_by) values (true, p_start, now(), auth.uid());
+  end if;
+
+  insert into public.finance_setting_changes (setting, old_value, new_value, reason, changed_by)
+  values ('staging_clock', to_char(v_old, 'YYYY-MM-DD'), to_char(p_start, 'YYYY-MM-DD'),
+          'Staging cleared (' || v_accounts || ' accounts) and the clock started again', auth.uid());
+
+  return jsonb_build_object('accounts', v_accounts, 'clock', p_start);
+end $$;
+
+-- ============================================================================================
+-- Raptor H22, second pass (Stephan, 3 Dec, on the quotes): "Client liaison can make quotes, sales can make
+-- quotes, administrators can make quotes"; "invoice numbers ... should continue in existing series"; and
+-- "a letter of demand can only be sent once it's been paid".
+-- ============================================================================================
+
+-- WHO MAY QUOTE: a tick of its own, because business.view also opens the firm's expenses and drawings, which
+-- a liaison or a sales rep has no business seeing. Issuing the invoice is part of the same flow, so the same
+-- tick; CANCELLING an invoice stays with business.view (the Administrator), because it takes a debt away.
+create or replace function public.role_capabilities(p_role text)
+ RETURNS text[]
+ LANGUAGE sql
+ IMMUTABLE
+ SET search_path TO 'public'
+AS $function$
+  select case p_role
+    when 'Administrator' then array['quotes.raise',
+      'finance.view','business.view','people.leave','payment.record','payment.approve','payment.reverse','payment.move',
+      'payover.approve','payover.pay',
+      'book.hand_out','book.reassign','book.freeze','book.export','floor.lead','campaign.run','handover.upload','handover.discard',
+      'client.view','dispute.write_to_client','dispute.pool','mail.refile','settlement.approve',
+      'marketing.send','library.view','library.edit']
+    when 'Sales Manager' then array['quotes.raise','book.reassign','client.view','marketing.send','library.view']
+    when 'Sales Representative' then array['quotes.raise','client.view','library.view']
+    when 'Liaison Manager' then array['quotes.raise',
+      'payment.record','book.hand_out','book.reassign','book.freeze','book.export','campaign.run','handover.upload',
+      'client.view','dispute.write_to_client','settlement.approve','marketing.send','library.view']
+    when 'Liaison' then array['quotes.raise',
+      'payment.record','book.freeze','campaign.run','handover.upload','client.view','dispute.write_to_client','settlement.approve',
+      'library.view']
+    when 'Call Centre Manager' then array[
+      'payment.record','book.hand_out','book.export','floor.lead','campaign.run','client.view','library.view']
+    when 'Pre-legal Team Leader' then array[
+      'payment.record','book.hand_out','book.freeze','book.export','floor.lead','campaign.run','client.view','library.view']
+    -- NO client.view: a pre-legal agent works debtors, not the firm's relationships.
+    when 'Pre-legal Agent' then array['library.view']
+    when 'Read Only' then array['library.view']
+    else array[]::text[]
+  end
+$function$;;
+
+-- The quotes, the lines and the price list are read with the new tick; the price list is still changed only
+-- with business.view, on the Business workspace.
+drop policy if exists client_quotes_select on public.client_quotes;
+create policy client_quotes_select on public.client_quotes for select to authenticated
+  using ((select public.has_capability('quotes.raise')));
+drop policy if exists client_quote_lines_select on public.client_quote_lines;
+create policy client_quote_lines_select on public.client_quote_lines for select to authenticated
+  using ((select public.has_capability('quotes.raise')));
+drop policy if exists service_prices_select on public.service_prices;
+create policy service_prices_select on public.service_prices for select to authenticated
+  using ((select public.has_capability('quotes.raise') or public.has_capability('business.view')));
+
+-- A LINE THAT IS FOR LETTERS OF DEMAND. Each one on a PAID invoice lets one letter go out (below). Marked on
+-- the line rather than guessed from its words, because "Letter of demand and trace" is one line and two things.
+alter table public.client_quote_lines add column if not exists kind text not null default 'service';
+alter table public.client_quote_lines drop constraint if exists client_quote_lines_kind_check;
+alter table public.client_quote_lines add constraint client_quote_lines_kind_check
+  check (kind in ('service', 'letter_of_demand'));
+
+create or replace function public.save_client_quote(
+  p_quote uuid, p_company uuid, p_valid_until date, p_notes text, p_lines jsonb)
+returns uuid language plpgsql security definer set search_path to 'public' as $$
+declare
+  v_q public.client_quotes%rowtype;
+  v_id uuid := p_quote;
+  v_rate numeric;
+  v_sub numeric := 0;
+  v_line jsonb;
+  v_pos integer := 0;
+  v_desc text;
+  v_qty numeric;
+  v_price numeric;
+begin
+  if not public.has_capability('quotes.raise') then
+    raise exception 'Quotes and invoices need Quote a client (quotes.raise).' using errcode = '42501';
+  end if;
+  if p_lines is null or jsonb_typeof(p_lines) <> 'array' or jsonb_array_length(p_lines) = 0 then
+    raise exception 'A quote needs at least one line.' using errcode = '22023';
+  end if;
+  select coalesce(max(vat_rate), 0) into v_rate from public.firm_settings;
+
+  if v_id is null then
+    if not exists (select 1 from public.companies where id = p_company) then
+      raise exception 'No such client.' using errcode = 'P0002';
+    end if;
+    insert into public.client_quotes (company_id, quote_number, quoted_on, created_by)
+    values (p_company, public.next_document_number('QUO'), public.raptor_today(), auth.uid())
+    returning id into v_id;
+  else
+    select * into v_q from public.client_quotes where id = v_id for update;
+    if not found then raise exception 'That quote no longer exists.' using errcode = 'P0002'; end if;
+    if v_q.invoice_number is not null then
+      raise exception '% has been invoiced as %. An invoice is not edited; cancel it and raise a new one.',
+        v_q.quote_number, v_q.invoice_number using errcode = '22023';
+    end if;
+    delete from public.client_quote_lines where quote_id = v_id;
+  end if;
+
+  for v_line in select * from jsonb_array_elements(p_lines) loop
+    v_pos := v_pos + 1;
+    v_desc := nullif(btrim(coalesce(v_line->>'description', '')), '');
+    v_qty := round(coalesce((v_line->>'quantity')::numeric, 0), 2);
+    v_price := round(coalesce((v_line->>'unit_price')::numeric, -1), 2);
+    if v_desc is null then raise exception 'Line % says nothing. Say what it is for.', v_pos using errcode = '22023'; end if;
+    if v_qty <= 0 then raise exception 'Line % needs a quantity.', v_pos using errcode = '22023'; end if;
+    if v_price < 0 then raise exception 'Line % needs a price.', v_pos using errcode = '22023'; end if;
+    insert into public.client_quote_lines (quote_id, position, service_price_id, description, quantity, unit_price, line_total, kind)
+    values (v_id, v_pos, nullif(v_line->>'service_price_id', '')::uuid, v_desc, v_qty, v_price, round(v_qty * v_price, 2),
+            case when v_line->>'kind' = 'letter_of_demand' then 'letter_of_demand' else 'service' end);
+    if v_line->>'kind' = 'letter_of_demand' and v_qty <> trunc(v_qty) then
+      raise exception 'Line % is for letters of demand, so its quantity is a whole number of letters.', v_pos using errcode = '22023';
+    end if;
+    v_sub := v_sub + round(v_qty * v_price, 2);
+  end loop;
+  if v_sub <= 0 then
+    raise exception 'A quote for nothing is not a quote. Put a price on a line.' using errcode = '22023';
+  end if;
+
+  update public.client_quotes
+     set valid_until = p_valid_until, notes = nullif(btrim(coalesce(p_notes, '')), ''),
+         vat_rate = v_rate, subtotal = v_sub, vat = round(v_sub * v_rate, 2),
+         status = 'draft', accepted_at = null, cancelled_reason = null
+   where id = v_id;
+  return v_id;
+end $$;
+
+create or replace function public.set_client_quote_status(p_quote uuid, p_status text)
+returns void language plpgsql security definer set search_path to 'public' as $$
+declare v_q public.client_quotes%rowtype;
+begin
+  if not public.has_capability('quotes.raise') then
+    raise exception 'Quotes and invoices need Quote a client (quotes.raise).' using errcode = '42501';
+  end if;
+  if p_status not in ('draft', 'sent', 'accepted', 'declined', 'cancelled') then
+    raise exception 'A quote can be a draft, sent, accepted, declined or cancelled.' using errcode = '22023';
+  end if;
+  select * into v_q from public.client_quotes where id = p_quote for update;
+  if not found then raise exception 'That quote no longer exists.' using errcode = 'P0002'; end if;
+  if v_q.invoice_number is not null then
+    raise exception '% has been invoiced as %, so the quote is closed.', v_q.quote_number, v_q.invoice_number
+      using errcode = '22023';
+  end if;
+  update public.client_quotes
+     set status = p_status,
+         accepted_at = case when p_status = 'accepted' then coalesce(accepted_at, public.raptor_now()) else null end
+   where id = p_quote;
+end $$;
+
+create or replace function public.issue_client_invoice(p_quote uuid)
+returns text language plpgsql security definer set search_path to 'public' as $$
+declare
+  v_q public.client_quotes%rowtype;
+  v_number text;
+  v_charge uuid;
+  v_what text;
+begin
+  if not public.has_capability('quotes.raise') then
+    raise exception 'Quotes and invoices need Quote a client (quotes.raise).' using errcode = '42501';
+  end if;
+  select * into v_q from public.client_quotes where id = p_quote for update;
+  if not found then raise exception 'That quote no longer exists.' using errcode = 'P0002'; end if;
+  if v_q.invoice_number is not null then
+    raise exception '% has already been invoiced as %.', v_q.quote_number, v_q.invoice_number using errcode = '22023';
+  end if;
+  if v_q.status in ('declined', 'cancelled') then
+    raise exception '% was %. Reopen it before invoicing it.', v_q.quote_number, v_q.status using errcode = '22023';
+  end if;
+  if v_q.subtotal <= 0 then
+    raise exception 'There is nothing on % to invoice.', v_q.quote_number using errcode = '22023';
+  end if;
+
+  select string_agg(description, '; ' order by position) into v_what
+    from public.client_quote_lines where quote_id = p_quote;
+  v_number := public.next_document_number('INV');
+  insert into public.client_charges (
+    company_id, kind, description, amount, vat, settlement, invoice_number, raised_by, raised_on)
+  values (v_q.company_id, 'service', left(v_what, 500), v_q.subtotal, v_q.vat, 'invoice', v_number,
+          auth.uid(), public.raptor_today())
+  returning id into v_charge;
+
+  update public.client_quotes
+     set status = 'invoiced', invoice_number = v_number, invoiced_on = public.raptor_today(),
+         charge_id = v_charge, accepted_at = coalesce(accepted_at, public.raptor_now())
+   where id = p_quote;
+  return v_number;
+end $$;
+
+create or replace function public.client_quotes_list(p_company uuid)
+returns table (
+  id uuid, quote_number text, status text, quoted_on date, valid_until date, notes text,
+  vat_rate numeric, subtotal numeric, vat numeric, invoice_number text, invoiced_on date,
+  cancelled_reason text, paid numeric, paid_at timestamptz, lines jsonb)
+language sql stable security definer set search_path to 'public' as $$
+  select q.id, q.quote_number, q.status, q.quoted_on, q.valid_until, q.notes,
+         q.vat_rate, q.subtotal, q.vat, q.invoice_number, q.invoiced_on, q.cancelled_reason,
+         case when q.charge_id is null then 0
+              when c.paid_at is not null then round(c.amount + c.vat, 2)
+              else public.client_charge_paid(q.charge_id) end,
+         c.paid_at,
+         coalesce((select jsonb_agg(jsonb_build_object(
+                     'service_price_id', l.service_price_id, 'description', l.description,
+                     'quantity', l.quantity, 'unit_price', l.unit_price, 'line_total', l.line_total, 'kind', l.kind)
+                     order by l.position)
+                     from public.client_quote_lines l where l.quote_id = q.id), '[]'::jsonb)
+    from public.client_quotes q
+    left join public.client_charges c on c.id = q.charge_id
+   where q.company_id = p_company and public.has_capability('quotes.raise')
+   order by q.created_at desc
+$$;
+
+-- THE FIRM'S OWN SERIES, CONTINUED. "invoice numbers ... should continue in existing series ... with zeros":
+-- so the prefix, the next number and how many digits are the firm's to set, once, on the Business workspace.
+-- Never backwards past a number already issued here: a number is never used twice.
+alter table public.document_numbers add column if not exists prefix text;
+alter table public.document_numbers add column if not exists width integer not null default 4;
+alter table public.document_numbers drop constraint if exists document_numbers_width_check;
+alter table public.document_numbers add constraint document_numbers_width_check check (width between 1 and 10);
+update public.document_numbers set prefix = series || '-' where prefix is null;
+alter table public.document_numbers alter column prefix set not null;
+drop policy if exists document_numbers_select on public.document_numbers;
+create policy document_numbers_select on public.document_numbers for select to authenticated
+  using ((select public.has_capability('business.view')));
+grant select on public.document_numbers to authenticated;
+
+create or replace function public.next_document_number(p_series text)
+returns text language plpgsql security definer set search_path to 'public' as $$
+declare v_n integer; v_prefix text; v_width integer;
+begin
+  update public.document_numbers set last_number = last_number + 1
+   where series = p_series returning last_number, prefix, width into v_n, v_prefix, v_width;
+  if v_n is null then raise exception 'No number series called %.', p_series using errcode = 'P0002'; end if;
+  return v_prefix || lpad(v_n::text, greatest(v_width, length(v_n::text)), '0');
+end $$;
+revoke all on function public.next_document_number(text) from public, anon, authenticated;
+
+create or replace function public.set_document_series(p_series text, p_prefix text, p_next integer, p_width integer)
+returns void language plpgsql security definer set search_path to 'public' as $$
+declare
+  v_row public.document_numbers%rowtype;
+  v_prefix text := coalesce(p_prefix, '');
+  v_used boolean;
+begin
+  if not public.has_capability('business.view') then
+    raise exception 'Setting the numbering needs See the firm''s own accounts (business.view).' using errcode = '42501';
+  end if;
+  select * into v_row from public.document_numbers where series = p_series for update;
+  if not found then raise exception 'No number series called %.', p_series using errcode = 'P0002'; end if;
+  if v_prefix ~ '\s$' or v_prefix ~ '^\s' then
+    raise exception 'The prefix starts or ends with a space. Take it out.' using errcode = '22023';
+  end if;
+  if p_next is null or p_next < 1 then raise exception 'Say the next number, from 1.' using errcode = '22023'; end if;
+  if p_width is null or p_width not between 1 and 10 then raise exception 'Say how many digits, from 1 to 10.' using errcode = '22023'; end if;
+  -- NOT BACKWARDS INTO NUMBERS ALREADY ISSUED UNDER THE SAME PREFIX: those are on paper a client holds.
+  if v_prefix = v_row.prefix and p_next <= v_row.last_number then
+    raise exception '% has already been issued, so the next number cannot be lower than %.',
+      v_row.prefix || lpad(v_row.last_number::text, v_row.width, '0'), v_row.last_number + 1 using errcode = '22023';
+  end if;
+  -- AND NOT ONTO A NUMBER THAT EXISTS, whatever the prefix: the unique keys would refuse it later, mid-issue.
+  select exists (
+    select 1 from public.client_quotes q
+     where (p_series = 'INV' and q.invoice_number = v_prefix || lpad(p_next::text, p_width, '0'))
+        or (p_series = 'QUO' and q.quote_number = v_prefix || lpad(p_next::text, p_width, '0'))) into v_used;
+  if v_used then
+    raise exception '% has already been used.', v_prefix || lpad(p_next::text, p_width, '0') using errcode = '22023';
+  end if;
+  update public.document_numbers set prefix = v_prefix, last_number = p_next - 1, width = p_width where series = p_series;
+end $$;
+revoke all on function public.set_document_series(text, text, integer, integer) from public, anon;
+grant execute on function public.set_document_series(text, text, integer, integer) to authenticated;
+
+-- PAID LETTERS OF DEMAND. A letter written as a service goes out only against a letter-of-demand line on an
+-- invoice the client has PAID IN FULL; each letter claims one. Claiming the same letter twice (the same
+-- client, debtor and payment reference -- a re-send, a second download) uses no second one.
+create table if not exists public.demand_letter_claims (
+  id uuid primary key default gen_random_uuid(),
+  company_id uuid not null references public.companies(id),
+  debtor text not null,
+  reference text not null,
+  claimed_by uuid references public.profiles(id),
+  claimed_at timestamptz not null default now()
+);
+create unique index if not exists demand_letter_claims_one_per_letter
+  on public.demand_letter_claims (company_id, lower(btrim(debtor)), lower(btrim(reference)));
+alter table public.demand_letter_claims enable row level security;
+drop policy if exists demand_letter_claims_select on public.demand_letter_claims;
+create policy demand_letter_claims_select on public.demand_letter_claims for select to authenticated
+  using ((select public.has_capability('client.view')));
+grant select on public.demand_letter_claims to authenticated;
+
+create or replace function public.demand_letters_paid(p_company uuid)
+returns table (paid integer, used integer, available integer)
+language sql stable security definer set search_path to 'public' as $$
+  with p as (
+    select coalesce(sum(trunc(l.quantity)), 0)::integer as n
+      from public.client_quotes q
+      join public.client_charges c on c.id = q.charge_id
+      join public.client_quote_lines l on l.quote_id = q.id and l.kind = 'letter_of_demand'
+     where q.company_id = p_company and q.status = 'invoiced'
+       and c.cancelled_at is null and c.paid_at is not null
+  ), u as (
+    select count(*)::integer as n from public.demand_letter_claims where company_id = p_company
+  )
+  select p.n, u.n, greatest(p.n - u.n, 0) from p, u
+   where public.has_capability('client.view')
+$$;
+
+create or replace function public.claim_demand_letter(p_company uuid, p_debtor text, p_reference text)
+returns uuid language plpgsql security definer set search_path to 'public' as $$
+declare
+  v_debtor text := nullif(btrim(coalesce(p_debtor, '')), '');
+  v_ref text := nullif(btrim(coalesce(p_reference, '')), '');
+  v_id uuid;
+  v_left integer;
+  v_name text;
+begin
+  if not public.has_capability('client.view') then
+    raise exception 'Sending a letter of demand needs Look at a client (client.view).' using errcode = '42501';
+  end if;
+  if v_debtor is null or v_ref is null then
+    raise exception 'The letter needs the debtor and the payment reference before it goes out.' using errcode = '22023';
+  end if;
+  select name into v_name from public.companies where id = p_company for update;
+  if not found then raise exception 'No such client.' using errcode = 'P0002'; end if;
+  select id into v_id from public.demand_letter_claims
+   where company_id = p_company and lower(btrim(debtor)) = lower(v_debtor) and lower(btrim(reference)) = lower(v_ref);
+  if v_id is not null then return v_id; end if;
+  select available into v_left from public.demand_letters_paid(p_company);
+  if coalesce(v_left, 0) <= 0 then
+    raise exception '% has no paid letter of demand left. Invoice it on the client (a line marked as letters of demand), record the payment, and the letter can go out.', v_name
+      using errcode = '22023';
+  end if;
+  insert into public.demand_letter_claims (company_id, debtor, reference, claimed_by)
+  values (p_company, v_debtor, v_ref, auth.uid()) returning id into v_id;
+  return v_id;
+end $$;
+revoke all on function public.demand_letters_paid(uuid) from public, anon;
+revoke all on function public.claim_demand_letter(uuid, text, text) from public, anon;
+grant execute on function public.demand_letters_paid(uuid) to authenticated;
+grant execute on function public.claim_demand_letter(uuid, text, text) to authenticated;
+
+-- Clear staging empties the claims with everything else that points at a client.
+do $$
+declare v_def text;
+begin
+  select pg_get_functiondef(p.oid) into v_def from pg_proc p
+   where p.pronamespace = 'public'::regnamespace and p.proname = 'clear_staging';
+  if position('public.demand_letter_claims' in v_def) = 0 then
+    if position('public.client_quote_lines, ' in v_def) = 0 then
+      raise exception 'clear_staging no longer lists client_quote_lines the way this expects.';
+    end if;
+    execute replace(v_def, 'public.client_quote_lines, ', 'public.demand_letter_claims, public.client_quote_lines, ');
+  end if;
+end $$;
+
+-- clear_staging as this file's last copy must read: the previous one with demand_letter_claims added, which is what
+-- the block above makes of the live text (staging's also lists the WhatsApp tables -- see check-function-snapshot).
+create or replace function public.clear_staging(p_start date, p_confirm text)
+returns jsonb
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  v_old date := public.raptor_today();
+  v_accounts integer;
+begin
+  perform public.staging_clock_guard();
+  if p_confirm is distinct from 'CLEAR STAGING' then
+    raise exception 'Type CLEAR STAGING to clear it.' using errcode = '22023';
+  end if;
+  if p_start is null then
+    raise exception 'Say which date the clock starts on.' using errcode = '22023';
+  end if;
+
+  select count(*) into v_accounts from public.debtor_accounts;
+
+  execute 'trunc' || 'ate table public.client_payment_applications, public.client_payment_arrangements, '
+    || 'public.client_business_receipts, public.payover_run_sends, public.payover_run_lines, public.payover_runs, '
+    || 'public.payment_restatement_events, public.payment_restatements, '
+    || 'public.payment_allocations, public.trust_creditor_entries, public.trust_payments_out, '
+    || 'public.bank_statement_lines, public.demand_letter_claims, public.client_quote_lines, public.client_quotes, public.client_charges, public.account_payments, '
+    || 'public.account_documents, public.account_trace_items, public.account_traces, '
+    || 'public.diary_entries, public.promises_to_pay, '
+    || 'public.workflow_run_holds, public.workflow_run_steps, public.workflow_runs, '
+    || 'public.sms_messages, public.signing_requests, public.account_fees, public.account_interest_accruals, '
+    || 'public.account_settlements, public.account_reminders, public.account_calls, public.account_emails, '
+    || 'public.account_queries, public.account_judgments, public.account_notes, public.account_status_events, '
+    || 'public.account_desk_history, public.account_director_companies, public.account_directors, '
+    || 'public.account_authorised_contacts, public.account_contacts, public.account_balances, '
+    || 'public.notifications, public.activities, public.tasks, public.proposals, public.business_expenses, '
+    || 'public.handover_draft_rows, public.handover_drafts, public.client_documents, public.swordfish_holding, ' || 'public.marketing_workflow_steps, public.marketing_workflows, public.marketing_send_events, public.marketing_sends, public.marketing_campaigns, ' || 'public.campaign_messages, public.campaigns, ' || 'public.clerk_commission_carried, ' || 'public.leave_applications, public.leave_records';
+
+  execute 'de' || 'lete from public.debtor_accounts';
+  execute 'de' || 'lete from public.handovers';
+  execute 'de' || 'lete from public.deals';
+  execute 'de' || 'lete from public.contacts';
+  execute 'de' || 'lete from public.leads';
+  execute 'de' || 'lete from public.marketing_lists';
+  execute 'de' || 'lete from public.companies';
+
+  perform set_config('raptor.trust_opening', 'on', true);
+  update public.firm_settings
+     set trust_opening_balance = null, trust_opening_date = null
+   where id = true;
+  perform set_config('raptor.trust_opening', '', true);
+
+  update public.staging_clock set business_date = p_start, set_at = now(), set_by = auth.uid() where id;
+  if not found then
+    insert into public.staging_clock (id, business_date, set_at, set_by) values (true, p_start, now(), auth.uid());
+  end if;
+
+  insert into public.finance_setting_changes (setting, old_value, new_value, reason, changed_by)
+  values ('staging_clock', to_char(v_old, 'YYYY-MM-DD'), to_char(p_start, 'YYYY-MM-DD'),
+          'Staging cleared (' || v_accounts || ' accounts) and the clock started again', auth.uid());
+
+  return jsonb_build_object('accounts', v_accounts, 'clock', p_start);
+end $$;
+
+-- Raptor H22 (3 Dec): WHO A WORKFLOW'S EMAILS GO TO, CHOSEN WHEN IT IS STARTED.
+-- Stephan: "if you want to send a section 129 and there are multiple email addresses on the account ... ask you
+-- which email addresses you want to send this email." The runner sent every email step to the PRIMARY address
+-- alone. The addresses ticked on the start press are kept here and every email step of the run reads them, so the
+-- final notice, the listing notice and the summons go where the section 129 went. NULL is the primary alone --
+-- every run started before this, and every run that starts itself (allocation) with nobody there to choose.
+-- The runner keeps only addresses still live on the account (src/lib/sendTo.ts emailRecipients), so a retired
+-- address is never written to again on the strength of this list.
+alter table public.workflow_runs add column if not exists email_to text[];
+comment on column public.workflow_runs.email_to is
+  'The email addresses chosen when the run was started by hand (Raptor H22). Every email step goes to those still live on the account; NULL or none live = the primary address alone.';
+-- ============================================================================================
+-- Raptor H22 (migration h22_left_to_take_knows_the_opening, staging 3 Dec) -- "WHAT IS LEFT TO TAKE" COUNTS WHAT
+-- SWORDFISH TOOK. The engine has read the opening position since 2 Dec (engine_balances); this panel did not, so an
+-- imported account would have shown every rand of interest and fees it ever earned as still left. Three additions,
+-- each the engine's own: interest taken includes swordfish_interest_taken, fees taken include swordfish_costs_taken,
+-- and the receipt fees Swordfish charged are a charged item 9 line. Columns unchanged.
+-- ============================================================================================
+create or replace view public.account_money_position as
+with fee_rows as (
+  select f.account_id,
+         f.id,
+         f.incurred_at,
+         f.counts_toward_fee_cap,
+         f.annexure_item,
+         f.amount_excl_vat,
+         f.amount_excl_vat + coalesce(f.vat_amount, 0) as incl,
+         (f.cancelled_at is not null or f.billed is false) as unrecoverable
+    from public.account_fees_net f
+  /* THE RECEIPT FEES SWORDFISH CHARGED (Raptor H22, 3 Dec). A payment Swordfish took has no item 9 row here; the
+     opening position holds their sum (debtor_accounts.swordfish_receipt_fees) and engine_balances adds it to the
+     costs. One row per opened account, dated on the opening day, so Charged here is what the engine charges. */
+  union all
+  select d.id, '00000000-0000-0000-0000-000000000000'::uuid,
+         coalesce(d.swordfish_opening_on, d.handover_date, date '1900-01-01')::timestamptz,
+         false, '9',
+         round(d.swordfish_receipt_fees / (1 + coalesce(fs.vat_rate, 0.15)), 2),
+         d.swordfish_receipt_fees,
+         false
+    from public.debtor_accounts d
+    cross join (select vat_rate from public.firm_settings limit 1) fs
+   where coalesce(d.swordfish_receipt_fees, 0) > 0
+),
+/* What was already settled by the time this fee's turn came, oldest first. */
+ordered as (
+  select r.*,
+         coalesce(sum(case when r.unrecoverable then 0 else r.incl end)
+           over (partition by r.account_id order by r.incurred_at, r.id
+                 rows between unbounded preceding and 1 preceding), 0) as settled_before
+    from fee_rows r
+),
+pool as (
+  select a.account_id, coalesce(sum(a.to_costs), 0) as taken
+    from public.payment_allocations a where a.status <> 'reversed' group by a.account_id
+),
+/* IN DUPLUM'S ROOM FOR FEES (Raptor H16, 2 Nov; request #16): the capital handed over less the
+   interest posted as recoverable. Interest fills the ceiling first -- the firm's decision, because
+   interest carries no VAT -- and the fees share what is left, oldest first, so the newest fee is
+   the first one pushed out. This is in_duplum_cost_room's arithmetic over the whole book at once.
+   The panel used to leave it out: Camille's ALP00010 showed R204,14 of costs "left to take" on a
+   R177,50 ceiling, R26,64 more than the law lets anybody ask a debtor for. */
+room as (
+  select d.id as account_id,
+         greatest(0, greatest(coalesce(d.capital_handed_over, 0), 0)
+           - coalesce((select sum(x.amount_recoverable) from public.account_interest_accruals x
+                        where x.account_id = d.id), 0)) as room,
+         /* What Swordfish had taken of the fees before Raptor opened the account: taken, exactly as an allocation's
+            to_costs is (engine_balances nets it off the same way). Nought on an account Raptor opened itself. */
+         coalesce(d.swordfish_costs_taken, 0) as swordfish_costs
+    from public.debtor_accounts d
+),
+fees as (
+  select o.account_id,
+         o.counts_toward_fee_cap,
+         o.annexure_item,
+         o.unrecoverable,
+         o.incl,
+         o.amount_excl_vat,
+         case when o.unrecoverable then 0
+              else least(greatest(coalesce(p.taken, 0) + coalesce(rm.swordfish_costs, 0) - o.settled_before, 0), o.incl) end as taken,
+         /* How much of this fee fits under the ceiling once interest and every older fee have had theirs. */
+         case when o.unrecoverable then 0
+              else least(greatest(coalesce(rm.room, 0) - o.settled_before, 0), o.incl) end as within
+    from ordered o
+    left join pool p on p.account_id = o.account_id
+    left join room rm on rm.account_id = o.account_id
+),
+cost_buckets as (
+  select account_id,
+         sum(incl) filter (where counts_toward_fee_cap)                   as c17_charged,
+         sum(incl - within) filter (where counts_toward_fee_cap)          as c17_cant,
+         sum(taken) filter (where counts_toward_fee_cap)                  as c17_taken,
+         sum(amount_excl_vat) filter (where counts_toward_fee_cap and not unrecoverable) as c17_excl_recoverable,
+         sum(incl) filter (where not counts_toward_fee_cap)                   as i9_charged,
+         sum(incl - within) filter (where not counts_toward_fee_cap)          as i9_cant,
+         sum(taken) filter (where not counts_toward_fee_cap)                  as i9_taken
+    from fees group by account_id
+),
+interest as (
+  select account_id,
+         coalesce(sum(amount_accrued), 0) as accrued,
+         coalesce(sum(amount_recoverable), 0) as recoverable
+    from public.account_interest_accruals group by account_id
+),
+allocated as (
+  select account_id,
+         coalesce(sum(to_interest), 0) as interest_taken,
+         coalesce(sum(to_capital), 0) as capital_taken,
+         coalesce(sum(commission), 0) as commission_earned,
+         coalesce(sum(commission_vat), 0) as commission_vat_earned,
+         coalesce(sum(payment_amount), 0) as payments_allocated,
+         coalesce(sum(excess_credit), 0) as excess_credit
+    from public.payment_allocations where status <> 'reversed' group by account_id
+),
+/* A CLOSED ACCOUNT HAS NOTHING LEFT TO TAKE (R-35, Rinda, 16 Nov · Raptor H19). The same test
+   allocate_payment and preview_allocation make (prompt 11): closed in Raptor on or before today, or
+   an imported write-off. allocate_payment posts NO split on such an account -- the whole receipt is
+   the debtor's credit -- so whatever costs, interest or receipt fees are still on it can never be
+   taken. BNP0013 closed paid up on 10 Nov; a R13 correspondence fee (R14.95) raised two days later
+   read "Left R 14.95" here, while the R50 that came in after was rightly all credit to refund.
+   What would have been "left" moves to "Cannot take", so Charged = Taken + Left + Cannot take
+   still adds up, and BF left to take is nil. */
+shut as (
+  select d.id as account_id,
+         ((d.ended_as is not null and public.raptor_today() >= d.ended_on)
+          or (d.ended_as is null and (coalesce(d.write_off_reason, '') <> ''
+                                      or d.status ~* '^(written.off|closed)'))) as closed
+    from public.debtor_accounts d
+)
+select d.id as account_id,
+       d.company_id,
+       d.case_number,
+       d.account_number,
+       d.assigned_to,
+       d.status,
+       d.capital_handed_over,
+       coalesce(d.capital_outstanding, 0) as capital_outstanding,
+       coalesce(al.capital_taken, 0) as capital_taken,
+
+       coalesce(i.accrued, 0) as interest_charged,
+       (coalesce(al.interest_taken, 0) + coalesce(d.swordfish_interest_taken, 0)) as interest_taken,
+       case when sh.closed then 0 else greatest(coalesce(i.recoverable, 0) - (coalesce(al.interest_taken, 0) + coalesce(d.swordfish_interest_taken, 0)), 0) end as interest_left,
+       greatest(coalesce(i.accrued, 0) - coalesce(i.recoverable, 0), 0)
+         + case when sh.closed then greatest(coalesce(i.recoverable, 0) - (coalesce(al.interest_taken, 0) + coalesce(d.swordfish_interest_taken, 0)), 0) else 0 end as interest_cant_take,
+
+       coalesce(cb.c17_charged, 0) as costs_charged,
+       coalesce(cb.c17_taken, 0) as costs_taken,
+       case when sh.closed then 0 else greatest(coalesce(cb.c17_charged, 0) - coalesce(cb.c17_cant, 0) - coalesce(cb.c17_taken, 0), 0) end as costs_left,
+       coalesce(cb.c17_cant, 0) + case when sh.closed then greatest(coalesce(cb.c17_charged, 0) - coalesce(cb.c17_cant, 0) - coalesce(cb.c17_taken, 0), 0) else 0 end as costs_cant_take,
+
+       coalesce(cb.i9_charged, 0) as receipt_fees_charged,
+       coalesce(cb.i9_taken, 0) as receipt_fees_taken,
+       case when sh.closed then 0 else greatest(coalesce(cb.i9_charged, 0) - coalesce(cb.i9_cant, 0) - coalesce(cb.i9_taken, 0), 0) end as receipt_fees_left,
+       coalesce(cb.i9_cant, 0) + case when sh.closed then greatest(coalesce(cb.i9_charged, 0) - coalesce(cb.i9_cant, 0) - coalesce(cb.i9_taken, 0), 0) else 0 end as receipt_fees_cant_take,
+
+       /* COMMISSION: earned when capital comes in, so it has no "left" -- only a potential. */
+       coalesce(al.commission_earned, 0) + coalesce(al.commission_vat_earned, 0) as commission_earned,
+       /* Nothing more comes in on a closed account, so no commission can either (R-35). */
+       case when sh.closed then 0 else
+       round(coalesce(d.capital_outstanding, 0)
+             * coalesce(d.commission_rate, c.commission_rate, 0)
+             * (1 + coalesce(fs.vat_rate, 0.15)), 2) end as commission_potential,
+       coalesce(d.commission_rate, c.commission_rate) as commission_rate,
+
+       /* THE ITEMS 1-7 CEILING: the capital handed over or R1 225, whichever is the lesser, and
+          measured EXCLUDING VAT -- which is the unit annexureB.ts's feeCeiling already works in
+          and the unit the gazette sets the figure in. */
+       least(coalesce(d.capital_handed_over, 0), 1225.00) as cost_cap,
+       coalesce(cb.c17_excl_recoverable, 0) as cost_cap_used,
+       greatest(least(coalesce(d.capital_handed_over, 0), 1225.00) - coalesce(cb.c17_excl_recoverable, 0), 0) as cost_cap_headroom,
+
+       /* IN DUPLUM (NCA s103(5)): interest + costs still to take may not pass the ceiling.
+          DERIVED, NOT ECHOED. This read `coalesce(d.in_duplum, false)` -- Swordfish's own "In
+          Duplum" column, which is false on everything Raptor ever created -- while the chip it
+          draws says "non-capital has reached the capital handed over". So the panel said "In
+          duplum ceiling R380,00" on an account whose non-capital was R441,91. The rule itself is
+          in open_interest and applies to every account; this is only the reading of it, and
+          in_duplum_reached is the one place it is worked out. */
+       public.in_duplum_reached(d.id) as in_duplum,
+       coalesce(d.in_duplum_ceiling, 0) as in_duplum_ceiling,
+
+       coalesce(al.excess_credit, 0) as excess_credit,
+       coalesce(al.payments_allocated, 0) as payments_allocated,
+
+       /* WHAT BF STILL HAS TO COME. Commission is not in it: it is not a debt the debtor owes. */
+       case when sh.closed then 0 else
+       greatest(coalesce(i.recoverable, 0) - (coalesce(al.interest_taken, 0) + coalesce(d.swordfish_interest_taken, 0)), 0)
+         + greatest(coalesce(cb.c17_charged, 0) - coalesce(cb.c17_cant, 0) - coalesce(cb.c17_taken, 0), 0)
+         + greatest(coalesce(cb.i9_charged, 0) - coalesce(cb.i9_cant, 0) - coalesce(cb.i9_taken, 0), 0)
+       end as bf_left_to_take,
+
+       /* APPENDED LAST (create or replace view only adds columns at the end): the panel says why. */
+       coalesce(sh.closed, false) as account_closed
+  from public.debtor_accounts d
+  join public.companies c on c.id = d.company_id
+  cross join (select vat_rate from public.firm_settings limit 1) fs
+  left join cost_buckets cb on cb.account_id = d.id
+  left join interest i on i.account_id = d.id
+  left join allocated al on al.account_id = d.id
+  left join shut sh on sh.account_id = d.id;
+
+-- ============================================================================================
+-- Raptor H22 (migration h22_put_back_keeps_the_listing, staging 3 Dec) -- AN ACCOUNT PUT BACK AFTER A REVERSAL KEEPS ITS
+-- CREDIT BUREAU LISTING. Finance review, the loose end of h22_closed_account_after_reversal. See the comment inside.
+-- ============================================================================================
+create or replace function public.closed_account_after_reversal(p_account uuid, p_put_back boolean, p_reason text)
+returns void
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  v_a public.debtor_accounts%rowtype;
+  v_why text := nullif(btrim(coalesce(p_reason, '')), '');
+  v_me text;
+  v_was text;
+  v_withdrawn integer := 0;
+  v_removed integer := 0;
+begin
+  if not public.has_capability('payment.reverse') then
+    raise exception 'You are not allowed to reverse a payment.' using errcode = '42501';
+  end if;
+  if p_put_back is null then
+    raise exception 'Say whether the account goes back or remains closed.' using errcode = '22023';
+  end if;
+  if v_why is null then
+    raise exception 'Say why.' using errcode = '22023';
+  end if;
+  select * into v_a from public.debtor_accounts where id = p_account for update;
+  if not found then raise exception 'That account no longer exists.' using errcode = 'P0002'; end if;
+  if v_a.ended_as is null or v_a.ended_as not in ('paid_up', 'settled') then
+    raise exception 'That account is not closed as paid up or settled.' using errcode = '22023';
+  end if;
+  if not exists (select 1 from public.account_payments p
+                  where p.account_id = p_account and p.reversed_at is not null
+                    and (v_a.ended_at is null or p.reversed_at >= v_a.ended_at)) then
+    raise exception 'No payment on this account has been reversed since it was closed.' using errcode = '22023';
+  end if;
+
+  select nullif(btrim(name), '') into v_me from public.profiles where id = auth.uid();
+  v_was := case v_a.ended_as when 'paid_up' then 'paid up' else 'settled' end
+    || coalesce(' on ' || to_char(v_a.ended_on, 'DD Mon YYYY'), '');
+
+  if p_put_back then
+    update public.debtor_accounts
+       set ended_as = null, ended_on = null, ended_reason = null, ended_note = null, ended_by = null, ended_at = null,
+           status = case when status ~* '^(written.off|closed)' then 'Active: Re-opened' else status end
+     where id = p_account;
+    /* THE PAID-UP LETTER MUST NOT GO: it tells the debtor nothing is owing. Every run still pending is stopped. */
+    perform public.stop_workflows_on_close(p_account, 'A payment was reversed and the account was put back - ' || v_why);
+    /* AND THE LISTING STANDS (Raptor H22, 3 Dec). Closing as paid up or settled raised "Remove the credit bureau
+       listing" (bureau_removal_task), because the firm had no claim left. It has one again: taking the listing off
+       now would tell the bureaus the debt was paid. A task nobody has done yet is withdrawn with the reason; one
+       already DONE cannot be undone from here, so the note says so and a person lists it again. */
+    with gone as (
+      update public.tasks t
+         set status = 'Cancelled', cancelled_at = public.raptor_now(),
+             cancel_reason = 'A payment was reversed and the account was put back. The debt is not paid, so the listing stands.'
+       where t.company_id = v_a.company_id and t.related_to_label = v_a.case_number
+         and t.title like 'Remove the credit bureau listing on %'
+         and t.status in ('Not Started', 'In Progress')
+      returning 1)
+    select count(*)::integer into v_withdrawn from gone;
+    select count(*)::integer into v_removed from public.tasks t
+     where t.company_id = v_a.company_id and t.related_to_label = v_a.case_number
+       and t.title like 'Remove the credit bureau listing on %'
+       and t.status = 'Completed' and (v_a.ended_at is null or t.completed_at >= v_a.ended_at);
+    insert into public.account_notes (account_id, body, source, author_name, created_by)
+    values (p_account,
+      'Put back by ' || coalesce(v_me, 'finance') || ' after a payment was reversed: ' || v_why
+        || '. It had been closed as ' || v_was || '. It is on nobody''s desk until it is given out.'
+        || case when v_withdrawn > 0 then ' The task to remove the credit bureau listing was withdrawn: the listing stands.' else '' end
+        || case when v_removed > 0 then ' The credit bureau listing was ALREADY REMOVED after the close: it has to be listed again by hand.' else '' end,
+      'system', v_me, auth.uid());
+  else
+    insert into public.account_notes (account_id, body, source, author_name, created_by)
+    values (p_account,
+      'A payment was reversed and ' || coalesce(v_me, 'finance') || ' left the account closed as ' || v_was
+        || ': ' || v_why || '.',
+      'system', v_me, auth.uid());
+  end if;
+end $$;
+
+-- ============================================================================================
+-- Raptor H22 (migration h22_settlement_payment_default, staging 3 Dec) -- A SETTLEMENT WHOSE PAYMENT BOUNCED READS
+-- "PAYMENT DEFAULT". Stephan, 3 Dec; his words are in the function. A new stored status, 'defaulted': it is closed
+-- (so a new offer may be put up), says why, and is never 'paid' again.
+-- ============================================================================================
+alter table public.account_settlements drop constraint if exists account_settlements_status_check;
+alter table public.account_settlements add constraint account_settlements_status_check
+  check (status in ('proposed', 'approved', 'declined', 'withdrawn', 'paid', 'defaulted'));
+alter table public.account_settlements drop constraint if exists account_settlements_closed_says_why;
+alter table public.account_settlements add constraint account_settlements_closed_says_why check (
+  status not in ('declined', 'withdrawn', 'paid', 'defaulted')
+  or (closed_at is not null and nullif(btrim(coalesce(closed_reason, '')), '') is not null));
+
+create or replace function public.closed_account_after_reversal(p_account uuid, p_put_back boolean, p_reason text)
+returns void
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  v_a public.debtor_accounts%rowtype;
+  v_why text := nullif(btrim(coalesce(p_reason, '')), '');
+  v_me text;
+  v_was text;
+  v_withdrawn integer := 0;
+  v_removed integer := 0;
+  v_default numeric;
+  v_liaison uuid;
+  v_client text;
+begin
+  if not public.has_capability('payment.reverse') then
+    raise exception 'You are not allowed to reverse a payment.' using errcode = '42501';
+  end if;
+  if p_put_back is null then
+    raise exception 'Say whether the account goes back or remains closed.' using errcode = '22023';
+  end if;
+  if v_why is null then
+    raise exception 'Say why.' using errcode = '22023';
+  end if;
+  select * into v_a from public.debtor_accounts where id = p_account for update;
+  if not found then raise exception 'That account no longer exists.' using errcode = 'P0002'; end if;
+  if v_a.ended_as is null or v_a.ended_as not in ('paid_up', 'settled') then
+    raise exception 'That account is not closed as paid up or settled.' using errcode = '22023';
+  end if;
+  if not exists (select 1 from public.account_payments p
+                  where p.account_id = p_account and p.reversed_at is not null
+                    and (v_a.ended_at is null or p.reversed_at >= v_a.ended_at)) then
+    raise exception 'No payment on this account has been reversed since it was closed.' using errcode = '22023';
+  end if;
+
+  select nullif(btrim(name), '') into v_me from public.profiles where id = auth.uid();
+  v_was := case v_a.ended_as when 'paid_up' then 'paid up' else 'settled' end
+    || coalesce(' on ' || to_char(v_a.ended_on, 'DD Mon YYYY'), '');
+
+  if p_put_back then
+    update public.debtor_accounts
+       set ended_as = null, ended_on = null, ended_reason = null, ended_note = null, ended_by = null, ended_at = null,
+           status = case when status ~* '^(written.off|closed)' then 'Active: Re-opened' else status end
+     where id = p_account;
+    /* THE PAID-UP LETTER MUST NOT GO: it tells the debtor nothing is owing. Every run still pending is stopped. */
+    perform public.stop_workflows_on_close(p_account, 'A payment was reversed and the account was put back - ' || v_why);
+    /* AND THE LISTING STANDS (Raptor H22, 3 Dec). Closing as paid up or settled raised "Remove the credit bureau
+       listing" (bureau_removal_task), because the firm had no claim left. It has one again: taking the listing off
+       now would tell the bureaus the debt was paid. A task nobody has done yet is withdrawn with the reason; one
+       already DONE cannot be undone from here, so the note says so and a person lists it again. */
+    with gone as (
+      update public.tasks t
+         set status = 'Cancelled', cancelled_at = public.raptor_now(),
+             cancel_reason = 'A payment was reversed and the account was put back. The debt is not paid, so the listing stands.'
+       where t.company_id = v_a.company_id and t.related_to_label = v_a.case_number
+         and t.title like 'Remove the credit bureau listing on %'
+         and t.status in ('Not Started', 'In Progress')
+      returning 1)
+    select count(*)::integer into v_withdrawn from gone;
+    select count(*)::integer into v_removed from public.tasks t
+     where t.company_id = v_a.company_id and t.related_to_label = v_a.case_number
+       and t.title like 'Remove the credit bureau listing on %'
+       and t.status = 'Completed' and (v_a.ended_at is null or t.completed_at >= v_a.ended_at);
+    /* A SETTLEMENT WHOSE PAYMENT BOUNCED IS A PAYMENT DEFAULT (Stephan, 3 Dec): "A settlement whose payment bounced
+       should read payment default, and it should be back ... the client needs to be informed: there was a
+       settlement, the proposal was offered, he defaulted on the settlement." The account was closed as settled
+       because the settlement was paid; it is not paid any more, so the offer is closed as defaulted -- not put
+       back to approved, which would let a collector quote a figure the debtor has already failed to pay -- and
+       the full balance is owing again. Somebody is given the job of telling the client: the liaison, or whoever
+       put the account back where the client has none. The email itself is written from the Settlement card. */
+    if v_a.ended_as = 'settled' then
+      with d as (
+        update public.account_settlements s
+           set status = 'defaulted', closed_by = auth.uid(), closed_at = public.raptor_now(),
+               closed_reason = 'Payment default: a payment towards it was reversed (' || v_why || ')'
+         where s.account_id = p_account and s.status = 'paid'
+        returning s.amount)
+      select max(amount) into v_default from d;
+      if v_default is not null then
+        select c.name, p.id into v_client, v_liaison
+          from public.companies c left join public.profiles p on p.name = c.liaison
+         where c.id = v_a.company_id;
+        insert into public.tasks (title, type, status, priority, owner_id, due_date, company_id, related_to_label)
+        values ('Tell ' || coalesce(v_client, 'the client') || ' the settlement on ' || coalesce(v_a.case_number, 'this account')
+                  || ' was not honoured - payment default',
+                'Admin', 'Not Started', 'High', coalesce(v_liaison, auth.uid()), public.raptor_today() + 1,
+                v_a.company_id, coalesce(v_a.case_number, 'Account'));
+      end if;
+    end if;
+    insert into public.account_notes (account_id, body, source, author_name, created_by)
+    values (p_account,
+      'Put back by ' || coalesce(v_me, 'finance') || ' after a payment was reversed: ' || v_why
+        || '. It had been closed as ' || v_was || '. It is on nobody''s desk until it is given out.'
+        || case when v_default is not null then ' The settlement of R' || to_char(v_default, 'FM999999990.00')
+             || ' is a payment default: the full balance is owing again and the client is to be told.' else '' end
+        || case when v_withdrawn > 0 then ' The task to remove the credit bureau listing was withdrawn: the listing stands.' else '' end
+        || case when v_removed > 0 then ' The credit bureau listing was ALREADY REMOVED after the close: it has to be listed again by hand.' else '' end,
+      'system', v_me, auth.uid());
+  else
+    insert into public.account_notes (account_id, body, source, author_name, created_by)
+    values (p_account,
+      'A payment was reversed and ' || coalesce(v_me, 'finance') || ' left the account closed as ' || v_was
+        || ': ' || v_why || '.',
+      'system', v_me, auth.uid());
+  end if;
+end $$;
+
+-- ============================================================================================
+-- Raptor H22 (migration h22_fees_on_the_firm_day, staging 3 Dec) -- THE ENGINE READS A FEE'S DAY IN JOHANNESBURG.
+-- Finance review: fee_split and payment_split read date(incurred_at), the UTC day; everything else in the engine reads
+-- the firm's day. And fee_split was granted to every signed-in user as security definer with no capability check, so
+-- any login could read any account's fee totals; nothing in the browser calls it (allocate_payment and
+-- preview_allocation do, as its owner), so the grant goes.
+-- ============================================================================================
+create or replace function public.fee_split(p_account uuid, p_exclude_payment uuid, p_new_fee_incl numeric, p_new_fee_day date, p_taken_before numeric, p_to_costs numeric, p_interest_pending numeric DEFAULT 0)
+returns TABLE(rf_total numeric, rf_cant numeric, rf_retained numeric, to_receipt_fees numeric, fees_total numeric, fees_cant numeric, fees_retained numeric, to_fees numeric)
+language sql
+stable security definer
+set search_path to 'public'
+as $$
+  /* FEES ARE ORDERED ON THE FIRM'S DAY (Raptor H22, finance review 3 Dec). `date(incurred_at)` is the UTC day, so a
+     fee raised between midnight and 02:00 in Johannesburg was filed under the day before -- ahead of a payment it came
+     after. The new receipt fee is dated at the firm's midnight for the same reason. */
+  with room as (select public.in_duplum_cost_room(p_account, p_interest_pending) as mm),
+  fee_rows as (
+    select 0 as sk, f.id, f.incurred_at,
+           (f.counts_toward_fee_cap is not true) as is_receipt,
+           f.amount_excl_vat + coalesce(f.vat_amount, 0) as incl,
+           (public.fee_stands(f.cancelled_at, f.legacy_name) and f.billed is not false) as stands
+      from public.account_fees_net f
+     where f.account_id = p_account
+       and (p_exclude_payment is null
+            or coalesce(f.payment_id, '00000000-0000-0000-0000-000000000000'::uuid)
+               is distinct from p_exclude_payment)
+    union all
+    select 1, '00000000-0000-0000-0000-000000000000'::uuid,
+           (coalesce(p_new_fee_day, public.raptor_today())::timestamp at time zone 'Africa/Johannesburg'),
+           true, greatest(coalesce(p_new_fee_incl, 0), 0), true
+  ),
+  roomed as (
+    select r.*,
+           /* THE NEW RECEIPT FEE TAKES ROOM TOO (S23, Stephan 23 Nov: "The cap still needs to obide by the induplum
+              rule"). It is ordered after every standing fee on or before its day, so raised_before for it is
+              exactly the room payment_split measured; what does not fit is rf_cant, the in duplum amount. */
+           coalesce(sum(case when r.stands and r.sk = 0 then r.incl else 0 end)
+             over (order by (r.incurred_at at time zone 'Africa/Johannesburg')::date, r.sk, r.incurred_at, r.id
+                   rows between unbounded preceding and 1 preceding), 0) as raised_before
+      from fee_rows r
+  ),
+  payable as (
+    select r.sk, r.id, r.incurred_at, r.is_receipt, r.incl,
+           case when not r.stands then 0
+                when r.sk = 1 then least(greatest((select mm from room) - r.raised_before, 0), r.incl)
+                else least(greatest((select mm from room) - r.raised_before, 0), r.incl) end as can
+      from roomed r
+  ),
+  ordered as (
+    select p.*,
+           coalesce(sum(p.can) over (order by (p.incurred_at at time zone 'Africa/Johannesburg')::date, p.sk, p.incurred_at, p.id
+                                     rows between unbounded preceding and 1 preceding), 0)
+             as settled_before
+      from payable p
+  ),
+  split as (
+    select o.is_receipt, o.incl, o.can,
+           least(greatest(coalesce(p_taken_before, 0) - o.settled_before, 0), o.can) as was,
+           least(greatest(coalesce(p_taken_before, 0) + coalesce(p_to_costs, 0)
+                          - o.settled_before, 0), o.can) as now_
+      from ordered o
+  )
+  select
+    coalesce(sum(incl) filter (where is_receipt), 0),
+    coalesce(sum(incl - can) filter (where is_receipt), 0),
+    coalesce(sum(was) filter (where is_receipt), 0),
+    coalesce(sum(now_ - was) filter (where is_receipt), 0),
+    coalesce(sum(incl) filter (where not is_receipt), 0),
+    coalesce(sum(incl - can) filter (where not is_receipt), 0),
+    coalesce(sum(was) filter (where not is_receipt), 0),
+    coalesce(sum(now_ - was) filter (where not is_receipt), 0)
+  from split
+$$;
+
+revoke execute on function public.fee_split(uuid, uuid, numeric, date, numeric, numeric, numeric) from public, anon, authenticated;
+
+create or replace function public.payment_split(p_account uuid, p_day date, p_exclude_payment uuid, p_payment numeric, p_interest numeric, p_costs numeric, p_capital numeric, p_vat numeric, p_fee_rate numeric, p_fee_cap_excl numeric, p_interest_pending numeric DEFAULT 0)
+returns TABLE(fee_excl numeric, fee_vat numeric, half_a numeric, half_b numeric, to_interest numeric, to_costs numeric, to_capital numeric, rolled numeric, excess numeric, settlement uuid, fee_full_excl numeric, fee_full_vat numeric)
+language plpgsql
+stable security definer
+set search_path to 'public'
+as $$
+declare
+  v_s public.account_settlements%rowtype;
+  r record;
+  v_cap numeric := p_fee_cap_excl;
+  v_room numeric;
+begin
+  if coalesce(p_fee_rate, 0) > 0 then
+    v_s := public.settlement_for_payment(p_account, p_payment, p_day, p_exclude_payment);
+  end if;
+  /* AT MOST TWICE: once for the fee as item 9 prices it, and again on the fee that fits under the ceiling if that is
+     less. The split is worked on what is actually charged, so the money never pays a fee in duplum does not allow. */
+  for i in 1..2 loop
+    if v_s.id is not null then
+      select * into r from public.settlement_split(p_payment, v_s.amount, v_s.snap_interest, v_s.snap_costs,
+        v_s.snap_capital, p_interest, p_costs, p_capital, p_vat, p_fee_rate, v_cap);
+    else
+      select * into r from public.finance_split(p_payment, p_interest, p_costs, p_capital, p_vat, p_fee_rate, v_cap);
+    end if;
+    exit when i = 2;
+    fee_full_excl := r.fee_excl;
+    fee_full_vat := r.fee_vat;
+    /* THE ROOM fee_split MEASURES, so the two cannot disagree: the ceiling less interest (in_duplum_cost_room), less
+       every standing fee raised on or before this day -- the rows fee_split orders ahead of this payment's fee. */
+    v_room := greatest(0, public.in_duplum_cost_room(p_account, p_interest_pending)
+      - coalesce((select sum(f.amount_excl_vat + coalesce(f.vat_amount, 0))
+                    from public.account_fees_net f
+                   where f.account_id = p_account
+                     and public.fee_stands(f.cancelled_at, f.legacy_name)
+                     and f.billed is not false
+                     /* The firm's day, as fee_split orders them (Raptor H22, 3 Dec). */
+                     and (f.incurred_at at time zone 'Africa/Johannesburg')::date <= p_day
+                     and (p_exclude_payment is null
+                          or coalesce(f.payment_id, '00000000-0000-0000-0000-000000000000'::uuid)
+                             is distinct from p_exclude_payment)), 0));
+    exit when r.fee_excl + r.fee_vat <= v_room;
+    /* Rounded DOWN, so the fee plus its VAT never lands a cent above the room. */
+    v_cap := floor(v_room / (1 + coalesce(p_vat, 0)) * 100) / 100;
+  end loop;
+  settlement := v_s.id;
+  fee_excl := r.fee_excl; fee_vat := r.fee_vat; half_a := r.half_a; half_b := r.half_b;
+  to_interest := r.to_interest; to_costs := r.to_costs; to_capital := r.to_capital;
+  rolled := r.rolled; excess := r.excess;
+  return next;
+end
+$$;
+
+-- Raptor H22 (3 Dec): THE SUMMARY OF ACCOUNT GOES WITH THE SECTION 129. Stephan: "when you send out a section 129, that
+-- the statement should be accompanying that. Not necessarily a statement, but maybe the summary of account." The runner
+-- attaches a one-page summary (accountSummaryLetter.summaryOfAccount), built for the account on the day it sends,
+-- BESIDE the template's own letter -- unlike attaches_statement, which stands in for it.
+alter table public.message_templates
+  add column if not exists attaches_summary boolean not null default false;
+comment on column public.message_templates.attaches_summary is
+  'Raptor H22 (Stephan, 3 Dec: "when you send out a section 129 ... the summary of account" should accompany it). The workflow runner attaches a one-page summary of account, built for the account on the day it sends, BESIDE the template''s own letter. Email only.';
+alter table public.message_templates drop constraint if exists message_templates_summary_is_email;
+alter table public.message_templates add constraint message_templates_summary_is_email
+  check (attaches_summary = false or kind = 'email');
+update public.message_templates set attaches_summary = true
+ where seed_key in ('email-s129-cover-individual', 'email-s129-cover-company');
+
+-- Raptor H22 (Stephan, 3 Dec): "REPRESENTATIVE", NOT "DULY AUTHORISED AGENT". "Don't say verified agent on behalf of
+-- Lord Farquad, just say like representative." The letters are data carried from scripts/letters/letters.json (all
+-- twenty-three notices redrawn in the one format the same day, by seed_key); this is the same wording on the
+-- covering emails that sign off the same way. Staging 3 Dec. Idempotent.
+update public.message_templates
+   set body = replace(replace(body, 'Duly authorised agent of', 'Representative of'),
+                      'duly authorised agent of', 'representative of'),
+       updated_at = now()
+ where body ilike '%duly authorised agent of%';
+
+-- =====================================================================================
+-- Raptor H22 (migration h22_workflow_internals_not_callable, staging 3 Dec) -- THE WORKFLOW'S OWN LEVERS ARE NOT AN API.
+--
+-- Code review, the rest of the app (who may do what). workflow_exit_account, workflow_hold_account and
+-- workflow_resume_account run with the owner's rights and check nobody -- and were granted to anon, so anybody holding
+-- the publishable key (it is in the browser bundle) and an account's id could end a statutory sequence, or let go one
+-- that a promise or a dispute was holding, without signing in. stop_workflows_on_close and bureau_removal_task were
+-- open to every signed-in user the same way. Nothing in the app calls any of the five: they are called by triggers and
+-- by settle_account / withdraw_account / closed_account_after_reversal / the settlement functions, every one of which
+-- is security definer and so runs as the owner, who keeps execute. The service role keeps it too.
+revoke execute on function public.workflow_exit_account(uuid, text, text) from public, anon, authenticated;
+revoke execute on function public.workflow_hold_account(uuid, text, text, uuid) from public, anon, authenticated;
+revoke execute on function public.workflow_resume_account(uuid, text, text) from public, anon, authenticated;
+revoke execute on function public.stop_workflows_on_close(uuid, text) from public, anon, authenticated;
+revoke execute on function public.bureau_removal_task(uuid, text, text) from public, anon, authenticated;
+
+-- =====================================================================================
+-- Raptor H22 (migration h22_deactivated_is_locked_out, staging 3 Dec) -- DEACTIVATED MEANS LOCKED OUT, NOT HIDDEN.
+--
+-- Code review, the rest of the app (who may do what). Settings > Users flips profiles.status to 'Inactive', and the
+-- only thing that read it was the browser (RequireAuth draws "Account deactivated") and the device-code route. The
+-- sign-in still worked, the session still refreshed, every "auth.uid() is not null" policy still answered and
+-- current_user_role() still said Administrator -- so somebody who had left could go on reading and writing the book
+-- from outside the app's own screens. Nobody was in that state on either database when this was written.
+--
+-- THREE THINGS, because one token outlives the others:
+--   1. the sign-in is banned and every session ended, the moment the status changes (and un-banned when it changes
+--      back) -- no new sign-in, no refresh, and every /api route refuses at once, because they ask the auth server;
+--   2. current_user_role() and has_capability() answer nothing for a deactivated profile, so nothing gated on a role
+--      or a permission (money, settings, deletes) is open to a token that was issued before the ban;
+--   3. what is left is that one already-issued token, for the rest of its hour, at the level of "signed in" only.
+-- The ban is 100 years, the figure invite-user uses for a former user who was never given a sign-in.
+create or replace function public.profile_status_locks_sign_in()
+returns trigger
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+begin
+  if new.status is not distinct from old.status then
+    return new;
+  end if;
+  if new.status = 'Inactive' then
+    update auth.users set banned_until = now() + interval '100 years' where id = new.id;
+    delete from auth.sessions where user_id = new.id;
+  elsif new.status = 'Active' then
+    update auth.users set banned_until = null where id = new.id;
+  end if;
+  return new;
+end $$;
+
+revoke execute on function public.profile_status_locks_sign_in() from public, anon, authenticated;
+
+drop trigger if exists profile_status_locks_sign_in on public.profiles;
+create trigger profile_status_locks_sign_in
+  after update of status on public.profiles
+  for each row execute function public.profile_status_locks_sign_in();
+
+create or replace function public.current_user_role()
+returns text
+language sql
+stable security definer
+set search_path to 'public'
+as $$
+  select role from public.profiles where id = auth.uid() and status is distinct from 'Inactive';
+$$;
+
+create or replace function public.has_capability(p_capability text)
+returns boolean
+language sql
+stable security definer
+set search_path to 'public'
+as $$
+  select p_capability = any(public.all_capabilities())
+     and exists (
+       select 1 from public.profiles p
+        where p.id = auth.uid()
+          -- A DEACTIVATED PERSON HOLDS NOTHING (Raptor H22), whatever their role, grants or duties say.
+          and p.status is distinct from 'Inactive'
+          and (
+            p_capability = any(public.role_capabilities(p.role))
+            or p_capability = any(coalesce(p.grants, array[]::text[]))
+            or exists (
+              select 1 from public.departments d, unnest(d.duties) as u(duty)
+               where d.id = p.department_id
+                 and p_capability = any(public.duty_capabilities(u.duty)))
+          )
+          -- LAST, so it beats the template, the grant and the duty alike.
+          and not (p_capability = any(coalesce(p.revokes, array[]::text[])))
+     )
+$$;
+
+-- =====================================================================================
+-- Raptor H22 (migration h22_an_account_is_not_deleted_by_whoever_asks, staging 3 Dec) -- A SCREEN IS NOT A RULE.
+--
+-- Code review, loading and the book. debtor_accounts_delete was "anybody signed in", and the delete CASCADES: fees,
+-- imported payments, allocations, notes, emails, SMSs, promises, disputes, the diary and the workflow runs go with the
+-- account (a cascade is not stopped by the ledgers having no delete policy). The only thing between any login and the
+-- book was handoverDiscard.ts asking, in the browser, whether anything had happened on the batch. That question is
+-- now the database's:
+--   * an account goes only for somebody who may load accounts for its client (may_load_accounts -- the people the
+--     Discard button is drawn for), and only while NOTHING HAS HAPPENED on it: no payment, no promise, no document,
+--     no remittance line, no trust entry -- handoverDiscard's own four refusals, plus the trust ledger;
+--   * a promise and a dispute are never deleted by a login at all (the app never does; each is the record of what a
+--     debtor said) -- written and changed as before;
+--   * a workflow hold is written by the database's own functions only; the app reads it.
+-- discard_import_batch is owner-rights and Administrator-with-finance only, and is unchanged.
+create or replace function public.account_nothing_happened(p_account uuid)
+returns boolean
+language sql
+stable security definer
+set search_path to 'public'
+as $$
+  /* Owner's rights, because account_payments is finance-only to read: asked as the caller, somebody without
+     finance would count nought and be allowed to delete an account that holds money (S20 met this in the browser). */
+  select not exists (select 1 from public.account_payments where account_id = p_account)
+     and not exists (select 1 from public.promises_to_pay where account_id = p_account)
+     and not exists (select 1 from public.account_documents where account_id = p_account)
+     and not exists (select 1 from public.payover_run_lines where account_id = p_account)
+     and not exists (select 1 from public.trust_creditor_entries where account_id = p_account)
+$$;
+revoke execute on function public.account_nothing_happened(uuid) from public, anon;
+
+drop policy if exists debtor_accounts_delete on public.debtor_accounts;
+create policy debtor_accounts_delete on public.debtor_accounts for delete to authenticated
+  using (public.may_load_accounts(company_id) and public.account_nothing_happened(id));
+
+drop policy if exists promises_write on public.promises_to_pay;
+create policy promises_insert on public.promises_to_pay for insert with check (auth.uid() is not null);
+create policy promises_update on public.promises_to_pay for update using (auth.uid() is not null) with check (auth.uid() is not null);
+
+drop policy if exists account_queries_write on public.account_queries;
+create policy account_queries_insert on public.account_queries for insert with check (auth.uid() is not null);
+create policy account_queries_update on public.account_queries for update using (auth.uid() is not null) with check (auth.uid() is not null);
+
+drop policy if exists workflow_run_holds_write on public.workflow_run_holds;
+
+-- =====================================================================================
+-- Raptor H22 (migration h22_account_money_is_not_typed_by_a_login, staging 3 Dec) -- THE FIGURES ON AN ACCOUNT ARE THE
+-- ENGINE'S AND THE IMPORT'S, NOT A LOGIN'S.
+--
+-- Code review, loading and the book. debtor_accounts_update is "anybody signed in, any column", and has to stay wide:
+-- a collector changes the status, the comment, the debtor's names, the practitioner, the freeze. But the same rule
+-- let any login set capital_outstanding to R1, the commission rate to nought, the account closed as paid up and its
+-- case number to somebody else's, straight against the API (tried as a Sales Representative, rolled back: all of it
+-- took). Nothing the app does from the browser writes those columns -- they are written by the payment engine, the
+-- closing functions, the Swordfish opening and the import's INSERT, every one of which runs with the owner's rights.
+-- So a login may not change them, and the guard is the desk guard's: `current_user` is the login's role only when the
+-- statement is the login's own, and the owner inside a security definer function.
+--
+-- RAISED, NOT REVERTED: a silent revert reads as "saved" to whoever tried, and to a screen that one day starts
+-- writing one of these by mistake.
+create or replace function public.debtor_accounts_money_guard()
+returns trigger
+language plpgsql
+set search_path to 'public'
+as $$
+declare v_col text;
+begin
+  if current_user not in ('authenticated', 'anon') then
+    return new;
+  end if;
+  v_col := case
+    when new.company_id is distinct from old.company_id then 'the client'
+    when new.handover_id is distinct from old.handover_id then 'the batch'
+    when new.import_batch_id is distinct from old.import_batch_id then 'the import'
+    when new.source is distinct from old.source then 'where it came from'
+    when new.case_number is distinct from old.case_number then 'the case number'
+    when new.capital_handed_over is distinct from old.capital_handed_over then 'the capital handed over'
+    when new.capital_outstanding is distinct from old.capital_outstanding then 'the capital outstanding'
+    when new.in_duplum_ceiling is distinct from old.in_duplum_ceiling
+      or new.in_duplum is distinct from old.in_duplum then 'the in duplum ceiling'
+    when new.commission_rate is distinct from old.commission_rate then 'the commission rate'
+    when new.interest_rate_annual is distinct from old.interest_rate_annual
+      or new.interest_from is distinct from old.interest_from then 'the interest'
+    when new.default_date is distinct from old.default_date then 'the date of default'
+    when new.opening_as_at is distinct from old.opening_as_at
+      or new.opening_capital is distinct from old.opening_capital
+      or new.opening_fees is distinct from old.opening_fees
+      or new.opening_interest is distinct from old.opening_interest then 'the opening position'
+    when new.handover_date is distinct from old.handover_date
+      or new.handover_balance is distinct from old.handover_balance
+      or new.handover_interest is distinct from old.handover_interest
+      or new.handover_legal_fees is distinct from old.handover_legal_fees
+      or new.payments_to_date is distinct from old.payments_to_date then 'what was handed over'
+    when new.swordfish_balance_at_import is distinct from old.swordfish_balance_at_import
+      or new.swordfish_fees_at_import is distinct from old.swordfish_fees_at_import
+      or new.swordfish_interest_taken is distinct from old.swordfish_interest_taken
+      or new.swordfish_costs_taken is distinct from old.swordfish_costs_taken
+      or new.swordfish_opening_on is distinct from old.swordfish_opening_on
+      or new.swordfish_receipt_fees is distinct from old.swordfish_receipt_fees then 'the Swordfish figures'
+    when new.ended_as is distinct from old.ended_as
+      or new.ended_on is distinct from old.ended_on
+      or new.ended_at is distinct from old.ended_at
+      or new.ended_by is distinct from old.ended_by then 'how the account ended'
+    when new.is_test_account is distinct from old.is_test_account then 'the test mark'
+  end;
+  if v_col is not null then
+    raise exception 'An account''s figures are not changed directly: % is set by the payment, the closing or the import that owns it.', v_col
+      using errcode = '42501';
+  end if;
+  return new;
+end $$;
+
+drop trigger if exists debtor_accounts_money_guard on public.debtor_accounts;
+create trigger debtor_accounts_money_guard
+  before update on public.debtor_accounts
+  for each row execute function public.debtor_accounts_money_guard();
+
+-- =====================================================================================
+-- Raptor H22 (migration h22_the_import_clears_only_its_own, staging 3 Dec) -- A RE-IMPORT TAKES BACK WHAT IT BROUGHT.
+--
+-- Code review, loading and the book. The Swordfish debtor export is run more than once, and accountEnrich clears what
+-- the last run brought (source = 'swordfish') before writing it again. Two faults met there:
+--   * account_notes had NO delete rule, so "Clearing previously imported comments" deleted nothing and said nothing,
+--     and every re-run wrote the imported comments a second time;
+--   * promises_to_pay lost its delete rule an hour ago (h22_an_account_is_not_deleted_by_whoever_asks), which would
+--     have done the same to imported promises.
+-- So an Administrator -- the only role the import screen is drawn for -- may delete a note or a promise THE IMPORT
+-- WROTE, and nothing a person wrote: the source column is the line.
+drop policy if exists promises_delete_imported on public.promises_to_pay;
+create policy promises_delete_imported on public.promises_to_pay for delete to authenticated
+  using (source = 'swordfish' and public.current_user_role() = 'Administrator');
+
+drop policy if exists account_notes_delete_imported on public.account_notes;
+create policy account_notes_delete_imported on public.account_notes for delete to authenticated
+  using (source = 'swordfish' and public.current_user_role() = 'Administrator');
+
+-- =====================================================================================
+-- Raptor H22 (migration h22_a_run_is_written_by_the_runner, staging 3 Dec) -- A STEP'S DATE AND STATE ARE NOT A LOGIN'S.
+--
+-- Code review, what goes out to a debtor. workflow_runs and workflow_run_steps each had an all-commands rule for
+-- Administrator, Pre-legal Team Leader and Pre-legal Agent. Nothing in the browser writes either table -- runs are
+-- started, dated, sent, released and stopped by /api/workflow/* (the service role) and by the owner-rights functions
+-- -- so the rule bought nothing and cost every guard those routes hold: a login could insert a second run of a
+-- statutory sequence, pull a step's due_on forward so the morning sweep sends "your default has been listed" early,
+-- mark a notice sent that never went, or delete the record of one that did. CLAUDE.md, of the release guard: "a guard
+-- that lives only in the planner is one bad row away from telling a debtor something untrue." Reading is unchanged.
+drop policy if exists workflow_runs_write on public.workflow_runs;
+drop policy if exists workflow_run_steps_write on public.workflow_run_steps;
+
+-- =====================================================================================
+-- Raptor H22 (migration h22_a_step_is_claimed_before_it_is_sent, staging 3 Dec) -- ONE PASS SENDS A STEP.
+--
+-- Code review, what goes out to a debtor. The runner read a step as pending, sent it, and only then marked it sent;
+-- the morning timer, a hand-out's nudge, a release and a second press all read the same row, so two that overlapped
+-- each sent the notice and each raised its fee. api/_lib/workflow/step.ts now stamps claimed_at in one UPDATE --
+-- only where the step is still waiting and no claim younger than fifteen minutes stands -- and sends only if that
+-- update returned the row. Real time, not the firm's clock: it is bookkeeping between two processes.
+alter table public.workflow_run_steps add column if not exists claimed_at timestamptz;
+comment on column public.workflow_run_steps.claimed_at is
+  'When a pass last claimed this step for sending (real time). A second pass stands down while a claim younger than 15 minutes stands.';
+
+
+-- ---------------------------------------------------------------------------------------------
+-- raptor h22: a freeze pauses the workflow
+--
+-- THE FIRM, ASKED WHY THERE WERE TWO (Stephan, 3 Dec): "the on hold is the workflow that is on
+-- hold. Yeah, and if an account is frozen, it's also on hold ... It should also be on hold, the
+-- workflows." Freeze and On hold stay two things on the screen. What was wrong is that only one of
+-- them stopped the notices: hold_account pauses every running sequence, and a freeze -- which is a
+-- status the browser writes -- paused nothing, so a client could say "stop" and the final notice
+-- still went on its day.
+--
+-- A TRIGGER ON THE STATUS AND NOT A LINE IN THE SCREEN, because a freeze is written from three
+-- places (the freeze box, parking an account nobody can be reached on, release_account) and the
+-- next one would forget. Whoever changes the status, the sequences follow it.
+--
+-- THE SAME HOLD ROW A PROMISE USES, so the clock is the one already there: the days a freeze
+-- lasted are added to every step still to come (plan.ts adds up holds by run, whatever caused
+-- them), and the sweep sends only for a run that is 'running'.
+-- ---------------------------------------------------------------------------------------------
+alter table public.workflow_run_holds drop constraint if exists workflow_run_holds_cause_check;
+alter table public.workflow_run_holds add constraint workflow_run_holds_cause_check
+  check (cause in ('promise', 'dispute', 'on_hold', 'settlement', 'frozen'));
+
+create or replace function public.freeze_pauses_workflows()
+returns trigger
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  v_was boolean := coalesce(old.status, '') ilike 'Frozen%';
+  v_is  boolean := coalesce(new.status, '') ilike 'Frozen%';
+begin
+  if v_is and not v_was then
+    -- ON CONFLICT DO NOTHING: a run has one open hold at a time, and a run that is 'running' has
+    -- none, so this is belt and braces against a row somebody left in a state nobody planned.
+    with opened as (
+      insert into public.workflow_run_holds (run_id, cause, cause_id, reason, started_by)
+      select r.id, 'frozen', new.id,
+             'Frozen' || coalesce(': ' || nullif(btrim(new.frozen_reason), ''), ''), auth.uid()
+        from public.workflow_runs r
+       where r.account_id = new.id and r.state = 'running'
+      on conflict do nothing
+      returning run_id
+    )
+    update public.workflow_runs r set state = 'held'
+      from opened where r.id = opened.run_id;
+
+  elsif v_was and not v_is then
+    if new.hold_reason is not null then
+      -- UNFROZEN AND STILL ON HOLD. The firm placed a hold as well, and that one has its own way
+      -- back (release_account). The pause is handed to it rather than ended, or taking the freeze
+      -- off would restart notices on an account the firm has said to wait on.
+      update public.workflow_run_holds h
+         set cause = 'on_hold'
+        from public.workflow_runs r
+       where h.run_id = r.id and r.account_id = new.id
+         and h.cause = 'frozen' and h.ended_on is null;
+    else
+      -- CLOSE THE HOLD FIRST, THEN LET THE RUN GO: the hold's ended_on is what moves the steps
+      -- still to come, and a run set running with its hold open would send the step it stopped on.
+      update public.workflow_run_holds h
+         set ended_on = public.raptor_today(),
+             ended_reason = coalesce(h.ended_reason, 'No longer frozen')
+        from public.workflow_runs r
+       where h.run_id = r.id and r.account_id = new.id
+         and h.cause = 'frozen' and h.ended_on is null;
+
+      -- AND ONLY WHERE NOTHING ELSE IS HOLDING IT. A run a promise or a dispute stopped stays
+      -- stopped; those end when the promise or the dispute does.
+      update public.workflow_runs r set state = 'running'
+       where r.account_id = new.id and r.state = 'held'
+         and not exists (select 1 from public.workflow_run_holds h
+                          where h.run_id = r.id and h.ended_on is null);
+    end if;
+  end if;
+  return new;
+end $$;
+
+revoke execute on function public.freeze_pauses_workflows() from public, anon, authenticated;
+
+drop trigger if exists freeze_pauses_workflows on public.debtor_accounts;
+create trigger freeze_pauses_workflows
+  after update of status on public.debtor_accounts
+  for each row
+  when (old.status is distinct from new.status)
+  execute function public.freeze_pauses_workflows();
+
+comment on function public.freeze_pauses_workflows() is
+  'A frozen account''s workflows are paused, and go on when it is unfrozen (Stephan, 3 Dec, Raptor H22). Owner rights because a collector may freeze and may not write a run.';
+
+
+-- ---------------------------------------------------------------------------------------------
+-- raptor h22: a signature is not typed by a login, and a client's commission and bank are finance's
+--
+-- CODE REVIEW, PART 4 (the sales side). Two rules that lived only in a screen.
+--
+-- 1. A SIGNING REQUEST. Its write rules were `true` for anybody signed in: a login could insert a
+--    request already 'signed', or update anybody's -- the state, the signature image, the name,
+--    the terms under a signature already given. A signed mandate sets a client's commission and
+--    bank details (mandate_on_signed) and a signed acknowledgment is evidence, so the record of
+--    WHO SIGNED WHAT has one author: the signer, through signing_sign / signing_accept, which run
+--    with owner rights and are not stopped here. What a login legitimately does is create the
+--    request and then, once, attach the lead, the deal and the terms (SendMandateModal). That is
+--    all this leaves.
+--
+-- 2. A CLIENT'S COMMISSION AND BANK DETAILS. companies_update lets the client's owner -- a sales
+--    representative -- or a sales or liaison manager change any column, and the bank columns are
+--    where the client's money is paid OUT to. The commission card asks for finance.view; the
+--    database asked for nothing. Now it asks for the same tick.
+--
+-- BOTH LOOK AT current_user, as debtor_accounts_money_guard does: 'authenticated' or 'anon' is a
+-- login's own statement; a function with owner rights and the service role are neither.
+-- ---------------------------------------------------------------------------------------------
+create or replace function public.signing_request_guard()
+returns trigger
+language plpgsql
+set search_path to 'public'
+as $$
+declare
+  v_open constant text[] := array['lead_id', 'deal_id', 'mandate', 'filled'];
+begin
+  if current_user not in ('authenticated', 'anon') then
+    return new;
+  end if;
+
+  if tg_op = 'INSERT' then
+    if new.state is distinct from 'sent'
+       or new.signed_at is not null or new.signature_png is not null or new.initials_png is not null
+       or new.signed_name is not null or new.signed_ip is not null or new.signed_agent is not null
+       or new.declined_reason is not null or new.fee_charged_at is not null or new.copy_sent_at is not null then
+      raise exception 'A document is sent out unsigned. Only the person it was sent to signs it.'
+        using errcode = '42501';
+    end if;
+    return new;
+  end if;
+
+  if old.state is distinct from 'sent' then
+    raise exception 'That document has been answered. It is a record now and cannot be changed.'
+      using errcode = '42501';
+  end if;
+  if (to_jsonb(new) - v_open) is distinct from (to_jsonb(old) - v_open) then
+    raise exception 'A document that has been sent out cannot be changed. Send a new one.'
+      using errcode = '42501';
+  end if;
+  -- THE TERMS ARE ATTACHED ONCE, straight after the request is made. Changed later they would be
+  -- terms the signer never saw, applied to the client the moment they sign.
+  if old.mandate is not null or old.lead_id is not null or old.deal_id is not null then
+    raise exception 'The terms on that document are already set. Send a new one.'
+      using errcode = '42501';
+  end if;
+  return new;
+end $$;
+
+-- NAMED TO FIRE FIRST. Postgres runs a table's BEFORE triggers in name order, and mandate_on_signed
+-- is one: under any later name a forged signature would be refused by whatever the mandate trigger
+-- tripped over rather than by the sentence that says why.
+drop trigger if exists signing_request_guard on public.signing_requests;
+drop trigger if exists aa_signing_request_guard on public.signing_requests;
+create trigger aa_signing_request_guard
+  before insert or update on public.signing_requests
+  for each row execute function public.signing_request_guard();
+
+create or replace function public.companies_money_guard()
+returns trigger
+language plpgsql
+set search_path to 'public'
+as $$
+declare v_col text;
+begin
+  if current_user not in ('authenticated', 'anon') then
+    return new;
+  end if;
+  v_col := case
+    when new.commission_rate is distinct from old.commission_rate
+      or new.commission_bands is distinct from old.commission_bands
+      or new.commission_bands_source is distinct from old.commission_bands_source
+      or new.commission_bands_dated is distinct from old.commission_bands_dated
+      or new.commission_tiers is distinct from old.commission_tiers then 'the commission'
+    when new.banking_details is distinct from old.banking_details
+      or new.bank_account_holder is distinct from old.bank_account_holder
+      or new.bank_name is distinct from old.bank_name
+      or new.bank_branch_code is distinct from old.bank_branch_code
+      or new.bank_account_number is distinct from old.bank_account_number then 'the bank details'
+  end;
+  if v_col is not null and not public.has_capability('finance.view') then
+    raise exception 'Changing a client''s % is not yours to do. Ask somebody who works the trust account.', v_col
+      using errcode = '42501';
+  end if;
+  return new;
+end $$;
+
+drop trigger if exists companies_money_guard on public.companies;
+create trigger companies_money_guard
+  before update on public.companies
+  for each row execute function public.companies_money_guard();
+
+comment on function public.signing_request_guard() is
+  'A login sends a document out unsigned and attaches its terms once; the signature is the signer''s (Raptor H22).';
+comment on function public.companies_money_guard() is
+  'A client''s commission and bank details change only for somebody with finance.view (Raptor H22).';

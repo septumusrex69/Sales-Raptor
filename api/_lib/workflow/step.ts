@@ -3,7 +3,8 @@ import { sendAsUser } from '../email/sendAsUser.js'
 import { sendSms, toMsisdn } from '../sms/connectMobile.js'
 import { accountMergeValues } from '../../../src/lib/accountMergeValues.js'
 import { buildStatement, computeBalance } from '../../../src/lib/accountBalance.js'
-import { statementDocument } from '../../../src/lib/debtorStatement.js'
+import { statementDocument, unfilledFields } from '../../../src/lib/debtorStatement.js'
+import { summaryOfAccount } from '../../../src/lib/accountSummaryLetter.js'
 import { UNASSIGNED_MAILBOX } from '../../../src/lib/unassignedMailbox.js'
 import { balanceInputFor } from '../../../src/lib/balanceInput.js'
 import { balanceAccountFromRow, fetchLedgerRows } from '../../../src/lib/storedBalance.js'
@@ -12,6 +13,7 @@ import { smsCost } from '../../../src/lib/smsSegments.js'
 import { itemAmountFor, scheduleFor } from '../../../src/lib/annexureB.js'
 import { letterToPdf, letterFilename } from '../../../src/lib/letterPdf.js'
 import { emailBodyHtml } from '../../../src/lib/emailStyle.js'
+import { emailRecipients, toLine } from '../../../src/lib/sendTo.js'
 import type { LetterDocument } from '../../../src/lib/letterDocument.js'
 import { brandFor, charterFor } from './fonts.js'
 import { isBrand } from '../../../src/lib/brandFonts.js'
@@ -36,6 +38,9 @@ import { repaymentPlan, settlementLadder } from '../../../src/lib/repaymentPlan.
 import { repaymentLetter, repaymentLetterRefusal } from '../../../src/lib/repaymentLetter.js'
 
 /** The workflows whose sends are never charged, by what starts them. See planSend.paidUp. */
+/** How long a claim on a step stands. Longer than a function can live (300 s), so only a dead pass outlasts it. */
+export const CLAIM_MINUTES = 15
+
 export const FREE_TRIGGERS = new Set(['settlement_accepted', 'settlement_countered', 'settlement_declined'])
 
 /**
@@ -172,7 +177,7 @@ export async function runOneStep(
   const node = toNode(nodeRow)
 
   const [contactsRes, collectorRes, liaisonRes, templatesRes, ledgerRes, priorRes, promiseRes,
-    disputeRes, noticesRes, settlementRes] = await Promise.all([
+    disputeRes, noticesRes, settlementRes, runToRes] = await Promise.all([
     admin.from('account_contacts').select('kind, value, is_primary, retired_at').eq('account_id', account.id),
     account.assigned_to
       ? admin.from('profiles').select('id, name, phone, email, whatsapp').eq('id', account.assigned_to).maybeSingle()
@@ -181,7 +186,7 @@ export async function runOneStep(
       ? admin.from('profiles').select('id, name, phone, email, whatsapp').eq('id', account.companies.account_owner_id).maybeSingle()
       : Promise.resolve({ data: null }),
     admin.from('message_templates')
-      .select('id, kind, subject, body, audience, name, attachment_id, attaches_schedule, attaches_statement, seed_key')
+      .select('id, kind, subject, body, audience, name, attachment_id, attaches_schedule, attaches_statement, attaches_summary, seed_key')
       .in('id', [node.templateId, node.templateCompanyId].filter(Boolean) as string[]),
     fetchLedgerRows(admin, [account.id as string]),
     /* Did the step this one follows actually go? Only asked where the node says it follows one --
@@ -259,6 +264,12 @@ export async function runOneStep(
      * nothing agreed HOLDS rather than telling a debtor a figure the client never accepted.
      */
     admin.rpc('account_settlement', { p_account: account.id }),
+    /*
+     * WHO THE RUN'S EMAILS GO TO (Raptor H22): the addresses ticked when it was started. Read off the run HERE rather
+     * than added to the five selects that build a DueStep -- a column one of them forgot would read as "nobody chose"
+     * and quietly send a section 129's later notices to the primary alone, with nothing failing.
+     */
+    admin.from('workflow_runs').select('email_to').eq('id', run.id).maybeSingle(),
   ])
 
   const collector = collectorRes.data
@@ -509,6 +520,11 @@ export async function runOneStep(
   })
 
   const contacts = (contactsRes.data ?? []) as ContactRow[]
+  /* Every address this run's emails go to: the ones chosen at the start that are still live, else the primary. */
+  const emailTo = emailRecipients(
+    contacts.map((c) => ({ kind: c.kind, value: c.value, isPrimary: c.is_primary, retiredAt: c.retired_at })),
+    (runToRes.data as { email_to?: string[] | null } | null)?.email_to,
+  )
   const plan = planSend({
     node,
     individual: asStepTemplate(node.templateId),
@@ -544,6 +560,38 @@ export async function runOneStep(
     const note = 'Skipped (staging clock jump): it fell due on a day the clock jumped over, so it was not sent.'
     await admin.from('workflow_run_steps').update({ state: 'skipped', note }).eq('id', step.id)
     return { result: 'skipped', note }
+  }
+
+  /*
+   * ONE PASS SENDS A STEP, AND IT SAYS SO BEFORE IT SENDS (Raptor H22, code review).
+   *
+   * A step was read as pending, sent, and only THEN marked sent -- and building a PDF and handing it to a mail
+   * server takes seconds. The morning timer, the nudge a hand-out fires from the browser, a release and a
+   * second press of the same button all read the same row, so two of them overlapping each sent the notice:
+   * two section 129s in the debtor's inbox, two item 1(a) fees on the account. Nothing stopped it but timing.
+   *
+   * THE CLAIM IS ONE UPDATE, so the database decides who has it: the row is stamped only where it is still
+   * waiting AND nobody stamped it in the last quarter hour, and whoever gets no row back stands down. A function
+   * lives five minutes at most (vercel.json), so a stamp older than fifteen is a pass that died, and the step
+   * may be tried again -- a statutory notice stuck for ever behind a dead claim is the worse fault.
+   *
+   * THE REAL CLOCK, NOT THE FIRM'S: this is bookkeeping between two processes, and a staging clock standing in
+   * July must not make every claim look three months stale.
+   */
+  const claimedAt = new Date()
+  const stale = new Date(claimedAt.getTime() - CLAIM_MINUTES * 60_000).toISOString()
+  const { data: mine, error: claimError } = await admin.from('workflow_run_steps')
+    .update({ claimed_at: claimedAt.toISOString() })
+    .eq('id', step.id).in('state', ['pending', 'held'])
+    .or(`claimed_at.is.null,claimed_at.lt.${stale}`)
+    .select('id')
+  if (claimError) {
+    /* Not sent, and not marked: a step nobody could claim is tried again by the next pass. */
+    console.error(`[workflow] ${step.id}: could not be claimed: ${claimError.message}`)
+    return { result: 'stillHeld', note: 'This step could not be claimed for sending, so nothing went out.' }
+  }
+  if ((mine ?? []).length === 0) {
+    return { result: 'stillHeld', note: 'This step is already being sent.' }
   }
 
   const sentAt = (options.now ?? new Date()).toISOString()
@@ -591,6 +639,8 @@ export async function runOneStep(
   /* WHAT THE SMS SAYS AND WHAT IT COSTS, recounted where the link went into it: segments are counted
      on the text that leaves, or the quote is for words the debtor never paid for -- or the reverse. */
   let smsBody = plan.body ?? ''
+  /* The summary-of-account fields this account could not fill, where one was asked for and left off (Raptor H22). */
+  let summaryLeftOff: string[] | null = null
   let stepCharge = plan.charge
   if (node.channel === 'sms') {
     /* Not null: planSend already refused with `no_address` if there were no number, and this is
@@ -661,6 +711,35 @@ export async function runOneStep(
         contentType: 'application/pdf',
       })
     }
+    /*
+     * THE SUMMARY OF ACCOUNT, BESIDE THE NOTICE (Raptor H22). Stephan: "when you send out a section 129, that the
+     * statement should be accompanying that. Not necessarily a statement, but maybe the summary of account." Built for
+     * this account TODAY from the same position the notice quotes (balanceInput), so the balance on the notice and the
+     * balance on the summary are one figure. ADDED, never instead: the notice is the statutory document and goes
+     * whatever happens here -- a summary the account cannot fill (braces on a page about money) is left off, and the
+     * note on the account says so, rather than holding a section 129 for an enclosure.
+     */
+    if (chosen?.attaches_summary) {
+      const summary = summaryOfAccount({
+        breakdown: buildStatement(balanceInput).breakdown,
+        handedOver: Number(account.capital_handed_over ?? 0), asAt: today, money: moneyZa,
+      })
+      const gaps = unfilledFields(summary, values as Record<string, string>)
+      if (gaps.length === 0) {
+        const paper = await letterheadFor(admin)
+        const bytes = await letterToPdf({
+          doc: summary, page: paper.page, filled: true, values, letterhead: paper.image,
+          charter: await charterFor(), brand: isBrand(summary.defaults.font) ? await brandFor() : null,
+        })
+        files.push({
+          filename: letterFilename('Summary of account', values.case_number ?? null),
+          content: Buffer.from(bytes),
+          contentType: 'application/pdf',
+        })
+      } else {
+        summaryLeftOff = gaps
+      }
+    }
     /* The link, under the firm's wording and in the text too so the filed email keeps it. */
     let bodyText = plan.body ?? ''
     let acceptHtml = ''
@@ -670,7 +749,8 @@ export async function runOneStep(
       acceptHtml = signingButtonHtml(emailUrl, 'Confirm and accept')
     }
     const sent = await sendAsUser(admin, senderId!, {
-      to: pickContact(contacts, 'email')!,
+      /* ONE email to everybody chosen, so one item 1(a) fee, not one per address (Raptor H22). */
+      to: toLine(emailTo),
       subject: plan.subject ?? '',
       /* THE FIRM'S PARAGRAPHING. A blank line is a paragraph and a single newline is a line --
          emailBodyHtml is the one place that is decided, and it escapes, which matters on a
@@ -857,10 +937,11 @@ export async function runOneStep(
      go to on an account whose only number is filed as a landline. */
   const toWhom = node.channel === 'sms'
     ? (pickContact(contacts, 'mobile') ?? pickContact(contacts, 'phone'))
-    : pickContact(contacts, 'email')
+    : (emailTo.length ? toLine(emailTo) : null)
   await admin.from('account_notes').insert({
     account_id: account.id,
-    body: `${node.label} sent${toWhom ? ` to ${toWhom}` : ''}.`,
+    body: `${node.label} sent${toWhom ? ` to ${toWhom}` : ''}.`
+      + (summaryLeftOff ? ` The summary of account was left off: this account has no ${summaryLeftOff.join(', ')}.` : ''),
     author_name: 'Workflow',
     created_by: releasedBy ?? null,
     source: 'workflow',
@@ -961,6 +1042,8 @@ interface TemplateRow {
       comment: it is built per account, so there is no template to point `attachment_id` at. */
   attaches_schedule: boolean | null
   attaches_statement: boolean | null
+  /** A one-page summary of account BESIDE the template's own letter (Raptor H22, the section 129 covering emails). */
+  attaches_summary?: boolean | null
 }
 
 /** The primary live contact of a kind, never a retired one -- the same rule as the address. */

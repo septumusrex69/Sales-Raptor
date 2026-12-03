@@ -67,6 +67,12 @@ ok('...works the account out again inside a block that ALWAYS rolls back', /rais
   && /exception when sqlstate 'RQSIM' then null;/.test(compute))
 ok('...re-splits each payment through approve_payment, oldest first', /perform public\.approve_payment\(e\.id\);/.test(code(compute))
   && /order by p\.received_at, p\.created_at, p\.id/.test(compute))
+/* Raptor H22, 3 Dec: the Swordfish opening posts interest to a day with no payment on it; the replay stopped at the
+   last payment, and the days between were "corrected" away (R75.53 for R17.09, staging, rolled back). */
+ok('...and carries the replay\'s interest to the day it was posted to before, so both sums cover the same days',
+  /perform public\.accrue_interest_to\(v\.account_id, v_covered, null\);/.test(code(compute))
+  && code(compute).indexOf('perform public.accrue_interest_to(v.account_id, v_covered, null);') > code(compute).indexOf('end loop;')
+  && code(compute).indexOf('perform public.accrue_interest_to(v.account_id, v_covered, null);') < code(compute).indexOf('into v_acc_new, v_rec_new'))
 ok('...as ITSELF, its old split parked on an R0.00 placeholder (a full copy doubled the payment day)',
   /update public\.payment_allocations set payment_id = v_shadow where payment_id = e\.id;/.test(compute)
   && /values \(e\.account_id, e\.received_at, 0, e\.method/.test(compute))

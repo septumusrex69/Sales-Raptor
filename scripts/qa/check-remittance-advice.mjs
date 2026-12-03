@@ -23,7 +23,7 @@
 import { readFileSync } from 'node:fs'
 import {
   ANNEXURE_B_FOOTNOTE, adviceBody, adviceSchedule, adviceSubject, advStatus, buildRemittanceAdvice,
-  vatLine,
+  vatLine, rateHoldsFor, adviceFromRun,
 } from '../../src/lib/remittanceAdvice.ts'
 
 import { rand, amount, randOrDash, ratePercent, NBSP } from '../../src/lib/money.ts'
@@ -358,6 +358,36 @@ check('the balance runs down the page, whatever order the rows arrived in',
   build([second, first, other]).collections.map((c) => c.capitalOutstanding), [374.25, 288.39, 50])
 check('...and another account keeps its place',
   build([other, second, first]).collections.map((c) => c.debtor), ['Zed', 'Boitshoko Mose', 'Boitshoko Mose'])
+
+/* ---------------- finance review, 2 Dec (Raptor H22) ---------------- */
+{
+  /* THE WORKINGS ADD UP TO THE NET, whatever sign each part has. A payment made to the client directly and then
+     reversed leaves dueToBf BELOW nought (the fees and commission are given back); that line was shown only above
+     nought, so the list on a tax invoice no longer came to its own total. */
+  const adds = (adv) => Math.round(adv.workings.filter((w) => !w.emphasis).reduce((t, w) => t + w.amount, 0) * 100) / 100
+  const usual = build([line()])
+  check('the workings add up to the net on an ordinary run', adds(usual), RUN.netPayover)
+  const back = build([line()], { ptcReceived: -1000, ptcFeesTaken: -500, ptcCapital: -500, ptcCommission: -150,
+    dueToBf: -650, commissionVat: 2858.56, netPayover: 64034.58 - 19210.38 + 650 - 2858.56 })
+  ok('a reversed direct payment gives its fees and commission back, on a line of its own',
+    back.workings.some((w) => /Add back our fees and commission on a direct payment that was reversed/.test(w.label) && w.amount === 650))
+  check('...so the workings still add up to the net', adds(back), Math.round((64034.58 - 19210.38 + 650 - 2858.56) * 100) / 100)
+
+  /* THE RATE IS NAMED ONLY WHERE IT IS THE RATE. The client's flat rate over a run whose accounts were billed at
+     their own rates (an imported account keeps Swordfish's; a scale prices each on its capital) is a wrong sentence. */
+  ok('the client rate is named where the commission is that rate on the capital', usual.workings[1].label === 'Less our commission at 30%')
+  const mixed = build([line()], { trustCommission: 15000 })
+  check('...and not where the accounts were billed at other rates', mixed.workings[1].label, 'Less our commission')
+  ok('a cent a line of rounding is still the rate', rateHoldsFor(0.3, 64034.58, 19210.4))
+  ok('...a different rate is not', !rateHoldsFor(0.3, 64034.58, 13447.26))
+
+  /* THE INVOICE IS DATED ON THE FIRM'S DAY. Approved at 00:30 on the 11th in Johannesburg is 22:30 on the 10th in UTC. */
+  const row = { invoice_number: 'PO-X-1', period_start: '2026-10-11', period_end: '2026-11-10', trust_capital: 0, trust_commission: 0,
+    due_to_client: 0, ptc_received: 0, ptc_fees_taken: 0, ptc_capital: 0, ptc_commission: 0, due_to_bf: 0, commission_vat: 0,
+    carried_in: 0, net_payover: 0, approved_at: '2026-11-10T22:30:00+00:00', paid_at: null, eft_reference: null }
+  check('a run approved just after midnight is issued that day, not the day before',
+    adviceFromRun(row, { name: 'X', code: 'X', vatNumber: '1', rate: null }, FIRM, []).run.issuedOn, '2026-11-11')
+}
 
 console.log(`\ncheck-remittance-advice: ${pass} passed, ${failures.length} failed`)
 for (const f of failures) console.log(`  ✗ ${f}`)

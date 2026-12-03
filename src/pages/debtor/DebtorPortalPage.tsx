@@ -20,6 +20,7 @@ import { primeSplashAudio } from '../portal/portalSound'
 import '../portal/portal.css'
 import '@fontsource-variable/raleway'
 import '@fontsource-variable/open-sans'
+import { readRand } from '../../lib/money'
 
 /**
  * /my-account -- THE DEBTOR PORTAL (Raptor H16). A debtor signs in with their case number (a code the first time, a
@@ -733,7 +734,7 @@ function ArrangementSection({ token, account, onSent }: { token: string; account
 
   /* A once-off is the settlement figure, shown rather than typed (Stephan, 4 Nov); the server records its own. */
   const onceOff = arrangement === 'once_off'
-  const value = onceOff ? s.settleToday : Number(amount.replace(/[^\d.,]/g, '').replace(',', '.'))
+  const value = onceOff ? s.settleToday : (readRand(amount) ?? NaN)
   const offer = { arrangement, amount: value, firstDueOn }
   const typed = (onceOff || amount.trim() !== '') && firstDueOn !== ''
   const problem = typed ? proposalProblem(offer, { balance: s.balance, settlement: s.settleToday }, today) : null

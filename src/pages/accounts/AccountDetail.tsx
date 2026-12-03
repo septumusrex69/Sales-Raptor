@@ -43,6 +43,7 @@ import { isQuotable, type Settlement } from '../../lib/settlement'
 import { fetchSettlement } from '../../lib/settlementApi'
 import { SettlementPanel } from '../../components/accounts/SettlementPanel'
 import { settlementProposalLetter } from '../../lib/settlementProposalLetter'
+import { settlementDefaultMessage } from '../../lib/settlement'
 import { letterPdfBytes } from '../../lib/letterAttachment.ts'
 import { letterFilename, toBase64 } from '../../lib/letterPdf.ts'
 import { fetchStatusChanges } from '../../lib/accountEndingApi'
@@ -159,6 +160,7 @@ import { whatsAppOpening } from '../../lib/whatsapp'
 import { recordWhatsApp } from '../../lib/accountWhatsApp'
 import { mayHandOutFor } from '../../lib/handoverUpload'
 import { canCloseAccount, deskLabel } from '../../lib/firmDesk'
+import { sendToOptions } from '../../lib/sendTo.ts'
 
 type Tab = 'Overview' | 'Workflow' | 'Transactions' | 'Emails' | 'SMS' | 'Documents'
 
@@ -263,6 +265,9 @@ function AccountPage() {
    * be the firm's mistake and not the sender's, and the only moment to catch it is before Send.
    */
   const [composeCc, setComposeCc] = useState('')
+  /* A MESSAGE FOR THE CLIENT, NOT THE DEBTOR (the settlement proposal): it gets the plain To box, never the debtor's
+     checklist -- an empty client address must not fall back to ticking the debtor's primary (Raptor H22). */
+  const [composeToClient, setComposeToClient] = useState(false)
   /**
    * The message being passed on, where this is a forward.
    *
@@ -302,7 +307,8 @@ function AccountPage() {
    * with the figures it was showing.
    */
   const [simulation, setSimulation] = useState<{
-    file: { filename: string; contentType: string; size: number; content: string }
+    /** Absent where the message is words only (the settlement default notice to the client). */
+    file?: { filename: string; contentType: string; size: number; content: string }
     values: Record<string, string>
     subject: string
     body: string
@@ -321,6 +327,7 @@ function AccountPage() {
   function startCompose() {
     setReplyTo(null)
     setForwardOf(null)
+    setComposeToClient(false)
     setComposeCc('')
     /* Cleared with everything else. Left behind, the next ordinary email to this debtor would
        open with a simulation attached to it -- the exact class of bug this function exists for. */
@@ -1574,6 +1581,30 @@ function AccountPage() {
           missing: [],
           note: `The settlement proposal is attached. It goes to the client, from ${mailbox ?? 'your mailbox'}, and is charged R25 under item 1(a) as correspondence about this account. Their reply comes back to this account -- pin it as the acceptance when you record the approval.`,
         })
+        setComposeToClient(true)
+        setComposeTo(client?.email ?? '')
+      }}
+      /*
+       * THE CLIENT IS TOLD A SETTLEMENT WAS NOT HONOURED (Stephan, 3 Dec): "the client needs to be informed: there was
+       * a settlement, the settlement proposal was offered, he defaulted on the settlement." The same compose box as the
+       * proposal, so it is filed to this account and the client's reply comes back here. Words only: there is no
+       * figure to work out, the balance is simply owing again.
+       */
+      onTellClientDefault={(s) => {
+        const values = letterContext.values as Record<string, string>
+        const debtor = values.debtor_name || [account.debtorFirstName, account.debtorSurname].filter(Boolean).join(' ')
+        const ref = account.caseNumber ?? account.accountNumber ?? ''
+        startCompose()
+        setSimulation({
+          values,
+          subject: `Settlement not honoured: ${debtor}${ref ? ` (${ref})` : ''}`,
+          body: settlementDefaultMessage({
+            debtor, reference: ref, amount: formatMoney(s.amount), instead: formatMoney(s.balanceAtOffer),
+            approvedOn: s.approvedAt ? formatDate(s.approvedAt) : null,
+          }),
+          missing: [],
+          note: `This tells the client the settlement fell away. It goes to the client, from ${mailbox ?? 'your mailbox'}, and is charged R25 under item 1(a) as correspondence about this account.`,
+        })
         setComposeTo(client?.email ?? '')
       }}
     />
@@ -2664,6 +2695,14 @@ function AccountPage() {
           recipients={(workspace?.contacts ?? [])
             .filter((c) => c.kind === 'email' && !c.retiredAt)
             .map((c) => ({ email: c.value, label: c.label ?? undefined }))}
+          /*
+           * EVERY ADDRESS ON THE FILE TO TICK (Raptor H22, Stephan: "which email addresses you want to send this email,
+           * from all the stuff that's loaded on"). To the debtor only: a FORWARD goes to somebody who was not in the
+           * conversation, and the settlement proposal goes to the client -- both keep the plain To box.
+           */
+          sendTo={forwardOf || composeToClient
+            ? undefined
+            : sendToOptions(workspace?.contacts ?? [], account.debtorKind === 'company' ? 'company' : 'individual')}
           initialSubject={signingEmail
             ? signingEmail.subject
             : simulation
@@ -2728,7 +2767,7 @@ function AccountPage() {
            */
           /* The signed copy wins where there is one: it is the message's whole reason. */
           initialAttachments={signingEmail?.attachments
-            ?? (simulation ? [simulation.file] : undefined)}
+            ?? (simulation?.file ? [simulation.file] : undefined)}
           /* And whatever the firm's own covering template asked for that this account could
              not answer, named rather than left standing in the middle of a sentence. */
           initialMissing={simulation?.missing}
@@ -2749,8 +2788,10 @@ function AccountPage() {
             ? `The payment simulation is attached. Goes out from ${mailbox ?? 'your mailbox'} and is charged R25 under item 1(a). It is a simulation, so nothing is recorded as an arrangement until you record one.`
             : `Goes out from ${mailbox ?? 'your mailbox'} and is charged R25 under item 1(a). Their reply comes back to this account on its own and is charged R13 under item 6.`}
           onClose={() => { setComposeTo(null); startCompose() }}
-          onSent={(rawSubject, bodyText, messageId, from) => {
-            const to = composeTo
+          onSent={(rawSubject, bodyText, messageId, from, _filed, sentTo) => {
+            /* Who it actually went to (Raptor H22): with the checklist that can be several people, and it was never
+               only the address the box opened with -- a To line changed in the box was filed as the old one. */
+            const to = sentTo || composeTo
             const answering = replyTo
             setComposeTo(null)
             startCompose()

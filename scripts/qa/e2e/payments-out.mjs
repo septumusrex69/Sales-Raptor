@@ -143,7 +143,9 @@ try {
   await gone.first().waitFor({ timeout: 10000 })
   t.check('Paid lists what has gone out', await gone.count(), 2)
   t.check('...and the Paid tab is the one marked chosen', await page.getByRole('button', { name: /^Paid/ }).getAttribute('aria-pressed'), 'true')
-  t.check('...not To pay', await page.getByRole('button', { name: /^To pay/ }).getAttribute('aria-pressed'), 'false')
+  /* THE TAB, by what makes it a tab. R-34 put a sortable "To pay" heading on the runs beneath it, so the button
+     "To pay" by name alone is two buttons and this stopped here with a strict-mode error. */
+  t.check('...not To pay', await page.locator('button[aria-pressed]', { hasText: /^To pay/ }).getAttribute('aria-pressed'), 'false')
   t.ok('...a payment marked paid waits for the statement', /Waiting for the statement/.test(await gone.filter({ hasText: 'Lowveld' }).innerText()))
   t.ok('...and one the statement confirmed says so', /On the statement 16 Sep 2026/.test(await gone.filter({ hasText: 'business account' }).innerText()))
   await t.shot(page, 'payments-out-paid')

@@ -28,6 +28,9 @@ export interface EmailFace {
  * Stored as the whole stack rather than the family name, so the fallback travels with the choice
  * and a Linux reader gets a sensible substitute instead of the browser's default.
  */
+/** Calibri, then the faces that draw it where it is missing -- see its entry below. */
+export const CALIBRI_EMAIL_STACK = 'Calibri, Carlito, Arial, Helvetica, sans-serif'
+
 export const EMAIL_FONTS: { label: string; value: string }[] = [
   /*
    * CHARTER FIRST, AND GEORGIA RIGHT BEHIND IT, which is the honest way to offer it here.
@@ -45,6 +48,15 @@ export const EMAIL_FONTS: { label: string; value: string }[] = [
    * sent folder with the attachment they would be right to stop trusting the setting.
    */
   { label: 'Charter (Georgia where it is not installed)', value: CHARTER_EMAIL_STACK },
+  /*
+   * CALIBRI, THE FIRM'S CHOICE (Stephan, 3 Dec, Raptor H22: "Use Calibri as the email font") -- what their Outlook
+   * writes in. It ships with Windows and Office, NOT with macOS or iOS, so it breaks this list's own rule and the
+   * label says so, as Charter's does: an iPhone without Office draws the next face. Carlito is Calibri's
+   * metric-compatible twin (Linux, ChromeOS), so lines break where they would have; Arial after it, which every
+   * Apple device has, and sans-serif behind it. The CHARTER stack above stays serif-only -- that rule is about
+   * matching the attached notice, and this is a different choice, not a change to that one.
+   */
+  { label: 'Calibri (Arial where it is not installed)', value: CALIBRI_EMAIL_STACK },
   { label: 'Georgia', value: 'Georgia, "Times New Roman", Times, serif' },
   { label: 'Times New Roman', value: '"Times New Roman", Times, serif' },
   { label: 'Arial', value: 'Arial, Helvetica, sans-serif' },

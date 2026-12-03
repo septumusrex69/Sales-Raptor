@@ -16,7 +16,10 @@
  */
 
 /** What the card and the merge read. `state` is `status` with lapsed derived. */
-export type SettlementState = 'proposed' | 'approved' | 'lapsed' | 'declined' | 'withdrawn' | 'paid'
+/* 'defaulted' (Stephan, 3 Dec): "A settlement whose payment bounced should read payment default." Stored, unlike
+   lapsed: it is something that HAPPENED -- a payment towards a paid settlement was reversed and the account put back
+   (closed_account_after_reversal) -- not something the calendar decides. */
+export type SettlementState = 'proposed' | 'approved' | 'lapsed' | 'declined' | 'withdrawn' | 'paid' | 'defaulted'
 
 export interface Settlement {
   id: string
@@ -82,6 +85,7 @@ export const SETTLEMENT_STATE_LABEL: Record<SettlementState, string> = {
   declined: 'Declined by the client',
   withdrawn: 'Withdrawn',
   paid: 'Paid and settled',
+  defaulted: 'Payment default',
 }
 
 /**
@@ -195,4 +199,25 @@ export function writtenOff(b: SettlementBreakdown): { byClient: number; byFirm: 
   const byClient = cents(b.capitalAfter)
   const byFirm = cents(b.feesAfter + b.interestAfter)
   return { byClient, byFirm, total: cents(byClient + byFirm) }
+}
+
+/**
+ * WHAT THE CLIENT IS TOLD WHEN A SETTLEMENT IS NOT HONOURED (Stephan, 3 Dec): "there was a settlement, the settlement
+ * proposal was offered, he defaulted on the settlement." Four facts in the order he gave them, and then the one the
+ * client actually needs: the full balance is owing again and the firm carries on. Blank lines are paragraphs
+ * (emailBodyHtml). No figure for what is owing now: that is the statement's to give, and it moves daily.
+ */
+export function settlementDefaultMessage(a: {
+  debtor: string; reference: string; amount: string; instead: string; approvedOn: string | null
+}): string {
+  const ref = a.reference ? ` on account ${a.reference}` : ''
+  return [
+    'Good day',
+    `${a.debtor} offered to settle the debt${ref} with a single payment of ${a.amount}, in full and final settlement of ${a.instead}.`
+      + (a.approvedOn ? ` You approved that settlement on ${a.approvedOn}.` : ' You approved that settlement.'),
+    'The payment made towards it has been reversed, so the settlement was not honoured. We have recorded it as a payment default.',
+    'The settlement has therefore fallen away: nothing is written off, the full balance is owing again, and the account is back in collection. We are proceeding against the debtor for the full amount.',
+    'You do not need to do anything. We will let you know as soon as there is progress.',
+    'Kind regards',
+  ].join('\n\n')
 }

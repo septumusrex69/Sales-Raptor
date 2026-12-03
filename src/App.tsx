@@ -68,6 +68,7 @@ const FindPayment = lazy(() => import('./pages/trust/FindPayment').then((m) => (
 const TrustUnaccounted = lazy(() => import('./pages/trust/TrustUnaccounted').then((m) => ({ default: m.TrustUnaccounted })))
 const TrustOverpayments = lazy(() => import('./pages/trust/TrustOverpayments').then((m) => ({ default: m.TrustOverpayments })))
 const BroughtForward = lazy(() => import('./pages/trust/BroughtForward').then((m) => ({ default: m.BroughtForward })))
+const SwordfishOpenings = lazy(() => import('./pages/trust/SwordfishOpenings').then((m) => ({ default: m.SwordfishOpenings })))
 const BackdatedPayments = lazy(() => import('./pages/trust/BackdatedPayments').then((m) => ({ default: m.BackdatedPayments })))
 const CheckPayments = lazy(() => import('./pages/finance/CheckPayments').then((m) => ({ default: m.CheckPayments })))
 const ClientLedger = lazy(() => import('./pages/trust/ClientLedger').then((m) => ({ default: m.ClientLedger })))
@@ -75,6 +76,7 @@ const BusinessLayout = lazy(() => import('./pages/business/BusinessLayout').then
 const BusinessOverview = lazy(() => import('./pages/business/BusinessOverview').then((m) => ({ default: m.BusinessOverview })))
 const BusinessExpenses = lazy(() => import('./pages/business/BusinessExpenses').then((m) => ({ default: m.BusinessExpenses })))
 const BusinessIncome = lazy(() => import('./pages/business/BusinessIncome').then((m) => ({ default: m.BusinessIncome })))
+const BusinessInvoicing = lazy(() => import('./pages/business/BusinessInvoicing').then((m) => ({ default: m.BusinessInvoicing })))
 const BusinessDrawings = lazy(() => import('./pages/business/BusinessDrawings').then((m) => ({ default: m.BusinessDrawings })))
 const PeopleLayout = lazy(() => import('./pages/people/PeopleLayout').then((m) => ({ default: m.PeopleLayout })))
 const PeopleList = lazy(() => import('./pages/people/PeopleList').then((m) => ({ default: m.PeopleList })))
@@ -277,6 +279,7 @@ function App() {
                 <Route path="settings" element={<FinanceSettings />} handle={{ title: 'Trust settings' }} />
                 {/* S10: Camille's Trust Debtors balances, brought forward once at the cut-over (HANDOFF §3a item 3). */}
                 <Route path="brought-forward" element={<BroughtForward />} handle={{ title: 'Balances brought forward' }} />
+                <Route path="swordfish-openings" element={<SwordfishOpenings />} handle={{ title: 'Opening positions from Swordfish' }} />
               </Route>
 
               <Route path="/business" element={<RequireBusiness><BusinessLayout /></RequireBusiness>}>
@@ -285,6 +288,7 @@ function App() {
                 <Route path="expenses" element={<BusinessExpenses />} handle={{ title: 'Expenses' }} />
                 <Route path="drawings" element={<BusinessDrawings />} handle={{ title: 'Drawings' }} />
                 <Route path="back-office" element={<BackOffice />} handle={{ title: 'Back office' }} />
+                <Route path="invoicing" element={<BusinessInvoicing />} handle={{ title: 'Invoicing' }} />
               </Route>
 
               {/* PEOPLE (22 Oct): profiles, pay and the clerks' commission, behind people.pay -- which no

@@ -68,9 +68,24 @@ let runsPosted = []     // swordfish_import_runs rows POSTed
 let runsPatched = []    // { url, body } of every PATCH to swordfish_import_runs
 let order = []          // tables in the order they were first POSTed to
 
+let openingAsked = null
+let openingSent = null
+/* The Payover Details Report for the same account, when a section sets it: five payments of R400, half interest. */
+let PAYOVER = null
 const handlers = [
   [(u) => u.includes('/auth/v1/user'), () => ({ body: { id: ADMIN.id, email: ADMIN.email } })],
   [(u) => u.includes('/rest/v1/profiles'), () => ({ body: [ADMIN] })],
+  /* THE OPENING POSITIONS (Raptor H22, 3 Dec): what Raptor holds for the reference, and the sums it is sent. */
+  [(u) => u.includes('/rpc/swordfish_opening_candidates'), (u, req) => {
+    openingAsked = req.postDataJSON()
+    return { body: (openingAsked?.p_refs ?? []).map((reference) => ({ reference, account_id: 'acc-1', matches: 1, swordfish_payments: 5,
+      swordfish_paid: 2000, has_split: false, opening_on: null, capital_handed_over: 10000 })) }
+  }],
+  [(u) => u.includes('/rpc/set_swordfish_openings'), (u, req) => {
+    openingSent = req.postDataJSON()
+    if (!order.includes('set_swordfish_openings')) order.push('set_swordfish_openings')
+    return { body: (openingSent?.p_rows ?? []).map((r) => ({ reference: r.reference, outcome: 'opened', detail: null })) }
+  }],
   [(u) => u.includes('/rpc/discard_import_batch'), (u, req) => {
     discards.push(req.postDataJSON()?.p_batch ?? null)
     return { body: { accounts: 1, batches: 1, clients: 1 } }
@@ -104,7 +119,7 @@ const handlers = [
 ]
 
 async function importWith(page, cutoff, whileRunning = null) {
-  sent = {}; discards = []; runsPosted = []; runsPatched = []; order = []
+  sent = {}; discards = []; runsPosted = []; runsPatched = []; order = []; openingAsked = null; openingSent = null
   await page.goto(`http://127.0.0.1:${PORT}/settings?tab=Data%20Import`, { waitUntil: 'domcontentloaded' })
   await page.getByText('Client Account Summary').first().waitFor({ timeout: 20000 })
   const pick = async (label, name, text) => page.locator('label', { hasText: label }).first()
@@ -113,6 +128,7 @@ async function importWith(page, cutoff, whileRunning = null) {
   await pick('Payments', 'payments.csv', PAYMENTS)
   await pick('Actions performed per Client', 'actions.csv', ACTIONS)
   await pick('Interest per Period', 'interest.csv', INTEREST)
+  if (PAYOVER) await pick('Payover Details Report', 'payover.csv', PAYOVER)
   /* The lagged mode, by name: since S8 the screen opens on "Clean break", and this file is about the
      line drawn at what Swordfish has PAID. */
   if (cutoff === 'clean') {
@@ -266,6 +282,41 @@ try {
     await page.getByText(/Clean break at the end of 2026-12-10: 5 receipts \(R2000\.00\) are Swordfish's to pay over/).first().isVisible())
   await t.shot(page, 'swordfish-import-clean-break')
 
+  /* ---------- 7. the Payover Details Report comes in WITH the rest, and the account is opened as it arrives ----------
+     Stephan, 3 Dec: "Shouldn't this be imported with all of the rest of the files at the same time? ... when we
+     import an account, that it's already there." */
+  t.check('without the report, no opening is asked for or set', JSON.stringify([openingAsked, openingSent]), '[null,null]')
+  PAYOVER = csv(RECEIPTS.map((d, i) => ({
+    'Payover Payment ID': `PP-${i + 1}`, 'Swordfish Reference': REF, 'Payment Amount': '400', 'Legal Fee Retained': '0',
+    'Interest Retained': '200', 'Cost Retained': '200', 'Payment To Client After Cost Retained': '200',
+    'Payment To Client (Trust Direct)': '200', 'Payment To Client (Client Direct)': '', 'Refund To Debtor': '0',
+    'Debtor Name': 'Thandeka Secret',
+  })))
+  await importWith(page, '2026-10-05')
+  t.check('with the report, Raptor is asked what it holds for the account being imported', JSON.stringify(openingAsked?.p_refs), JSON.stringify([REF]))
+  t.check('...and the account is opened on the report\'s sums',
+    JSON.stringify(openingSent?.p_rows), JSON.stringify([{ reference: REF, received: 2000, interest_taken: 1000, fees_taken: 0, capital_paid: 1000 }]))
+  t.ok('...as at a day that has happened, no later than the cut-off', /^\d{4}-\d{2}-\d{2}$/.test(openingSent?.p_as_at ?? '') && openingSent.p_as_at <= '2026-10-05')
+  t.ok('...AFTER the book is written, never before', order.indexOf('set_swordfish_openings') > order.indexOf('account_payments') && order.indexOf('account_payments') >= 0)
+  t.ok('...and no debtor\'s name goes with it', !/Thandeka|Secret/.test(JSON.stringify([openingAsked, openingSent])))
+  t.ok('...and the import says so', await page.getByText(/Opening positions set on 1 account/).first().isVisible())
+  PAYOVER = 'Client,Amount\nAcme,5\n'
+  sent = {}; openingSent = null
+  await page.goto(`http://127.0.0.1:${PORT}/settings?tab=Data%20Import`, { waitUntil: 'domcontentloaded' })
+  await page.getByText('Client Account Summary').first().waitFor({ timeout: 20000 })
+  {
+    const pick = async (label, name, text) => page.locator('label', { hasText: label }).first()
+      .locator('input[type=file]').setInputFiles({ name, mimeType: 'text/csv', buffer: Buffer.from(text) })
+    await pick('Client Account Summary', 'accounts.csv', ACCOUNTS)
+    await pick('Payments', 'payments.csv', PAYMENTS)
+    await pick('Actions performed per Client', 'actions.csv', ACTIONS)
+    await pick('Interest per Period', 'interest.csv', INTEREST)
+    await pick('Payover Details Report', 'wrong.csv', PAYOVER)
+    await page.getByRole('button', { name: /Read the exports/ }).first().click()
+    t.ok('a different file in that box is refused before anything is planned',
+      await page.getByText(/chosen as the Payover Details Report is not that report/).first().waitFor({ timeout: 15000 }).then(() => true, () => false))
+  }
+  PAYOVER = null
   await context.close()
 } catch (e) {
   t.ok(`the run finished without throwing (${String(e).split('\n')[0].slice(0, 160)})`, false)

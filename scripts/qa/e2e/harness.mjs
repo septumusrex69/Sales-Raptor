@@ -206,10 +206,11 @@ export async function stubSupabase(page, handlers, seen) {
  * the browser remembers that skin, exactly as a person's would. Without it a page wears the firm's default, which
  * moved from Raptor to Africa on 29 Oct (S16) -- and a test that relied on the default stopped meaning what it said.
  */
-export async function signedInPage(browser, profile, handlers, seen, { now = null, timezone = null, skin = null } = {}) {
+export async function signedInPage(browser, profile, handlers, seen, { now = null, timezone = null, skin = null, hasTouch = false } = {}) {
   const context = await browser.newContext({
     viewport: { width: 1440, height: 1000 },
     ...(timezone ? { timezoneId: timezone } : {}),
+    ...(hasTouch ? { hasTouch: true } : {}),
   })
   const page = await context.newPage()
   await stubSupabase(page, handlers, seen)

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { CheckCircle2, ChevronLeft, ChevronRight, Wand2 } from 'lucide-react'
 import { useAuth } from '../store/AuthContext'
-import { approveMonth, fetchMonthRows, prepareMonth } from '../lib/portalMonth'
+import { approveMonth, fetchMonthRows, prepareMonth, rejectAndReplace } from '../lib/portalMonth'
 import { supabase } from '../lib/supabase'
 import { clockNow } from '../lib/clock'
 import {
@@ -127,7 +127,12 @@ export default function PortalLooksPage() {
       {loading ? <p className="text-sm text-slate-400">Reading the month…</p> : (
         <div className="grid gap-4">
           {days.map((d) => (
-            <DayCard key={d} day={d} row={rows[d] ?? null} isToday={d === today} canEdit={canEdit} onSave={save} />
+            <DayCard key={d} day={d} row={rows[d] ?? null} isToday={d === today} canEdit={canEdit} onSave={save}
+              onReject={async () => {
+                setError(null)
+                try { const next = await rejectAndReplace(d, currentUser?.id ?? null); setRows((r) => ({ ...r, [d]: next })) }
+                catch (e) { setError(e instanceof Error ? e.message : String(e)) }
+              }} />
           ))}
         </div>
       )}
@@ -135,12 +140,14 @@ export default function PortalLooksPage() {
   )
 }
 
-function DayCard({ day, row, isToday, canEdit, onSave }: {
+function DayCard({ day, row, isToday, canEdit, onSave, onReject }: {
   day: string
   row: DayLookRow | null
   isToday: boolean
   canEdit: boolean
   onSave: (row: DayLookRow, approve: boolean | null) => Promise<void>
+  /* Turn this photograph down for good and take a fresh one, unapproved (Stephan, 2 Dec). */
+  onReject: () => Promise<void>
 }) {
   const [draft, setDraft] = useState<DayLookRow>(row ?? draftRowFor(day))
   useEffect(() => { setDraft(row ?? draftRowFor(day)) }, [row, day])
@@ -216,6 +223,10 @@ function DayCard({ day, row, isToday, canEdit, onSave }: {
             )}
             {changed && (
               <button type="button" onClick={() => void onSave(draft, null)} className="rounded-md px-3 py-1.5 border border-slate-200 hover:bg-slate-50">Save without approving</button>
+            )}
+            {row && (
+              <button type="button" onClick={() => void onReject()} data-testid="portal-look-reject"
+                className="rounded-md px-3 py-1.5 border border-negative-100 text-negative-700 hover:bg-negative-50">Not this one — find another</button>
             )}
             {!isApproved && (
               <button type="button" onClick={() => void onSave(draft, true)} data-testid="portal-look-approve"

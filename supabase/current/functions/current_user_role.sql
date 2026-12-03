@@ -1,4 +1,4 @@
--- LIVE on staging (kvkajxpremantdkhmjvb), taken 2026-12-02 with pg_get_functiondef. GENERATED: do not edit.
+-- LIVE on staging (kvkajxpremantdkhmjvb), as pg_get_functiondef gives it. GENERATED: do not edit.
 -- To change it, write a migration, apply it, mirror it into supabase/schema.sql, and run
 -- scripts/db-snapshot/snapshot.sh again.
 
@@ -9,5 +9,5 @@ CREATE OR REPLACE FUNCTION public.current_user_role()
  STABLE SECURITY DEFINER
  SET search_path TO 'public'
 AS $function$
-  select role from public.profiles where id = auth.uid();
+  select role from public.profiles where id = auth.uid() and status is distinct from 'Inactive';
 $function$;

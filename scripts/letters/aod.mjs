@@ -52,7 +52,7 @@ export function aod(kind) {
 
     H(1, 'ACKNOWLEDGEMENT OF DEBT'),
     P('Repayment agreement with consent to judgment'),
-    P(`between {{client_name}}, the creditor identified in item 1 of Part A (the “Creditor”), represented by {{firm_name}}, its duly authorised agent, and the debtor identified in item 3 of Part A (the “Debtor”).`),
+    P(`between {{client_name}}, the creditor identified in item 1 of Part A (the “Creditor”), represented by {{firm_name}}, its representative, and the debtor identified in item 3 of Part A (the “Debtor”).`),
 
     { kind: 'table', borders: 'all', headerRow: true, widths: [25, 25, 25, 25], keepTogether: true, rows: [
       [{ spans: [T('STEP 1', true)] }, { spans: [T('STEP 2', true)] }, { spans: [T('STEP 3', true)] }, { spans: [T('STEP 4', true)] }],
@@ -78,7 +78,7 @@ export function aod(kind) {
     H(2, 'PART A — AGREEMENT PARTICULARS'),
     { kind: 'table', borders: 'all', headerRow: true, widths: [6, 26, 68], rows: [
       [{ spans: [T('ITEM', true)] }, { spans: [T('DESCRIPTION', true)] }, { spans: [T('PARTICULARS', true)] }],
-      item(1, 'Creditor', '{{client_name}}, represented by {{firm_name}} ({{firm_council_number}}) as its duly authorised agent for the collection of this debt.'),
+      item(1, 'Creditor', '{{client_name}}, represented by {{firm_name}} ({{firm_council_number}}) as its representative for the collection of this debt.'),
       item(2, 'Creditor domicilium and notices', 'Care of {{firm_name}}, {{firm_address}}. Email: {{firm_email}}'),
       item(3, 'Debtor', `{{debtor_name}}. ${idLine}. Domicilium: {{debtor_address}}`),
       item(4, 'Sureties', 'Not applicable unless named here. The Debtor is liable for the Debt.'),

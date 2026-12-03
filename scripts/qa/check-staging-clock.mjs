@@ -117,6 +117,9 @@ check('only the named audit and real-world functions read the real clock', still
      an email was delivered or opened is the real world's (marketing_record_event). */
   'marketing_claim_prospect', 'marketing_claim_sends', 'marketing_preferences_stamp', 'marketing_record_event',
   'marketing_record_results', 'marketing_sender_today',
+  /* profile_status_locks_sign_in (Raptor H22): the ban is read by the auth server against the REAL time, so a
+     staging clock standing in July must not date it. */
+  'profile_status_locks_sign_in',
   'protect_approved_handover_draft', 'protect_approved_handover_draft_row',
   'protect_swordfish_import_run',
   /* purge_closed_request_files (S12): files are emptied 30 REAL days after a request closed -- storage
@@ -283,10 +286,11 @@ check('no other file reads the machine\'s clock', offenders, [])
    claim, and the Mail page's own row while the write is on its way. Stamped on the real clock exactly as
    read_at beside it is: mail arrives and is dealt with in real time, not on staging's day.
    58 since 8 Nov (S19): conversation mode's row for a message opened from the trail is marked read on the real
-   clock while markMailRead is on its way -- the same stamp toggleTo gives any message it opens. */
+   clock while markMailRead is on its way -- the same stamp toggleTo gives any message it opens.
+   59 since 3 Dec (Raptor H22): staleChunk.ts's reloadUnderWay, the same real 30 seconds its reload guard measures. */
 const realReads = [...ALLOWED].filter((f) => f !== 'src/lib/clock.ts')
   .reduce((n, f) => n + (stripTs(read(f)).match(/new Date\(\)|Date\.now\(\)/g) ?? []).length, 0)
-check('...and the allowed files keep exactly their real-world reads', realReads, 58)
+check('...and the allowed files keep exactly their real-world reads', realReads, 59)
 
 /* ---------- 7. the arithmetic ---------- */
 

@@ -267,8 +267,24 @@ ok('...and of the fees, before the floor at nought',
   && balances.indexOf('costs := costs - coalesce(v_acct.swordfish_costs_taken, 0);') < balances.lastIndexOf('costs := greatest(0, costs);'))
 ok('fees Swordfish collected hold their place under the in duplum ceiling',
   /v_costs_taken := v_costs_taken \+ coalesce\(v_acct\.swordfish_costs_taken, 0\);/.test(lastFn('open_interest')))
-ok('...and count as already settled when a payment\'s fees are shared out',
-  /v_costs_taken := v_costs_taken \+ coalesce\(v_acct\.swordfish_costs_taken, 0\);/.test(allocate))
+ok('...and count as already settled when a payment\'s fees are shared out, less the receipt fees no row holds',
+  /greatest\(coalesce\(v_acct\.swordfish_costs_taken, 0\) - coalesce\(v_acct\.swordfish_receipt_fees, 0\), 0\)/.test(allocate))
+/* THE RECEIPT FEES SWORDFISH CHARGED ARE FEES TOO (2 Dec). "Legal Fee Retained" includes the receipt fees Swordfish
+   collected, and a Swordfish payment has no item 9 row -- so they are added to the fees, before the in duplum ceiling. */
+ok('the receipt fees Swordfish charged are added to the fees before the ceiling',
+  balances.indexOf('costs := costs + coalesce(v_acct.swordfish_receipt_fees, 0);') > 0
+  && balances.indexOf('costs := costs + coalesce(v_acct.swordfish_receipt_fees, 0);') < balances.indexOf('costs := least(costs, public.in_duplum_cost_room('))
+{
+  const taken = lastFn('set_swordfish_opening_taken')
+  ok('set_swordfish_opening_taken is in the schema', taken.length > 1200)
+  ok('...it prices Swordfish\'s receipt fees as account_movements does',
+    /p\.receipt_fee_legacy is not null then round\(p\.receipt_fee_legacy \* \(1 \+ coalesce\(v_vat, 0\.15\)\), 2\)/.test(taken)
+    && /else public\.receipt_fee_incl_vat\(p\.amount, \(p\.received_at at time zone 'Africa\/Johannesburg'\)::date\)/.test(taken))
+  ok('...capital outstanding is what was handed over less what went to the client',
+    /capital_outstanding = greatest\(round\(coalesce\(capital_handed_over, 0\) - p_capital_paid, 2\), 0\)/.test(taken))
+  ok('...and it hands back what Raptor holds, to be held against the report', /swordfish_payments := v_n; swordfish_paid := v_paid;/.test(taken))
+  ok('...refused once Raptor has split a payment on the account', /Raptor has already split a payment on this account/.test(taken))
+}
 {
   const opening = lastFn('set_swordfish_opening')
   ok('set_swordfish_opening is in the schema', opening.length > 800)
@@ -455,6 +471,23 @@ ok('the exception queue is a view', /create or replace view public\.finance_exce
 for (const kind of ['needs_rate', 'excess_credit', 'closed_account']) {
   ok(`...and reports ${kind}`,
     new RegExp(`'${kind}'`).test(sql.slice(sql.lastIndexOf('create or replace view public.finance_exceptions as'))))
+}
+
+/* ---- A FEE'S DAY IS THE FIRM'S (Raptor H22, 3 Dec) ----
+   date(incurred_at) is the UTC day: a fee raised at 00:30 the day after a payment took that payment's whole receipt
+   fee on staging (R0.00 where R92.00 was due), rolled back. */
+{
+  const fs_ = lastFn('fee_split')
+  const ps_ = lastFn('payment_split')
+  ok('fee_split and payment_split are defined', fs_.length > 500 && ps_.length > 500)
+  ok('...neither reads a fee\'s UTC day', !/date\([a-z]\.incurred_at\)/.test(fs_) && !/date\([a-z]\.incurred_at\)/.test(ps_))
+  ok('fee_split orders fees on the Johannesburg day', (fs_.match(/\(\w\.incurred_at at time zone 'Africa\/Johannesburg'\)::date/g) ?? []).length === 2)
+  ok('...and dates the new receipt fee at the firm\'s midnight', /::timestamp at time zone 'Africa\/Johannesburg'\),/.test(fs_))
+  ok('payment_split measures the room on the same day', /and \(f\.incurred_at at time zone 'Africa\/Johannesburg'\)::date <= p_day/.test(ps_))
+  const revokes = sql.lastIndexOf('revoke execute on function public.fee_split(')
+  const grants = sql.lastIndexOf('grant execute on function public.fee_split(')
+  ok('fee_split is not open to every login: the last word on it is the revoke', revokes > 0 && revokes > grants
+    && /from public, anon, authenticated;/.test(sql.slice(revokes, sql.indexOf(';', revokes) + 1)))
 }
 
 console.log(`\ncheck-finance-engine: ${pass} passed, ${failures.length} failed`)

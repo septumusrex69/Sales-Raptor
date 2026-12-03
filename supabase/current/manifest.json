@@ -1,7 +1,7 @@
 {
  "deployment": "staging",
  "project": "kvkajxpremantdkhmjvb",
- "taken": "2026-12-02",
+ "taken": "2026-12-03",
  "functions": [
   {
    "name": "account_charge_basis",
@@ -42,6 +42,11 @@
    "name": "account_movements",
    "args": "p_account uuid, p_exclude_payment uuid",
    "md5": "c0bf8c4d88f7e3e80fc4c87cc02d778b"
+  },
+  {
+   "name": "account_nothing_happened",
+   "args": "p_account uuid",
+   "md5": "fa7c98ec082b331681c22a1ac72d31e6"
   },
   {
    "name": "account_query_stage_log",
@@ -106,7 +111,7 @@
   {
    "name": "allocate_payment",
    "args": "p_payment_id uuid",
-   "md5": "f5d57a9056763fd8556e5eb5ee9e13e1"
+   "md5": "cc5774eb8eb5666febe8974f3af728f2"
   },
   {
    "name": "allocate_payment_on_insert",
@@ -309,6 +314,11 @@
    "md5": "d7a3443da780619b44d04afe95ab06d8"
   },
   {
+   "name": "cancel_client_invoice",
+   "args": "p_quote uuid, p_reason text",
+   "md5": "44516943f3b1c338a2198bff3a5ad64a"
+  },
+  {
    "name": "cancel_restatement",
    "args": "p_id uuid, p_reason text",
    "md5": "07b87896f672802a5fc8da07e5b5e765"
@@ -364,9 +374,14 @@
    "md5": "ce31e563a7642a39c18476f0ca4cb2ce"
   },
   {
+   "name": "claim_demand_letter",
+   "args": "p_company uuid, p_debtor text, p_reference text",
+   "md5": "a39695584184139bbacf553e602e2660"
+  },
+  {
    "name": "clear_staging",
    "args": "p_start date, p_confirm text",
-   "md5": "77939601c558cf4b47ae9437806f9482"
+   "md5": "c01d5ee9d8eb5a82cdb4582108c0ccf6"
   },
   {
    "name": "clerk_commission_carried_stamp",
@@ -454,6 +469,11 @@
    "md5": "3d55161636cd4df56c11701fe4949dfa"
   },
   {
+   "name": "client_quotes_list",
+   "args": "p_company uuid",
+   "md5": "bf70792a8ab2fe24dac49999944a0723"
+  },
+  {
    "name": "client_run_paid",
    "args": "p_run uuid",
    "md5": "e104e4aca16ef1406d223db135cdb6ee"
@@ -496,7 +516,7 @@
   {
    "name": "closed_account_after_reversal",
    "args": "p_account uuid, p_put_back boolean, p_reason text",
-   "md5": "2e92f8c7b3aed3eea72acdf032f360e9"
+   "md5": "37d1eca0f10afdf552db45be023372f0"
   },
   {
    "name": "collections_by_payover",
@@ -539,6 +559,11 @@
    "md5": "b0f55b13f7b568c5510bfca0b7987739"
   },
   {
+   "name": "companies_money_guard",
+   "args": "",
+   "md5": "ec4c906f687e4fe2689edcdcbad21e56"
+  },
+  {
    "name": "company_intake_by_day",
    "args": "p_from date, p_to date",
    "md5": "3a9bc8e2bb5734e8ae4a2c9814cdf4d4"
@@ -556,12 +581,17 @@
   {
    "name": "current_user_role",
    "args": "",
-   "md5": "dfb8941a144a55ee5a9a0206224d3e7d"
+   "md5": "bf416d5ddd2363383a102f1db084efda"
   },
   {
    "name": "debtor_accounts_desk_guard",
    "args": "",
    "md5": "eb29ed54fd82290ebb6847612cac4218"
+  },
+  {
+   "name": "debtor_accounts_money_guard",
+   "args": "",
+   "md5": "6e7b0bcc0870d28d075ad40397c6bc41"
   },
   {
    "name": "debtor_full_name",
@@ -582,6 +612,11 @@
    "name": "decide_client_handover",
    "args": "p_submission uuid, p_status text, p_handover uuid, p_reason text",
    "md5": "b88511d5aa83fb701ae084632d2b6bec"
+  },
+  {
+   "name": "demand_letters_paid",
+   "args": "p_company uuid",
+   "md5": "2675211199e61fc6baba69f9ffceb8ad"
   },
   {
    "name": "department_head_is_member",
@@ -611,7 +646,7 @@
   {
    "name": "dispose_excess_credit",
    "args": "p_allocation uuid, p_disposal text, p_reason text, p_payable_to text, p_move_to uuid",
-   "md5": "42bfd8cd7edb9cf0b86b77c2dd488ddb"
+   "md5": "04bb60b7a566c79973e4312e3d4abe3d"
   },
   {
    "name": "dispute_says_what_it_is_about",
@@ -621,7 +656,7 @@
   {
    "name": "draw_from_trust",
    "args": "p_amount numeric, p_reference text, p_company uuid",
-   "md5": "e54c3ee3a38b0d884fddbbfd10d81eaf"
+   "md5": "6763dfc48c7aceccfdba0e0d024049ed"
   },
   {
    "name": "duty_capabilities",
@@ -646,7 +681,7 @@
   {
    "name": "engine_balances",
    "args": "p_account uuid, p_exclude_payment uuid, p_interest_pending numeric",
-   "md5": "762643031eedb9a5c81868788299c26d"
+   "md5": "22a882f52d1ee35d1024d1ff0f654dc3"
   },
   {
    "name": "expected_from_promises",
@@ -656,7 +691,7 @@
   {
    "name": "fee_split",
    "args": "p_account uuid, p_exclude_payment uuid, p_new_fee_incl numeric, p_new_fee_day date, p_taken_before numeric, p_to_costs numeric, p_interest_pending numeric",
-   "md5": "640debc94474d377c782801d297f81ee"
+   "md5": "e8709ebae26d917618fcf2bcdfa88f60"
   },
   {
    "name": "fee_stands",
@@ -714,6 +749,11 @@
    "md5": "4cccbe07e18b0b22f15fe349db7ff048"
   },
   {
+   "name": "freeze_pauses_workflows",
+   "args": "",
+   "md5": "712cb6ad3e80f018de4d48de5eb511a2"
+  },
+  {
    "name": "global_search",
    "args": "p_q text, p_limit integer",
    "md5": "54ddb1bf1a6e1bb8188519476c24b177"
@@ -726,7 +766,7 @@
   {
    "name": "has_capability",
    "args": "p_capability text",
-   "md5": "b1faa28ba0be5f381bd9933300305eec"
+   "md5": "84eff7ca5692deb946709294d1e8855f"
   },
   {
    "name": "hold_account",
@@ -757,6 +797,11 @@
    "name": "is_staging_database",
    "args": "",
    "md5": "8fa96c484a0d125d861d5c45e059a384"
+  },
+  {
+   "name": "issue_client_invoice",
+   "args": "p_quote uuid",
+   "md5": "9018581d0f461511634296aac6b26247"
   },
   {
    "name": "leads_stamp_status_change",
@@ -979,6 +1024,11 @@
    "md5": "6a069cb0adefb4fd53411e3cb2f6e4fe"
   },
   {
+   "name": "next_document_number",
+   "args": "p_series text",
+   "md5": "a8bc90736117d946a7d40ca50e351316"
+  },
+  {
    "name": "notification_kind",
    "args": "p_type text",
    "md5": "7d4481f6a02318c8739c5df8dd756ffc"
@@ -1041,7 +1091,7 @@
   {
    "name": "payment_split",
    "args": "p_account uuid, p_day date, p_exclude_payment uuid, p_payment numeric, p_interest numeric, p_costs numeric, p_capital numeric, p_vat numeric, p_fee_rate numeric, p_fee_cap_excl numeric, p_interest_pending numeric",
-   "md5": "a6348914eb4c65f986d911b9241f4040"
+   "md5": "60516eb953cc1248a0f3ee72154a5fc2"
   },
   {
    "name": "payments_awaiting_approval",
@@ -1176,7 +1226,7 @@
   {
    "name": "place_bank_line",
    "args": "p_line uuid, p_account uuid",
-   "md5": "400758990a7fe68c9b13f75e84c4f3fe"
+   "md5": "8d1b213fa23cf872e492999bcbb60cb3"
   },
   {
    "name": "portal_book",
@@ -1216,7 +1266,7 @@
   {
    "name": "preview_allocation",
    "args": "p_account uuid, p_amount numeric, p_paid_to_client boolean, p_as_at date, p_exclude_payment uuid",
-   "md5": "7e98bc565f2985bf10ab54495748f856"
+   "md5": "7d9853d7db2dcbc80cef7a32257ca356"
   },
   {
    "name": "profile_has_finance",
@@ -1227,6 +1277,11 @@
    "name": "profile_start_date_history",
    "args": "",
    "md5": "d682085b99cd08ad11ce07166b1857ec"
+  },
+  {
+   "name": "profile_status_locks_sign_in",
+   "args": "",
+   "md5": "9b9964f52d131089a833b0370340c3b1"
   },
   {
    "name": "profile_team_department",
@@ -1561,7 +1616,7 @@
   {
    "name": "restatement_compute",
    "args": "p_payment uuid",
-   "md5": "d683fc9812b46807b7b04cdf6ced0516"
+   "md5": "90ed52567fa479b88691487c820fed20"
   },
   {
    "name": "restatement_figures",
@@ -1581,12 +1636,12 @@
   {
    "name": "return_parked_credit",
    "args": "p_allocation uuid, p_reason text",
-   "md5": "0918ac87176b2a639e21c11165fbe6ea"
+   "md5": "6924ad804eba5d9bfd4e8196c36cc5da"
   },
   {
    "name": "reverse_payment",
    "args": "p_payment uuid, p_reason text",
-   "md5": "a1ae3987451e59195d2aee2560ea4cfb"
+   "md5": "68a63bc4f912c1633ed6562fc99be7eb"
   },
   {
    "name": "reverse_payment_allocation",
@@ -1611,7 +1666,7 @@
   {
    "name": "role_capabilities",
    "args": "p_role text",
-   "md5": "a1456d0306a8e1ca6292dd507bacdc04"
+   "md5": "ac5cddceaa3679d32a330e8e42033593"
   },
   {
    "name": "role_department",
@@ -1659,6 +1714,11 @@
    "md5": "69bd4494a7549471cbb500693af58024"
   },
   {
+   "name": "save_client_quote",
+   "args": "p_quote uuid, p_company uuid, p_valid_until date, p_notes text, p_lines jsonb",
+   "md5": "b8f39a0f6669e8a3a35b376b3469ba19"
+  },
+  {
    "name": "section_129_version",
    "args": "",
    "md5": "c624c8ac2122e6f6cf23afcb07f943b0"
@@ -1667,6 +1727,16 @@
    "name": "set_client_arrangement",
    "args": "p_company uuid, p_instalment numeric, p_first_due date, p_instalments integer, p_note text",
    "md5": "b5bbde242185001937ec14a4f173e70c"
+  },
+  {
+   "name": "set_client_quote_status",
+   "args": "p_quote uuid, p_status text",
+   "md5": "24ec8511e2cad0daf92edb58ae8728f1"
+  },
+  {
+   "name": "set_document_series",
+   "args": "p_series text, p_prefix text, p_next integer, p_width integer",
+   "md5": "b47e77901e8d7cbb5664056948fac2de"
   },
   {
    "name": "set_draft_row_value",
@@ -1691,7 +1761,17 @@
   {
    "name": "set_swordfish_opening",
    "args": "p_account uuid, p_interest_left numeric, p_costs_left numeric, p_capital_left numeric, p_as_at date",
-   "md5": "3790eb8e047d4e3fa2adbf157fd96400"
+   "md5": "eaaf1114ce9dcd3c436f39c2b1f79ec0"
+  },
+  {
+   "name": "set_swordfish_opening_taken",
+   "args": "p_account uuid, p_interest_taken numeric, p_fees_taken numeric, p_capital_paid numeric, p_as_at date",
+   "md5": "88a7d6c3124f7946c85e03107bd9d49a"
+  },
+  {
+   "name": "set_swordfish_openings",
+   "args": "p_rows jsonb, p_as_at date",
+   "md5": "8bf3c515a110a81732b3a9c18a35121f"
   },
   {
    "name": "set_trust_opening_balance",
@@ -1774,6 +1854,11 @@
    "md5": "32fffb18e485fe28f29054916727726f"
   },
   {
+   "name": "signing_request_guard",
+   "args": "",
+   "md5": "d054a8019cdbd21c88e15414117a3487"
+  },
+  {
    "name": "signing_sign",
    "args": "p_token text, p_signature text, p_initials text, p_name text, p_agent text",
    "md5": "756e58bd06132a96aa53540933c10ac4"
@@ -1786,7 +1871,7 @@
   {
    "name": "split_bank_line",
    "args": "p_line uuid, p_parts jsonb",
-   "md5": "f0ed41abcedd28500cf57af20d80b193"
+   "md5": "d3e0c2243ff0c280e3c848cc423ae340"
   },
   {
    "name": "staging_clock_guard",
@@ -1849,6 +1934,11 @@
    "md5": "6cc4f22fbd2cff931784f90be852933d"
   },
   {
+   "name": "swordfish_opening_candidates",
+   "args": "p_refs text[], p_as_at date",
+   "md5": "1b9760f3b2d678a2806cd6e2e14da1f4"
+  },
+  {
    "name": "swordfish_remitted_leaks",
    "args": "",
    "md5": "34efdc83c46a7af7752718b59cbf3ff8"
@@ -1861,7 +1951,7 @@
   {
    "name": "take_parked_credit",
    "args": "p_allocation uuid, p_reason text",
-   "md5": "0cbca1dd1e23681aa18d30585e703a6a"
+   "md5": "b8514abafac41ea61500e58a3fafb132"
   },
   {
    "name": "team_department_moves_members",

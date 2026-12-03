@@ -169,6 +169,8 @@ check('the ones marked as enforced are the ones the database really checks',
     'marketing.send',
     /* 22 Oct: every People table's policies and both pay functions ask for it. */
     'people.pay',
+    /* Raptor H22: every quote and invoice function asks it. */
+    'quotes.raise',
     /* 23 Oct: leave_visible() and may_record_leave() ask for it, and leave_records' policies ask them. */
     'people.leave',
     /* 23 Oct: may_load_accounts() asks for it, and the insert policies on handovers, handover_drafts,

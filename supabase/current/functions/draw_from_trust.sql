@@ -1,4 +1,4 @@
--- LIVE on staging (kvkajxpremantdkhmjvb), taken 2026-12-02 with pg_get_functiondef. GENERATED: do not edit.
+-- LIVE on staging (kvkajxpremantdkhmjvb), as pg_get_functiondef gives it. GENERATED: do not edit.
 -- To change it, write a migration, apply it, mirror it into supabase/schema.sql, and run
 -- scripts/db-snapshot/snapshot.sh again.
 
@@ -31,6 +31,9 @@ begin
   -- THE FIRM DRAWS ONLY WHAT IS ITS OWN AND WHOSE CLIENT HAS BEEN PAID (10 Oct) -- see
   -- firm_trust_split. Drawing more is a trust shortfall, refused here rather than found at a
   -- reconciliation three weeks later.
+  /* ONE DRAWING AT A TIME (Raptor H22, finance review). Two measured at the same moment each fitted inside what the
+     firm may draw and together did not: a trust shortfall made of two honest transfers. */
+  perform pg_advisory_xact_lock(hashtextextended('trust_drawing', 0));
   select s.held, s.drawable into v_held, v_drawable from public.firm_trust_split(p_company) s;
   if p_amount > coalesce(v_drawable, 0) then
     if p_amount <= coalesce(v_held, 0) then

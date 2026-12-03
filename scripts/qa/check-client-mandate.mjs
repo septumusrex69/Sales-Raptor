@@ -193,6 +193,24 @@ ok('the import does not also demand the file be uploaded',
 ok('...while the card does say when the paper is missing',
   /signed && !hasMandateDoc/.test(card))
 
+/*
+ * FILED BUT NOT DATED IS SAID AS THAT (Raptor H22, Stephan, 3 Dec: "it said that no mandate has been
+ * uploaded, but we uploaded a mandate"). The gate above stays the date; what changed is that nobody is
+ * left to work that out. Filing a mandate for a client with no date opens the date box, and never saves
+ * a date for them.
+ */
+ok('filing a mandate with no date on record opens the date box',
+  /if \(kind === MANDATE_KIND && !signed && canEdit\) \{[\s\S]{0,260}setEditing\(true\)/.test(card))
+ok('...and does not save a date nobody confirmed',
+  !/if \(kind === MANDATE_KIND && !signed && canEdit\) \{[\s\S]{0,260}(mandateSignedAt|save\()/.test(card))
+ok('...and says what it is waiting for', /mandate-date-asked/.test(card) && /The mandate is filed\. Now confirm the date it was signed/.test(card))
+ok('the card tells a filed, undated mandate apart from none',
+  /The mandate is filed, but the date it was signed is not recorded/.test(card))
+ok('...and so does attention required',
+  /hasMandateDoc\s*\?\s*\{ key: 'no-mandate'[\s\S]{0,80}Mandate filed, date not recorded/.test(stripped('src/components/companies/ClientAttentionCard.tsx')))
+ok('the import says it goes by the date, not the document',
+  /noMandate && \([\s\S]{0,200}goes by the date the mandate was signed/.test(importCard))
+
 /* ---------------- and the add form says where "later" is ---------------- */
 
 /*

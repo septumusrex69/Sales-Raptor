@@ -812,6 +812,12 @@ export function HandoverImportCard({ forCompanyId, submissionId }: {
           <Link to={clientTermsLink(client!.id)} className="font-medium underline">
             Open {client?.name}'s commission and mandate
           </Link>, then come back.
+          {/* WHAT "ON RECORD" MEANS, said here (Raptor H22). The firm's testers filed a document as the
+              mandate and were still refused, and read this as the upload having failed. The gate is the
+              DATE, and this screen does not look at the documents at all. */}
+          {noMandate && (
+            <span data-testid="client-terms-date"> Raptor goes by the date the mandate was signed: filing the document alone does not record it.</span>
+          )}
         </p>
       )}
 
