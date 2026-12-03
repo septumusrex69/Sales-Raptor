@@ -74,8 +74,11 @@ this, we're going to look at the rest of the letters."
   Balsak (LFT0001) and it "came out as the old section 129". **Every statutory sentence is the old notice's word for
   word**; only the layout moved. Three pages: page 3 opens on How to pay (hard break, bank table kept together).
   Arial/Helvetica now, not Charter -- the format he chose for all letters. Staging templates updated and md5-verified
-  (individual 8ce9d095..., company 583729e0...). **Production NOT updated** (it still has the old one, as does the
-  letter of demand). The company version was made on staging by another session earlier on 3 Dec; it is now in the
+  (individual 8ce9d095..., company 583729e0...). **Production: ADDED on Stephan's word, 3 Dec** -- it had neither
+  section 129 nor the letter of demand at all, so the three rows were copied from staging (same ids, md5 verified:
+  demand 4f063c52..., s129 company 583729e0..., individual 8ce9d095...). Production has NO section 129 or Handover
+  workflow (only Paid-up and the four settlement ones active; Pre-legal collections is a draft), so nothing sends
+  them automatically there yet; nor the covering emails/SMSs (templates: staging 190, production 102). The company version was made on staging by another session earlier on 3 Dec; it is now in the
   build and `attachments.json`.
 - **Who may quote**: new tick `quotes.raise` -- Administrator, Sales Manager, Sales Representative, Liaison Manager,
   Liaison (his words). In both role lists. Cancelling an invoice still needs business.view. People without a money
