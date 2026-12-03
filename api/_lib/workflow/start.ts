@@ -1,4 +1,5 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node'
+import { sendToOptions } from '../../../src/lib/sendTo.js'
 import { adminClient, requireCaller } from '../auth.js'
 import { firmClock } from './clock.js'
 import { planUnplannedRuns } from './plan.js'
@@ -64,7 +65,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return
   }
 
-  const { accountId, versionId } = (req.body ?? {}) as { accountId?: string; versionId?: string }
+  const { accountId, versionId, emailTo } = (req.body ?? {}) as { accountId?: string; versionId?: string; emailTo?: unknown }
   if (!accountId || !versionId) {
     res.status(400).json({ error: 'Say which account, and which workflow.' })
     return
@@ -210,8 +211,28 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
    */
   /* The firm's day as the database keeps it -- the staging clock's, on staging (prompt 10). */
   const { today, now } = await firmClock(admin)
+  /*
+   * WHO ITS EMAILS GO TO (Raptor H22): the addresses ticked on the press, kept only where they are live email
+   * addresses ON THIS ACCOUNT. The screen offers nothing else, and this is the half that makes that a rule: a
+   * statutory sequence goes to the debtor's addresses on the file, never to whatever a request body carried. Nothing
+   * sent, or nothing that matches, is NULL -- the primary alone, as before.
+   */
+  let chosenTo: string[] | null = null
+  if (Array.isArray(emailTo) && emailTo.length > 0) {
+    const { data: rows } = await admin.from('account_contacts')
+      .select('kind, value, is_primary, retired_at').eq('account_id', accountId)
+    const live = sendToOptions(((rows ?? []) as { kind: string; value: string | null; is_primary: boolean | null; retired_at: string | null }[])
+      .map((c) => ({ kind: c.kind, value: c.value, isPrimary: c.is_primary, retiredAt: c.retired_at })), 'company')
+    const wanted = new Set(emailTo.filter((a): a is string => typeof a === 'string').map((a) => a.trim().toLowerCase()))
+    const kept = live.filter((o) => wanted.has(o.address.toLowerCase())).map((o) => o.address)
+    if (kept.length !== wanted.size) {
+      res.status(400).json({ error: 'One of the chosen addresses is not a live email address on this account. Reload the account and choose again.' })
+      return
+    }
+    chosenTo = kept
+  }
   const { data: created, error: insertError } = await admin.from('workflow_runs')
-    .insert({ account_id: accountId, version_id: versionId, started_on: today, started_by: caller.id })
+    .insert({ account_id: accountId, version_id: versionId, started_on: today, started_by: caller.id, email_to: chosenTo })
     .select('id').single()
   if (insertError || !created) {
     res.status(500).json({ error: insertError?.message ?? 'The workflow could not be started.' })

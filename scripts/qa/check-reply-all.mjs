@@ -261,7 +261,8 @@ ok('...and it opens with the people who were on the original', /useState\(initia
  * correctly onto a message that leaves the building. The names were already in hand two fields up.
  */
 ok('...and it is the same picker as To',
-  /<RecipientField multiple value=\{cc\} onChange=\{setCc\} contextual=\{recipients\}/.test(composer))
+  /* Beside an account's checklist (Raptor H22) the file's addresses are ticked above rather than offered twice. */
+  /<RecipientField multiple value=\{cc\} onChange=\{setCc\} contextual=\{listed \? \[\] : recipients\}/.test(composer))
 /* Cleared to nothing, the message goes to the one recipient -- not to an empty Cc header. */
 ok('an emptied Cc box sends no Cc', /\.\.\.\(normaliseRecipients\(cc\) \? \{ cc: normaliseRecipients\(cc\) \} : \{\}\)/.test(composer))
 

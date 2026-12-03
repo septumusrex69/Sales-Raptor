@@ -69270,3 +69270,15 @@ begin
 
   return jsonb_build_object('accounts', v_accounts, 'clock', p_start);
 end $$;
+
+-- Raptor H22 (3 Dec): WHO A WORKFLOW'S EMAILS GO TO, CHOSEN WHEN IT IS STARTED.
+-- Stephan: "if you want to send a section 129 and there are multiple email addresses on the account ... ask you
+-- which email addresses you want to send this email." The runner sent every email step to the PRIMARY address
+-- alone. The addresses ticked on the start press are kept here and every email step of the run reads them, so the
+-- final notice, the listing notice and the summons go where the section 129 went. NULL is the primary alone --
+-- every run started before this, and every run that starts itself (allocation) with nobody there to choose.
+-- The runner keeps only addresses still live on the account (src/lib/sendTo.ts emailRecipients), so a retired
+-- address is never written to again on the strength of this list.
+alter table public.workflow_runs add column if not exists email_to text[];
+comment on column public.workflow_runs.email_to is
+  'The email addresses chosen when the run was started by hand (Raptor H22). Every email step goes to those still live on the account; NULL or none live = the primary address alone.';

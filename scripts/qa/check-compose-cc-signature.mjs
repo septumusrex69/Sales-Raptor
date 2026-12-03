@@ -71,7 +71,10 @@ ok('a colleague is never offered the X', /!s\.onRecord && !s\.colleague && \(/.t
 
 const compose = code('../../src/components/ComposeEmailModal.tsx')
 ok('the Cc line is the several-people box', /<RecipientField multiple value=\{cc\}/.test(compose))
-ok('...and both lines know the firm\'s people', (compose.match(/colleagues=\{colleagues\}/g) ?? []).length === 2)
+/* Every recipient box knows the firm's people -- To, Cc, and since Raptor H22 the box under an account's checklist. */
+ok('...and every recipient line knows the firm\'s people',
+  (compose.match(/colleagues=\{colleagues\}/g) ?? []).length === (compose.match(/<RecipientField\b/g) ?? []).length
+  && (compose.match(/<RecipientField\b/g) ?? []).length >= 2)
 ok('...the active ones, never the writer', /u\.status === 'Active' && !!u\.email && u\.id !== currentUser\?\.id/.test(compose))
 ok('Send names a Cc that is not an address', /const badCc = notAddresses\(cc\)/.test(compose)
   && compose.indexOf('const badCc') < compose.indexOf('setSubmitting(true)'))

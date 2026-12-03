@@ -67,6 +67,32 @@ this, we're going to look at the rest of the letters."
   `SIMPLIFIED` as it moves.
 - Checks: `check-letter-demand` (44), `e2e/letter-demand` (43), `check-letters`; qa --fast green (24 447), build clean.
 
+## "SEND TO": EVERY ADDRESS ON THE FILE, TICKED AT THE PRESS (Raptor · Handover 22, Stephan, 3 Dec)
+
+*"If you want to send a section 129 and there are multiple email addresses on the account ... can it immediately ask
+you which email addresses you want to send this email, from all the stuff that's loaded on?"* Shown the design: *"Put
+it in like this."* Before: an account email had one To address; a workflow emailed the **primary** only, every step.
+
+- **The rule is `src/lib/sendTo.ts`**, imported by the browser and the runner: live email addresses only (retired never),
+  primary ticked and nobody else; on an **individual** a contact with a person's name is **not the debtor** (never
+  ticked unasked, POPIA warning when ticked); on a company named people are the company's own. **One email to all
+  ticked = one item 1(a) fee.**
+- **Account email** (`ComposeEmailModal` `sendTo`): the To line is `SendToChecklist` + a box for somebody not on the
+  file. **Not on a forward or the settlement proposal to the client** (`composeToClient`) -- an empty client address
+  would otherwise fall back to ticking the debtor. Opened to an address not on the file, nothing is ticked. The Cc box
+  no longer offers the file's addresses (they are ticked above). `account_emails.debtor_address` keeps the **first**
+  address (the history reads it as one); the note lists all. Filed with who it actually went to, not who it opened to.
+- **Starting a workflow by hand** (`StartWorkflowAsk`): the same list where the account has 2+ addresses. Stored on
+  **`workflow_runs.email_to`** (staging, 3 Dec; mirrored); `start` keeps only live addresses on THIS account and refuses
+  anything else. **Every email step** reads the run's own row (`step.ts` `runToRes`, deliberately not added to the five
+  DueStep selects) and sends to those still live, else the primary. NULL = primary, so allocation-started runs and every
+  older run are unchanged. A re-issue (`ReissueNoticeModal`) passes none -> primary.
+- **Not done:** SMS to several numbers (each is a separate item 1(c) charge -- not asked to build); the reissue modal
+  does not ask. Production has neither the column nor the code.
+- Checks: `check-send-to` (48), `e2e/send-to` (13). Four older checks re-pinned to the new shapes (compose-cc-signature,
+  recipient-suggest, reply-all, workflow-transport). **Trap seen:** a fake iOS keyboard copied into a desktop e2e made
+  Send "do nothing" -- the dialog moved on focusout and the click landed on the form.
+
 ## A Cc TAPPED ON THE iPAD NOW LANDS (Raptor · Handover 22, Stephan, 3 Dec)
 
 *"If I want to send a section 129 and I want to CC someone ... it just doesn't put that email address in there if I

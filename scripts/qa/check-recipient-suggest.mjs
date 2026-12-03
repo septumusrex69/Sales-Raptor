@@ -244,7 +244,8 @@ ok('...only where nothing has been typed', /query\.trim\(\) === '' && shown\.len
 ok('an address the message already goes to is not offered',
   /for \(const t of taken \?\? \[\]\)/.test(field))
 const composer = read('src/components/ComposeEmailModal.tsx')
-ok('the Cc box knows what the To box holds', /taken=\{\[address\]\}/.test(composer))
+/* recipientList since Raptor H22: the To line can be several ticked addresses, and every one of them is taken. */
+ok('the Cc box knows what the To box holds', /taken=\{recipientList\(address\)\}/.test(composer))
 /* Every one on the Cc line, now that it holds several (S21). */
 ok('...and the To box knows what the Cc box holds', /taken=\{recipientList\(cc\)\}/.test(composer))
 /* IT HIDES A SUGGESTION AND NOTHING MORE: the box stays a text box, which is the thing it is for.

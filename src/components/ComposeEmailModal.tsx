@@ -9,6 +9,8 @@ import { fileSize } from '../lib/fileSize.ts'
 import { fetchLibrary } from '../lib/templateLibrary.ts'
 import { missingFieldsNote } from '../lib/messageTemplates'
 import { RecipientField } from './RecipientField'
+import { SendToChecklist } from './SendToChecklist'
+import { defaultSendTo, toLine, type SendToOption } from '../lib/sendTo.ts'
 import { DictateButton } from './ui/Dictate'
 import { DICTATION_LANGUAGES, storedLanguage } from '../lib/dictation'
 import { useAuth } from '../store/AuthContext'
@@ -54,6 +56,7 @@ interface Attached { filename: string; contentType: string; size: number; conten
 export function ComposeEmailModal({
   to,
   recipients,
+  sendTo,
   letterContext,
   initialSubject,
   initialBody,
@@ -86,6 +89,15 @@ export function ComposeEmailModal({
    * stop and create a contact record is how a CRM gets worked around instead of used.
    */
   recipients?: { email: string; label?: string }[]
+  /**
+   * EVERY EMAIL ADDRESS ON THE ACCOUNT, OFFERED AS A LIST TO TICK (Raptor H22), where this is an account's email.
+   *
+   * Stephan: "can it immediately ask you which email addresses you want to send this email, from all the stuff that's
+   * loaded on." Given, the To line is a checklist of the file's addresses -- the primary ticked, nobody else -- with a
+   * box under it for somebody not on the file; absent (the mailbox, a client, a deal), To is the one text box it was.
+   * Everybody ticked goes on the one email, so it is one item 1(a) fee. See src/lib/sendTo.ts.
+   */
+  sendTo?: SendToOption[]
   /**
    * What a letter would be merged against, where this message is about an account.
    *
@@ -223,7 +235,9 @@ export function ComposeEmailModal({
    * `emailMessageId` is the sent message's own Message-ID, so a reply can be threaded back.
    * `from` is the mailbox it actually left by, which decides where that reply will land.
    */
-  onSent: (subject: string, bodyText: string, emailMessageId?: string, from?: string, filedInSent?: boolean) => void
+  onSent: (subject: string, bodyText: string, emailMessageId?: string, from?: string, filedInSent?: boolean,
+    /** Who it actually went to, as sent -- the To line after any change in the box, not the address it opened with. */
+    sentTo?: string) => void
   /** The forwarded original is still being fetched (S15): the box opens at once and says so. */
   quotedLoading?: boolean
   /**
@@ -246,6 +260,19 @@ export function ComposeEmailModal({
     .filter((u) => u.status === 'Active' && !!u.email && u.id !== currentUser?.id)
     .map((u) => ({ email: u.email, name: u.name }))
   const [address, setAddress] = useState(to ?? recipients?.[0]?.email ?? '')
+  /* THE CHECKLIST'S TWO HALVES (Raptor H22): the file's addresses ticked, and anybody typed under them. `address`
+     stays the one string everything else reads (the draft, the title, the send), written from these two. */
+  const listed = !!sendTo && sendTo.length > 0
+  /* OPENED TO SOMEBODY NOT ON THE FILE (the client, a reply to their liaison), nothing is ticked and they are the box
+     under the list: the debtor is never added to a message that was opened for somebody else. Opened to nobody, or
+     to one of the file's own addresses, that address is ticked -- else the primary. */
+  const toOnFile = !to || (sendTo ?? []).some((o) => o.address.toLowerCase() === to.trim().toLowerCase())
+  const [chosen, setChosen] = useState<string[]>(() => (sendTo && toOnFile ? defaultSendTo(sendTo, to) : []))
+  const [extra, setExtra] = useState(() => (sendTo && !toOnFile ? (to ?? '') : ''))
+  useEffect(() => {
+    if (!listed) return
+    setAddress(toLine([...chosen, ...(extra.trim() ? [extra.trim()] : [])]))
+  }, [listed, chosen, extra])
   const [cc, setCc] = useState(initialCc ?? '')
   /*
    * Open on a reply-all, offered on everything else.
@@ -383,7 +410,15 @@ export function ComposeEmailModal({
   const touch = () => { touched.current = true }
   function restore(d: MailDraft) {
     touched.current = true
-    setAddress(d.to); setCc(d.cc); if (d.cc) setShowCc(true); setSubject(d.subject); setBody(d.body)
+    setAddress(d.to)
+    if (listed && sendTo) {
+      /* A restored draft's To line split back into what is on the file and what was typed. */
+      const parts = recipientList(d.to)
+      const onFile = new Set(sendTo.map((o) => o.address.toLowerCase()))
+      setChosen(sendTo.map((o) => o.address).filter((a) => parts.some((p) => p.toLowerCase() === a.toLowerCase())))
+      setExtra(parts.filter((p) => !onFile.has(p.toLowerCase())).join(', '))
+    }
+    setCc(d.cc); if (d.cc) setShowCc(true); setSubject(d.subject); setBody(d.body)
     if (d.quotedHtml && quoteRef.current) quoteRef.current.innerHTML = d.quotedHtml
     setWaiting(null)
   }
@@ -525,6 +560,12 @@ export function ComposeEmailModal({
     }
     /* EVERY ONE ON THE CC LINE IS AN ADDRESS (S21), named when it is not: half a name left in the box goes to a
        mail server as a recipient and comes back as a bounce on a notice somebody thought had gone. */
+    /* With the checklist the To line can be several people, and anything typed under it must be an address too. */
+    const badTo = listed ? notAddresses(address) : []
+    if (badTo.length > 0) {
+      setError(`“${badTo[0]}” is not an email address. Finish it or clear the box.`)
+      return
+    }
     const badCc = notAddresses(cc)
     if (badCc.length > 0) {
       setError(`${badCc.map((a) => `“${a}”`).join(', ')} on the Cc line ${badCc.length === 1 ? 'is not an email address' : 'are not email addresses'}. Finish ${badCc.length === 1 ? 'it' : 'them'} or take ${badCc.length === 1 ? 'it' : 'them'} off.`)
@@ -548,7 +589,7 @@ export function ComposeEmailModal({
     setError(null)
     try {
       const payload = JSON.stringify({
-          to: address.trim(),
+          to: listed ? normaliseRecipients(address) : address.trim(),
           /* Absent rather than empty, so a cleared box sends to the one recipient only. */
           /* Each address once, joined by ", " -- the box keeps a trailing comma while somebody types. */
           ...(normaliseRecipients(cc) ? { cc: normaliseRecipients(cc) } : {}),
@@ -609,7 +650,8 @@ export function ComposeEmailModal({
       }
       dropDraft(draftKey)
       onSent(`Email sent: ${subject.trim()}`, body.trim(), responseBody.messageId ?? undefined, responseBody.from ?? undefined,
-        responseBody.filedInSent === false ? false : undefined)
+        responseBody.filedInSent === false ? false : undefined,
+        listed ? normaliseRecipients(address) : address.trim())
       onClose()
     } catch {
       setError('Could not reach the server. Please try again.')
@@ -655,10 +697,22 @@ export function ComposeEmailModal({
             </span>
           </div>
         )}
-        <FormField label="To" required>
-          <RecipientField value={address} onChange={setAddress}
-            contextual={recipients} colleagues={colleagues} taken={recipientList(cc)} required autoFocus={!address} />
-        </FormField>
+        {listed && sendTo ? (
+          /* THE FILE'S ADDRESSES TO TICK, then a box for somebody who is not on it (Raptor H22). */
+          <FormField label="Send to" required>
+            <SendToChecklist options={sendTo} chosen={chosen} onChange={setChosen} />
+            <div className="mt-2">
+              <RecipientField value={extra} onChange={setExtra}
+                contextual={[]} colleagues={colleagues} taken={[...chosen, ...recipientList(cc)]} />
+              <p className="mt-1 text-xs text-slate-400">Someone not on the file. Their address is not saved to the account.</p>
+            </div>
+          </FormField>
+        ) : (
+          <FormField label="To" required>
+            <RecipientField value={address} onChange={setAddress}
+              contextual={recipients} colleagues={colleagues} taken={recipientList(cc)} required autoFocus={!address} />
+          </FormField>
+        )}
         {/*
           OPEN ON A REPLY-ALL, where it is pre-filled with the people who were on the original and
           the whole point is that somebody can take one of them OUT before sending. Offered
@@ -690,8 +744,10 @@ export function ComposeEmailModal({
               these same contacts, and offering it here as a Cc offers to send one notice twice.
             */}
             {/* SEVERAL PEOPLE (S21 · Raptor H19): each one chosen is a chip, and the box is for the next. */}
-            <RecipientField multiple value={cc} onChange={setCc} contextual={recipients} colleagues={colleagues}
-              taken={[address]} autoFocus={initialCc === undefined} />
+            {/* With the checklist the file's addresses are ticked above, not offered here: Cc is for people outside
+                the file (Raptor H22), and the To line may now be several people, every one of them taken. */}
+            <RecipientField multiple value={cc} onChange={setCc} contextual={listed ? [] : recipients} colleagues={colleagues}
+              taken={recipientList(address)} autoFocus={initialCc === undefined} />
           </FormField>
         ) : (
           <button type="button" onClick={() => setShowCc(true)}

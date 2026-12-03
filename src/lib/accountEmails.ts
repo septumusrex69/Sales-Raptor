@@ -360,6 +360,11 @@ export async function markRepliesUnread(ids: string[]): Promise<void> {
  * gap. The order inside matters less, but the charge comes first so the note can say what it
  * came to.
  */
+/** The first address of a To line that may hold several, joined by commas. */
+export function firstAddress(to: string): string {
+  return (to.split(/[,;]/).map((a) => a.trim()).find(Boolean)) ?? to.trim()
+}
+
 export async function recordSentEmail(input: {
   accountId: string
   to: string
@@ -399,7 +404,9 @@ export async function recordSentEmail(input: {
   const { error } = await supabase.from('account_emails').insert({
     account_id: input.accountId,
     direction: 'out',
-    debtor_address: input.to,
+    /* THE FIRST ADDRESS, where several were ticked (Raptor H22): debtor_address is ONE address -- the recipient
+       history and reply matching read it as one -- and the note below names everybody it went to. */
+    debtor_address: firstAddress(input.to),
     our_address: input.from,
     subject: input.subject,
     body: input.body,

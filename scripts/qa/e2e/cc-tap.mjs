@@ -223,12 +223,6 @@ const handlers = [
         verified_at: null, retired_at: null, retired_reason: null, notes: null,
         created_at: '2026-03-01T08:00:00Z',
       },
-      {
-        id: 'ct-3', account_id: ACCOUNT.id, kind: 'email', value: 'stefan@urbanhaus.test',
-        label: null, person_name: 'Stefan', person_role: null, is_primary: false,
-        verified_at: null, retired_at: null, retired_reason: null, notes: null,
-        created_at: '2026-03-02T08:00:00Z',
-      },
     ],
   })],
   [(u) => u.includes('/rpc/nav_counts'), () => ({ body: { mail: 0, tasks: 0, disputes: 0, diary: 0 } })],
@@ -266,9 +260,9 @@ try {
   const cc = boxes.nth(1)
   const options = modal.locator('ul[role="listbox"] li[role="option"]')
   const chips = modal.locator('[data-testid="recipient-chip"]')
-  /* The three ways somebody reaches the address: offered on an empty box (it is on the file), found by a few
-     letters, and typed out in full -- each then TAPPED, with the keyboard going down as the box loses focus. */
-  for (const typed of ['', 'stef', 'stefan@urbanhaus.test']) {
+  /* Somebody OUTSIDE the file, as a Cc is for since the account's own addresses became a checklist (Raptor H22): found
+     by a few letters, and typed out in full -- each then TAPPED, with the keyboard going down as the box loses focus. */
+  for (const typed of ['stef', 'stefan@urbanhaus.test']) {
     await cc.tap(); await cc.fill(typed); await page.waitForTimeout(300)
     const opt = options.filter({ hasText: 'stefan@urbanhaus.test' }).first()
     t.check(`"${typed}": the address is offered`, await opt.count(), 1)
