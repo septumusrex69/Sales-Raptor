@@ -1,7 +1,7 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react'
 import { useLocation } from 'react-router-dom'
 import { reportError } from '../lib/errorReporter'
-import { isStaleChunkError, reloadOnceForStaleChunk } from '../lib/staleChunk'
+import { isStaleChunkError, reloadOnceForStaleChunk, reloadUnderWay } from '../lib/staleChunk'
 
 /*
  * Without this, one bad record on one page blanks the whole app: React unmounts everything and
@@ -44,6 +44,8 @@ class Boundary extends Component<Props, State> {
 
   render() {
     if (!this.state.error) return this.props.children
+    /* Reloading onto the new version (staleChunk.reloadUnderWay): no red box for the moment in between. */
+    if (!isStaleChunkError(this.state.error) && reloadUnderWay()) return null
     /* Still here after the one reload: say what happened, in RouteError's words, and offer the button. */
     if (isStaleChunkError(this.state.error)) {
       return (

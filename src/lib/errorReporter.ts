@@ -12,6 +12,7 @@
  * already has the console open. Set VITE_REPORT_ERRORS_LOCALLY=1 to test the pipe end to end.
  */
 import { supabase } from './supabase'
+import { reloadUnderWay } from './staleChunk'
 
 const ENDPOINT = '/api/report-error'
 /** One bad loop must not become a thousand emails, or a thousand requests from one tab. */
@@ -54,6 +55,8 @@ export async function reportError(err: unknown, source: ErrorSource, extra?: { c
   console.error(`[raptor:${source}]`, err)
   if (!enabled()) return
   if (IGNORED.some((re) => re.test(message) || (stack && re.test(stack)))) return
+  /* The page is reloading itself onto the new version: what breaks in that moment is the old version dying. */
+  if (reloadUnderWay()) return
 
   const key = `${message}|${stack?.split('\n')[1] ?? ''}`
   if (sent.has(key) || count >= MAX_PER_SESSION) return

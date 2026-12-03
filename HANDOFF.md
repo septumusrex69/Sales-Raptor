@@ -165,6 +165,14 @@ its Swordfish figures have not been given.
   later than today). A failure there does not undo the import: it says the openings were not set and where to set
   them. The Trust settings screen stays, for a fresher report and for the list of what was held back.
   e2e/swordfish-import +7 (50).
+- **TWO KINDS OF EMAIL STEPHAN KEPT GETTING, AND WHY (3 Dec).** (1) "Run failed: Checks" on every push: the workflow
+  ran `npm test` and there has been no `test` script since the checks moved to `npm run qa`. It now runs the build and
+  `npm run qa -- --fast`; the fix is on Main, the preview branch, the handover branch and this one. A branch cut
+  before it still fails in 15 seconds until it has that commit -- cherry-pick `628b7a6c`. (2) "[Raptor bug] undefined
+  is not an object (evaluating 'e._result.default')": the stale tab again. main.tsx cancels Vite's preload error
+  while it reloads, so React.lazy is handed nothing and throws in the moment before the reload lands.
+  `staleChunk.reloadUnderWay` names that moment; the reporter sends nothing and the boundary draws nothing in it.
+  check-stale-chunk (10).
 - **PRODUCTION HAS ALL OF IT (3 Dec, Stephan: "Push to production").** The four migrations that were staging-only
   (`h22_money_is_held_while_it_is_written`, `h22_swordfish_opening_from_what_was_taken`,
   `h22_swordfish_openings_in_bulk`, `h22_restatement_compares_the_same_days`) are applied to production, and every
