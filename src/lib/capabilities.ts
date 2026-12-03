@@ -89,6 +89,7 @@ export type Capability =
   | 'handover.discard'
   /* ---- clients and disputes ---- */
   | 'client.view'
+  | 'quotes.raise'
   | 'dispute.write_to_client'
   | 'dispute.pool'
   | 'mail.refile'
@@ -353,6 +354,18 @@ export const CAPABILITIES: Record<Capability, CapabilityMeta> = {
       + 'collector works the debtor and sees everything needed to collect without this.',
     group: 'Clients and disputes',
   },
+  /*
+   * QUOTE A CLIENT, AND TURN THE QUOTE INTO AN INVOICE (Raptor H22). Stephan: "Client liaison can make quotes, sales
+   * can make quotes, administrators can make quotes." Its own tick rather than business.view, which also opens the
+   * firm's expenses and drawings. Cancelling an issued invoice is NOT in it -- that stays with business.view.
+   */
+  'quotes.raise': {
+    label: 'Quote a client',
+    blurb: 'Write a quote on a client and turn it into a tax invoice once they accept. Cancelling an invoice '
+      + 'takes the firm’s own accounts tick.',
+    group: 'Clients and disputes',
+    inDatabase: true,
+  },
   'dispute.write_to_client': {
     label: 'Write to a client about a dispute',
     blurb: 'Put a query in front of the client, or forward the debtor’s own email to them. The '
@@ -466,18 +479,18 @@ export const ROLE_CAPABILITIES: Record<UserRole, Capability[]> = {
   Administrator: CAPABILITY_ORDER.filter((c) => !NO_ROLE_CAPABILITIES.includes(c)),
   /* NO book.hand_out (S11). The firm: "Felicia shouldn't be able to hand out accounts" -- the sales
      side does not put debtors on desks. book.reassign stays: it is the sales side's own leads and deals. */
-  'Sales Manager': ['book.reassign', 'client.view', 'marketing.send', 'library.view'],
-  'Sales Representative': ['client.view', 'library.view'],
+  'Sales Manager': ['quotes.raise', 'book.reassign', 'client.view', 'marketing.send', 'library.view'],
+  'Sales Representative': ['quotes.raise', 'client.view', 'library.view'],
   /* campaign.run for both liaison roles: "even liaisons can run campaigns over their own clients"
      (the firm, 21 Oct). mayCampaignOn keeps them to those clients. */
   'Liaison Manager': [
-    'payment.record', 'book.hand_out', 'book.reassign', 'book.freeze', 'book.export', 'campaign.run', 'handover.upload',
+    'quotes.raise', 'payment.record', 'book.hand_out', 'book.reassign', 'book.freeze', 'book.export', 'campaign.run', 'handover.upload',
     'client.view', 'dispute.write_to_client', 'settlement.approve', 'marketing.send', 'library.view',
   ],
   /* handover.upload for both liaison roles (23 Oct): "any person in the client liaison department
      can upload a handover sheet". handoverUpload.ts keeps them to their department's clients. */
   Liaison: [
-    'payment.record', 'book.freeze', 'campaign.run', 'handover.upload', 'client.view', 'dispute.write_to_client', 'settlement.approve',
+    'quotes.raise', 'payment.record', 'book.freeze', 'campaign.run', 'handover.upload', 'client.view', 'dispute.write_to_client', 'settlement.approve',
     'library.view',
   ],
   'Call Centre Manager': [

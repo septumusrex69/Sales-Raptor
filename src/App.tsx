@@ -76,6 +76,7 @@ const BusinessLayout = lazy(() => import('./pages/business/BusinessLayout').then
 const BusinessOverview = lazy(() => import('./pages/business/BusinessOverview').then((m) => ({ default: m.BusinessOverview })))
 const BusinessExpenses = lazy(() => import('./pages/business/BusinessExpenses').then((m) => ({ default: m.BusinessExpenses })))
 const BusinessIncome = lazy(() => import('./pages/business/BusinessIncome').then((m) => ({ default: m.BusinessIncome })))
+const BusinessInvoicing = lazy(() => import('./pages/business/BusinessInvoicing').then((m) => ({ default: m.BusinessInvoicing })))
 const BusinessDrawings = lazy(() => import('./pages/business/BusinessDrawings').then((m) => ({ default: m.BusinessDrawings })))
 const PeopleLayout = lazy(() => import('./pages/people/PeopleLayout').then((m) => ({ default: m.PeopleLayout })))
 const PeopleList = lazy(() => import('./pages/people/PeopleList').then((m) => ({ default: m.PeopleList })))
@@ -287,6 +288,7 @@ function App() {
                 <Route path="expenses" element={<BusinessExpenses />} handle={{ title: 'Expenses' }} />
                 <Route path="drawings" element={<BusinessDrawings />} handle={{ title: 'Drawings' }} />
                 <Route path="back-office" element={<BackOffice />} handle={{ title: 'Back office' }} />
+                <Route path="invoicing" element={<BusinessInvoicing />} handle={{ title: 'Invoicing' }} />
               </Route>
 
               {/* PEOPLE (22 Oct): profiles, pay and the clerks' commission, behind people.pay -- which no

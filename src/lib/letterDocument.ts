@@ -709,7 +709,10 @@ export function letterToHtml(doc: LetterDocument, input: {
         const tag = `h${b.level}`
         /* "1." rather than "1", at the firm's request -- it is what makes a numbered section
            read as numbering rather than as a stray digit beside a heading. */
-        const number = n === null ? '' : `<span class="ltr-n">${n}.</span>`
+        /* THE NUMBER IS THE SIZE OF ITS HEADING'S FIRST WORD (Raptor H22): a section set at 12pt (letterFormat.ts)
+           drew "1." at the default heading size beside it, a small digit against a larger title. */
+        const sized = b.spans[0]?.size ? ` style="font-size:${b.spans[0].size}pt"` : ''
+        const number = n === null ? '' : `<span class="ltr-n"${sized}>${n}.</span>`
         out.push(`<${tag} class="ltr-h${b.level}"${attr}>${number}${inline(b.spans)}</${tag}>`)
         break
       }
@@ -1282,7 +1285,7 @@ export function documentHtmlToBlocks(html: string): Block[] {
        * the heading is numbered.
        */
       const numbered = /class="ltr-n"/.test(raw.inner)
-      const inner = raw.inner.replace(/<span class="ltr-n">[\s\S]*?<\/span>/g, '')
+      const inner = raw.inner.replace(/<span class="ltr-n"[^>]*>[\s\S]*?<\/span>/g, '')
       out.push({
         kind: 'heading',
         level: Number(heading[1]) as 1 | 2 | 3,

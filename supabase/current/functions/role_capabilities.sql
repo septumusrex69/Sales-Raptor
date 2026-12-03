@@ -10,18 +10,18 @@ CREATE OR REPLACE FUNCTION public.role_capabilities(p_role text)
  SET search_path TO 'public'
 AS $function$
   select case p_role
-    when 'Administrator' then array[
+    when 'Administrator' then array['quotes.raise',
       'finance.view','business.view','people.leave','payment.record','payment.approve','payment.reverse','payment.move',
       'payover.approve','payover.pay',
       'book.hand_out','book.reassign','book.freeze','book.export','floor.lead','campaign.run','handover.upload','handover.discard',
       'client.view','dispute.write_to_client','dispute.pool','mail.refile','settlement.approve',
       'marketing.send','library.view','library.edit']
-    when 'Sales Manager' then array['book.reassign','client.view','marketing.send','library.view']
-    when 'Sales Representative' then array['client.view','library.view']
-    when 'Liaison Manager' then array[
+    when 'Sales Manager' then array['quotes.raise','book.reassign','client.view','marketing.send','library.view']
+    when 'Sales Representative' then array['quotes.raise','client.view','library.view']
+    when 'Liaison Manager' then array['quotes.raise',
       'payment.record','book.hand_out','book.reassign','book.freeze','book.export','campaign.run','handover.upload',
       'client.view','dispute.write_to_client','settlement.approve','marketing.send','library.view']
-    when 'Liaison' then array[
+    when 'Liaison' then array['quotes.raise',
       'payment.record','book.freeze','campaign.run','handover.upload','client.view','dispute.write_to_client','settlement.approve',
       'library.view']
     when 'Call Centre Manager' then array[

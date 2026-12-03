@@ -180,7 +180,7 @@ export function PreviewPdf({ doc, scope, values, name, label, startFilled = fals
  * to draw that somebody can close the window or flip to the filled view in the middle of it, and
  * drawing the rest into a pane that has been thrown away is the classic way this leaks.
  */
-async function drawPages(
+export async function drawPages(
   bytes: Uint8Array,
   host: React.RefObject<HTMLDivElement | null>,
   isStale: () => boolean,

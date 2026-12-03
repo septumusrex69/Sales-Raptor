@@ -1,18 +1,24 @@
 /**
  * THE LETTER OF DEMAND BUILDER'S RULES (S13 · Raptor · Handover 16, Ryno, 3 Nov) -- src/lib/letterOfDemand.ts,
- * the sheet reader's pure parts (demandLetterPdf.ts), and the server's "send from the central mailbox".
+ * and the server's "send from the central mailbox".
  *
- * Held here: the amount the letter demands (a typed one wins; otherwise the invoices, in cents); the mismatch
- * warning; numbers in words; the wording's fields and bold; what is missing before a download and before a
- * send; what an account fills in and what it leaves alone; clients ranked as you type; and who may send from
- * the firm's central mailbox, on the screen and on the server alike.
+ * AND ONE LETTER, MADE IN TWO PLACES (Raptor · Handover 22, Stephan, 3 Dec: "they should look exactly the same
+ * and have the same format and everything"; he chose the identical letter): the builder's letter and the one the
+ * collections workflow attaches (scripts/letters/letters.json) are both letterFormat.ts's demandLetter(), and
+ * differ only in where the debtor pays.
+ *
+ * Held here: the balance as typed; what is missing before a download and before a send; what an account fills
+ * in and what it leaves alone; clients ranked as you type; and who may send from the firm's central mailbox, on
+ * the screen and on the server alike.
  *
  * Run: node --import ./scripts/qa/tsresolve.mjs scripts/qa/check-letter-demand.mjs
  */
 import { readFileSync } from 'node:fs'
 
 const L = await import('../../src/lib/letterOfDemand.ts')
-const P = await import('../../src/lib/demandLetterPdf.ts')
+const F = await import('../../src/lib/letterFormat.ts')
+const { planLetter } = await import('../../src/lib/letterLayout.ts')
+const { A4_LETTERHEAD } = await import('../../src/lib/letterDocument.ts')
 
 let pass = 0
 const failures = []
@@ -25,56 +31,35 @@ const ok = (name, v) => check(name, !!v, true)
 
 const TODAY = new Date('2026-11-03T08:00:00+02:00')
 const full = (o = {}) => ({
-  ...L.freshLetter(TODAY), debtor: 'Karoo Haulage', client: 'Sample Client', stmt: '27 October 2026', ref: 'KAROO',
-  rows: [{ inv: 'INV-1', date: '1 Aug', ref: 'X', desc: 'Transport', amt: 'R106,000.00' }], ...o,
+  ...L.freshLetter(TODAY), debtor: 'Karoo Haulage', client: 'Sample Client', ref: 'KAROO', amount: 'R106,000.00', ...o,
 })
 
-/* ------------------------------------------- money ------------------------------------------- */
+/* ------------------------------------------- money and dates ------------------------------------------- */
 check('amounts are read however they are typed', ['R106,000.00', '106000', '  R 1 234.50 ', '', 'abc', '-'].map(L.parseAmount), [106000, 106000, 1234.5, null, null, null])
 check('...and written as Ryno wrote them', L.formatAmount(106000), 'R106,000.00')
-check('the invoices add up in cents, not floating point', L.invoiceTotal(Array.from({ length: 30 }, () => ({ amt: '0.10' }))), 3)
-check('the amount due is the invoices\' total', L.amountDue({ amount: '', rows: [{ amt: '100' }, { amt: '50.5' }] }), 150.5)
-check('...unless one is typed, which wins', L.amountDue({ amount: 'R200', rows: [{ amt: '100' }] }), 200)
-check('...and is nothing when nothing has an amount', L.amountDue({ amount: '', rows: [{ amt: '' }] }), null)
-ok('a typed amount that differs from the invoices is said', /doesn’t match the invoice total of R100\.00/.test(L.amountMismatch({ amount: '200', rows: [{ amt: '100' }] }) ?? ''))
-check('...and one that agrees is not', L.amountMismatch({ amount: 'R100.00', rows: [{ amt: '100' }] }), null)
-check('days in words', [7, 14, 21, 30, 99, 100, 7.5].map(L.numberWord), ['seven', 'fourteen', 'twenty-one', 'thirty', 'ninety-nine', null, null])
+check('the balance is what is typed, or nothing', [L.amountDue({ amount: 'R200' }), L.amountDue({ amount: '' })], [200, null])
 check('the date is the firm\'s, as the letter prints it', L.letterDate(new Date('2026-11-02T23:30:00Z')), '3 November 2026')
-
-/* ------------------------------------------- wording ------------------------------------------- */
-{
-  const v = L.fieldValues(full())
-  const segs = L.wordingSegments('Pay {total} using **{ref}** by {nonsense}', v)
-  check('the wording fills its fields and keeps its bold', segs.map((x) => [x.text, x.bold, x.field]),
-    [['Pay ', false, null], ['R106,000.00', false, 'total'], [' using ', false, null], ['KAROO', true, 'ref'], [' by ', false, null], ['{nonsense}', false, null]])
-  const empty = L.wordingSegments('dated {stmt}', L.fieldValues(full({ stmt: '' })))
-  check('...an empty field prints in [brackets], marked empty', empty.map((x) => [x.text, x.empty]), [['dated ', false], ['[statement date]', true]])
-  check('braces that name no field are found, so the form can say so', L.unknownFields({ ...L.STANDARD_WORDING, closing: 'Call {phone} or {ref}' }), ['phone'])
-  check('the standard wording uses only fields Raptor knows', L.unknownFields(L.STANDARD_WORDING), [])
-  ok('...and is Ryno\'s, word for word', /We hereby demand payment of the full outstanding amount of \{total\} within \{days\} \(\{daysWord\}\) calendar days of receipt of this letter\./.test(L.STANDARD_WORDING.demand))
-}
+check('a new letter is dated today and due seven days on', [L.freshLetter(TODAY).date, L.freshLetter(TODAY).deadline], ['3 November 2026', '10 November 2026'])
 
 /* ------------------------------------------- what is missing ------------------------------------------- */
-check('a complete letter is missing nothing', L.missingFor('letter', full()), [])
-check('a blank letter is missing everything, in the form\'s words', L.missingFor('letter', L.freshLetter(TODAY)),
-  ['Debtor', 'Client', 'Statement date', 'Payment reference', 'Amount due', '1 invoice'])
-check('the acknowledgement needs no statement date or invoices', L.missingFor('ack', full({ stmt: '', rows: [L.blankRow()], amount: '5' })), [])
-check('an invoice with no number or no amount counts as missing', L.missingFor('letter', full({ rows: [{ inv: 'A', amt: '1' }, { inv: '', amt: '2' }, { inv: 'C', amt: '' }].map((r) => ({ ...L.blankRow(), ...r })) })), ['2 invoices'])
-check('nothing goes to a debtor with a gap in it', L.sendBlockers(full({ stmt: '' })), ['Statement date'])
-check('the file is named for the debtor and the date, safely', L.fileName('letter', { debtor: 'A/B: "C"', date: '3 November 2026' }), 'Letter of Demand - AB C - 3 November 2026.pdf')
+check('a complete letter is missing nothing', L.missingFor(full()), [])
+check('a blank letter is missing what only a person can say, in the form\'s words', L.missingFor(L.freshLetter(TODAY)),
+  ['Debtor', 'Client', 'Payment reference', 'Outstanding balance'])
+check('nothing goes to a debtor with a gap in it', L.sendBlockers(full({ deadline: ' ' })), ['Payment deadline'])
+check('the file is named for the debtor and the date, safely', L.fileName({ debtor: 'A/B: "C"', date: '3 November 2026' }), 'Letter of Demand - AB C - 3 November 2026.pdf')
+ok('the covering email says for whom, how much and by when', /on behalf of Sample Client, for R106,000\.00\. Payment is due by 10 November 2026\./.test(L.coveringEmail(full()).body))
 
 /* ------------------------------------------- from an account ------------------------------------------- */
 {
   const d = { id: 'a1', companyId: 'c1', accountNumber: 'SCL/00042', clientReference: 'INV-7781', debtorFirstName: null, debtorSurname: 'Karoo Haulage (Pty) Ltd',
     debtorKind: 'company', capitalHandedOver: 106000, balance: 112450.5 }
-  const before = full({ stmt: '27 October 2026', services: 'transport services', amount: 'R1', wording: { ...L.STANDARD_WORDING, closing: 'Mine.' } })
+  const before = full({ amount: 'R1', deadline: '1 December 2026' })
   const after = L.fillFromAccount(before, d)
   check('an account fills the debtor, the reference and the link', [after.debtor, after.ref, after.accountId], ['Karoo Haulage (Pty) Ltd', 'SCL/00042', 'a1'])
-  check('...one invoice line from the handover, at the balance', after.rows.map((r) => [r.inv, r.ref, r.amt]), [['INV-7781', 'SCL/00042', 'R112,450.50']])
-  ok('...which says where it came from', /check against the client’s statement/.test(after.rows[0].desc))
-  check('...clears a typed amount, so the line is what is demanded', [after.amount, L.amountDue(after)], ['', 112450.5])
-  check('...and leaves the wording, the statement date and the services alone', [after.wording.closing, after.stmt, after.services, after.client], ['Mine.', '27 October 2026', 'transport services', 'Sample Client'])
-  check('no balance worked out yet: the capital handed over', L.fillFromAccount(before, { ...d, balance: null }).rows[0].amt, 'R106,000.00')
+  check('...and the balance Raptor worked out, over anything typed', after.amount, 'R112,450.50')
+  check('...and leaves the client, the date and the deadline alone', [after.client, after.date, after.deadline], ['Sample Client', '3 November 2026', '1 December 2026'])
+  check('no balance worked out yet: the capital handed over', L.fillFromAccount(before, { ...d, balance: null }).amount, 'R106,000.00')
+  check('...and neither: what was typed stays', L.fillFromAccount(before, { ...d, balance: null, capitalHandedOver: null }).amount, 'R1')
   check('a person\'s name is first name and surname', L.debtorDisplayName({ debtorFirstName: 'Piet', debtorSurname: 'Smit', accountNumber: 'X' }), 'Piet Smit')
   check('a reference matches the account number or the client\'s reference exactly', [L.matchesReference(d, ' scl/00042 '), L.matchesReference(d, 'INV-7781'), L.matchesReference(d, 'SCL'), L.matchesReference(d, '')], [true, true, false, false])
 }
@@ -101,36 +86,53 @@ check('the central mailbox: an Administrator and the client liaisons, nobody els
   ok('the status check names the central mailbox only to those who may use it', /req\.query\.mailbox === 'central'\) \{\s*const central = await centralMailboxFor\(admin, caller\.id\)/.test(status))
 }
 
-/* ------------------------------------------- the sheet reader ------------------------------------------- */
-check('a run of text is drawn in the face it was set in', [
-  P.fontKeyFor('"LOD Serif", Georgia, serif', '400'), P.fontKeyFor('"LOD Serif"', '600'), P.fontKeyFor('"LOD Serif"', '700'),
-  P.fontKeyFor('"LOD Sans", Inter', '400'), P.fontKeyFor('"LOD Sans", Inter', '600'),
-], ['NSR', 'NSSB', 'NSB', 'INR', 'INSB'])
-check('colours are read, and transparent is nothing', [P.parseRgb('rgb(31, 46, 61)'), P.parseRgb('rgba(0, 0, 0, 0)'), P.parseRgb('rgba(1, 2, 3, 0.5)')], [[31, 46, 61], null, [1, 2, 3]])
+/* ------------------------------------------- one letter, made in two places ------------------------------------------- */
 {
-  const src = readFileSync(new URL('../../src/lib/demandLetterPdf.ts', import.meta.url), 'utf8')
-  ok('the sheet is read at its measured scale, so a shrunk preview cannot squeeze the words', /const k = sheet\.offsetWidth \? base\.width \/ sheet\.offsetWidth : 1/.test(src)
-    && /const X = \(v: number\) => \(\(v - base\.left\) \/ k\) \* PT/.test(src))
-  ok('...and the PDF is drawn without ligatures, as the sheet is set', /embedFont\(fonts\[k\], \{ features \}\)/.test(src) && /liga: false/.test(src))
-  const css = readFileSync(new URL('../../src/pages/letters/letterOfDemand.css', import.meta.url), 'utf8')
-  ok('...on the sheet too', /font-variant-ligatures: none/.test(css))
-}
-
-/* ------------------------------------------- the fonts can write Afrikaans ------------------------------------------- */
-{
-  /* A debtor called Dreyer-Coetzée or a client in Pretoria-Oos must print as typed: the faces carry Latin-1. */
-  const cmap = (f) => {
-    const b = readFileSync(new URL(`../../public/letters/demand/${f}`, import.meta.url))
-    return b.length > 10000 && b.subarray(0, 4).toString('hex') === '00010000'
-  }
-  const fontkit = (await import('@pdf-lib/fontkit')).default
-  const missing = ['NotoSerif-Regular.ttf', 'NotoSerif-Bold.ttf', 'Inter-Regular.ttf'].flatMap((f) => {
-    const font = fontkit.create(readFileSync(new URL(`../../public/letters/demand/${f}`, import.meta.url)))
-    return [...'êëéèôöïîûüáàÉÊËÔçñ–—“”‘’…'].filter((c) => !font.hasGlyphForCodePoint(c.codePointAt(0))).map((c) => `${f}:${c}`)
-  })
-  check('every face can write Afrikaans and the typographer\'s punctuation', missing, [])
-  ok('the five faces and the letterhead are in place', ['NotoSerif-Regular.ttf', 'NotoSerif-SemiBold.ttf', 'NotoSerif-Bold.ttf', 'Inter-Regular.ttf', 'Inter-SemiBold.ttf'].every(cmap)
-    && readFileSync(new URL('../../public/letters/demand/letterhead.jpg', import.meta.url)).subarray(0, 2).toString('hex') === 'ffd8')
+  const letters = JSON.parse(readFileSync(new URL('../letters/letters.json', import.meta.url), 'utf8'))
+  const auto = letters['letter-demand-company']
+  const built = L.demandDocument(full(), { signatoryName: 'Stephan Ferreira', signatoryTitle: 'Head of Legal' })
+  const kinds = (d) => d.blocks.map((b) => (b.kind === 'heading' ? `h${b.level}` : b.kind))
+  /* All but the workflow's last line, "Delivery: Email with SMS notification": the builder's letter may be downloaded
+     and handed over, so it does not say how it went. */
+  check('the builder\'s letter is the workflow\'s, block for block', kinds(built), kinds(auto).slice(0, -1))
+  ok('...the workflow\'s ending on how it was delivered', /^Delivery: Email with SMS notification/.test(auto.blocks.at(-1).spans[0].text))
+  check('...in the same type, with the same foot', [built.defaults, /\| Page \{\{page\}\}$/.test(built.runningFoot)], [auto.defaults, /\| Page \{\{page\}\}$/.test(auto.runningFoot)])
+  check('...set in the firm\'s simplified format', auto.defaults, F.FORMAT_DEFAULTS)
+  const headings = (d) => d.blocks.filter((b) => b.kind === 'heading').map((b) => [b.spans[0].text, b.spans[0].size, !!b.numbered])
+  check('the four sections under the one title, on both', [headings(auto), headings(built)], Array(2).fill([
+    ['LETTER OF DEMAND', F.TITLE_PT, false], ['Outstanding debt and demand', F.SECTION_PT, true], ['How to resolve this matter', F.SECTION_PT, true],
+    ['Consequences of non-payment', F.SECTION_PT, true], ['Payment instructions', F.SECTION_PT, true],
+  ]))
+  const tile = (d) => { const t = d.blocks.find((b) => b.kind === 'table'); return [t.widths, t.rows[0][0].fill, t.rows[0][1].fill ?? null, t.rows[0][0].spans.map((x) => x.size), t.rows[0][0].spans[0].text.trim(), t.rows[0][2].spans[0].text.trim()] }
+  check('the amount and the deadline in two shaded tiles, on both', [tile(auto), tile(built)], Array(2).fill([[49, 2, 49], F.TILE_FILL, null, [8, 16], 'OUTSTANDING BALANCE', 'PAYMENT DEADLINE']))
+  ok('no boxed grid and no rule to sign on, on either', [auto, built].every((d) => !d.blocks.some((b) => b.kind === 'signature' || (b.kind === 'table' && b.borders === 'all'))))
+  /* THE WORDS ARE THE SAME WORDS: every block the two do not fill differently is identical. */
+  const same = (i) => JSON.stringify(auto.blocks[i]) === JSON.stringify(built.blocks[i])
+  const fixed = auto.blocks.map((b, i) => [b, i]).filter(([b, i]) => i < built.blocks.length && !JSON.stringify(b).includes('{{')).map(([, i]) => i)
+  /* ...bar the two the caller words: the interest the agreement provides for, and where to pay. */
+  check('every sentence that carries no detail is word for word the same, bar the interest and where to pay',
+    [fixed.length >= 12, fixed.filter((i) => !same(i)).map((i) => auto.blocks[i].spans?.[0]?.text?.slice(0, 40) ?? auto.blocks[i].kind)],
+    [true, ['The outstanding balance is due and payab', 'Pay only into our designated trust accou']])
+  const text = L.documentText(built)
+  ok('the builder\'s letter says what the form says', ['The Directors / Karoo Haulage', 'Sample Client', 'R106,000.00', '10 November 2026', 'Our reference: KAROO', 'Quote KAROO in all correspondence'].every((x) => text.includes(x)))
+  ok('...signed by Settings\' signatory, as the workflow\'s is', /Stephan Ferreira\nHead of Legal \| Bredell Ferreira\nDuly authorised agent of Sample Client/.test(text))
+  ok('...and by the firm where Settings names nobody', /Bredell Ferreira\nDuly authorised agent of Sample Client/.test(L.documentText(L.demandDocument(full()))))
+  ok('a gap prints in [brackets]', /Our reference: \[Reference\]/.test(L.documentText(L.demandDocument(full({ ref: '' })))) && /\[Amount\]/.test(L.documentText(L.demandDocument(full({ amount: '' })))))
+  /* WHERE THE DEBTOR PAYS is the one difference (Stephan, 3 Dec): the trust account on Raptor's own, the client on a letter written as a service. */
+  const autoText = L.documentText(auto)
+  ok('the workflow\'s letter is paid into the trust account', /Pay only into our designated trust account/.test(autoText) && /\{\{firm_bank_account\}\}/.test(autoText))
+  ok('the builder\'s is paid to the client, and names no account of the firm\'s', /Pay directly into the creditor’s bank account/.test(text) && /Pay to · Sample Client/.test(text) && !/trust account|Branch code|Account number/.test(text))
+  ok('...and claims no interest rate or handover history nobody typed', !/2% per month|handed over|Paid since/.test(text))
+  /* A ruler of the check's own (check-letter-pdf): every character the same width, a little wider than Helvetica runs. */
+  const measure = (t, size) => t.length * size * 0.19
+  const pagesOf = (doc) => planLetter(doc, A4_LETTERHEAD, { measure, filled: false, values: {} }).pages.length
+  check('two pages each, as the specimen is', [pagesOf(auto), pagesOf(built)], [2, 2])
+  const page = readFileSync(new URL('../../src/pages/letters/LetterOfDemandPage.tsx', import.meta.url), 'utf8')
+  ok('the builder draws its PDF with the collections notices\' renderer, from that document', /letterPdfBytes\(\{ doc, scope: 'collections', values: \{\}, filled: false, letterhead \}\)/.test(page) && /demandDocument\(s, firm\)/.test(page))
+  ok('...on the letterhead the builder carries where Settings has none', readFileSync(new URL('../../public/letters/demand/letterhead.jpg', import.meta.url)).subarray(0, 2).toString('hex') === 'ffd8' && /url: '\/letters\/demand\/letterhead\.jpg'/.test(page))
+  const build = readFileSync(new URL('../letters/build.mjs', import.meta.url), 'utf8')
+  const lib = readFileSync(new URL('../../src/lib/letterOfDemand.ts', import.meta.url), 'utf8')
+  ok('both are the one function', /out\['letter-demand-company'\] = F\.demandLetter\(\{/.test(build) && /return demandLetter\(\{/.test(lib))
 }
 
 console.log(`\ncheck-letter-demand: ${pass} passed, ${failures.length} failed`)

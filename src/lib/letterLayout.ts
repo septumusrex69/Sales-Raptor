@@ -448,7 +448,8 @@ export function planLetter(doc: LetterDocument, page: PageSetup, input: {
           room(lines[0].heightMm)
           at().ops.push({
             op: 'text', xMm: left, yMm: y + lines[0].heightMm * 0.78, text: number,
-            sizePt: size, bold: true, italic: false, colour: base.colour,
+            /* The size of the heading's first word, as the screen draws it (letterToHtml). */
+            sizePt: block.spans[0]?.size ?? size, bold: true, italic: false, colour: base.colour,
           })
         }
         drawLines(lines, left, textWidth - indent, block.align ?? 'left', indent)

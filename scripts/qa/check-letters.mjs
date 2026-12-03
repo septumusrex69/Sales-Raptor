@@ -26,6 +26,9 @@ import { MERGE_FIELDS, renderTemplate, sampleValues } from '../../src/lib/messag
 import { planLetter } from '../../src/lib/letterLayout.ts'
 import { printableForPdf } from '../../src/lib/winAnsi.ts'
 import { CHARTER_GAPS } from '../../src/lib/charter.ts'
+import { FORMAT_DEFAULTS } from '../../src/lib/letterFormat.ts'
+/** The notices already in the firm's simplified format (letterFormat.ts). The rest follow as the firm reviews each. */
+const SIMPLIFIED = new Set(['letter-demand-company', 'letter-s129-individual', 'letter-s129-company'])
 
 let pass = 0
 const failures = []
@@ -45,6 +48,8 @@ const KNOWN = new Set(MERGE_FIELDS.collections.map((f) => f.key))
    with two copies of one letter and the demand missing. */
 const WANTED = [
   'letter-s129-individual', 'letter-demand-company',
+  /* Raptor H22: the company section 129, on staging since 3 Dec and now built here with the individual's. */
+  'letter-s129-company',
   'letter-final-notice-individual', 'letter-final-notice-company',
   'letter-listing-individual', 'letter-listing-company',
   'letter-summons-individual', 'letter-summons-company',
@@ -78,7 +83,7 @@ const BY_HAND = [
   'letter-affordability-individual', 'letter-affordability-company',
 ]
 
-check('the eighteen letters the workflow attaches are all there',
+check('the nineteen letters the workflow attaches are all there',
   Object.keys(letters).filter((k) => !BY_HAND.includes(k)).sort(), [...WANTED].sort())
 /* AND THE FOUR SIGNED DOCUMENTS ARE BUILT. Asserted here as well as in check-aod and
    check-affordability, because this is the file that knows what letters.json should contain. */
@@ -107,8 +112,11 @@ for (const key of WANTED) {
   ok(`${key}: every block is one the renderer knows`,
     doc.blocks.every((b) => KINDS.has(b.kind)))
 
-  /* The firm asked for Charter off their own section 129, so that is what these are set in. */
-  ok(`${key}: is set in Charter`, /charter/i.test(doc.defaults.font))
+  /* The firm asked for Charter off their own section 129, so that is what these are set in -- except a letter
+     already moved to the firm's simplified format (Stephan, 3 Dec, Raptor H22: the specimen is a plain
+     sans-serif; "we're going to look at the rest of the letters" after it). SIMPLIFIED lists those. */
+  if (SIMPLIFIED.has(key)) check(`${key}: is set in the simplified format's type`, doc.defaults, FORMAT_DEFAULTS)
+  else ok(`${key}: is set in Charter`, /charter/i.test(doc.defaults.font))
 
   /*
    * EVERY FIELD IT ASKS FOR EXISTS, AND IS ON THE COLLECTIONS SIDE. The business account is
@@ -126,7 +134,9 @@ for (const key of WANTED) {
     ok(`${key}: identifies the debtor by identity number`, asked.includes('debtor_id_masked'))
     ok(`${key}: ...and never by a registration number`, !asked.includes('debtor_reg_no'))
   } else {
-    ok(`${key}: identifies the company by registration number`, asked.includes('debtor_reg_no'))
+    /* The simplified letter addresses "The Directors / <company>" on one line, as the specimen does, with no
+       registration-number line under it. */
+    if (!SIMPLIFIED.has(key)) ok(`${key}: identifies the company by registration number`, asked.includes('debtor_reg_no'))
     ok(`${key}: ...and never by an identity number`, !asked.includes('debtor_id_masked'))
   }
 

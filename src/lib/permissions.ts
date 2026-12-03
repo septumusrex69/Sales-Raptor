@@ -529,3 +529,8 @@ export function canDiscardHandover(user: Pick<User, 'role' | 'grants' | 'revokes
 export function canSendMarketing(user: Pick<User, 'role' | 'grants' | 'revokes'> | null | undefined): boolean {
   return can(user, 'marketing.send')
 }
+
+/** Quote a client and turn the quote into an invoice (Raptor H22): liaisons, sales and administrators. */
+export function canRaiseQuotes(user: Pick<User, 'role' | 'grants' | 'revokes'> | null | undefined): boolean {
+  return can(user, 'quotes.raise')
+}

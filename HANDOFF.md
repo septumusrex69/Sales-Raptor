@@ -39,6 +39,98 @@ collected-to-10th paid on the 15th): **Prime Medical Casualty Group** (parent; m
   framed or worded). Code went first: the old code knows only the old 24 and would have shown Llandudno.
 - `Main` (the live site) and production's database: untouched. Staging: no schema change in S23.
 
+## THE LETTER OF DEMAND, SIMPLIFIED -- ONE LETTER, MADE IN TWO PLACES (Raptor · Handover 22, 3 Dec; branch `claude/busy-shannon-g5eo18`)
+
+Stephan sent a specimen ("Letter of Demand Refined", two pages) and: "they should look exactly the same and have the
+same format and everything ... currently it's just a little bit too busy. Let's simplify things. After we've simplified
+this, we're going to look at the rest of the letters."
+
+- **`src/lib/letterFormat.ts` (new)** is the format, by what each piece is on the page (reference line, title, two
+  shaded tiles, ruled fact rows, numbered sections at 12pt, bold-led options, a three-line sign-off with no rule, the
+  reference and page number at the foot; Arial/Helvetica 10pt) -- and **`demandLetter()`**, the letter itself. No
+  runtime imports, so `scripts/letters/build.mjs` (plain node) and the browser both import it as it stands.
+- **The workflow's letter** (`letter-demand-company`) is `F.demandLetter({...merge fields})`: two pages where there
+  were three, the specimen's wording, a hard page break before section 3. **Loaded on staging** (`message_templates`
+  c7a97979..., md5 `4f063c52...` = the build, compact JSON; the row was unedited before). **Production's copy is still
+  the old three-page letter** -- update it there on Stephan's word.
+- **The builder under Clients is the same function.** A first pass kept its invoice table, rewording and
+  acknowledgement page in the new format; Stephan: "The first one that you made was fine ... Now you're complicating
+  things", and asked, chose the IDENTICAL letter, **paid into the client's account** (not the trust account). So the
+  form asks six things (client, debtor, balance, date, deadline, reference), the preview is the PDF drawn with pdf.js,
+  and `demandLetterPdf.ts`, `letterOfDemand.css`, the Noto/Inter fonts, the invoice list, "Reword the letter" and the
+  acknowledgement of receipt are GONE (Ryno's; tell him). It leaves out what nobody typed: handover date, paid since
+  handover, the 2%-a-month interest sentence, the delivery note.
+- The section number now takes its heading's own size (`letterDocument.ts`, `letterLayout.ts`).
+- Open: the specimen has no registration-number line under the addressee, so neither has the letter
+  (`check-letters` exempts it via `SIMPLIFIED`); the letter is worded for a COMPANY ("The Directors /", liquidation) and
+  the builder now uses it for any debtor; **the other notices are next**, one at a time, in this format -- add each to
+  `SIMPLIFIED` as it moves.
+- Checks: `check-letter-demand` (44), `e2e/letter-demand` (43), `check-letters`; qa --fast green (24 447), build clean.
+
+## SECTION 129 IN THE NEW FORMAT; QUOTES FOR LIAISONS AND SALES; PAID LETTERS OF DEMAND (Raptor · Handover 22, 3 Dec)
+
+- **Section 129, individual and company, now in the simplified format** (`section129Letter` in `letterFormat.ts`,
+  built by `scripts/letters/build.mjs`; `s129.json` kept as the record). Stephan sent one to the test debtor Frikkie
+  Balsak (LFT0001) and it "came out as the old section 129". **Every statutory sentence is the old notice's word for
+  word**; only the layout moved. Three pages: page 3 opens on How to pay (hard break, bank table kept together).
+  Arial/Helvetica now, not Charter -- the format he chose for all letters. Staging templates updated and md5-verified
+  (individual 8ce9d095..., company 583729e0...). **Production NOT updated** (it still has the old one, as does the
+  letter of demand). The company version was made on staging by another session earlier on 3 Dec; it is now in the
+  build and `attachments.json`.
+- **Who may quote**: new tick `quotes.raise` -- Administrator, Sales Manager, Sales Representative, Liaison Manager,
+  Liaison (his words). In both role lists. Cancelling an invoice still needs business.view. People without a money
+  tick get a **Quotes** tab on the client, not the Account tab ("sales representatives never see the payment split").
+- **Invoice numbers continue the firm's series**: Business -> Invoicing (was "Price list") sets prefix, next number and
+  digits (`set_document_series`, never backwards over an issued number). **He has not given the series yet.** He said
+  there are no fixed prices, so the saved lines there are optional.
+- **A letter of demand goes out once paid**: a quote line can be marked "Letters of demand"; each one on an invoice
+  PAID IN FULL lets one letter go out from the builder (`demand_letters_paid`, `claim_demand_letter`, table
+  `demand_letter_claims`; the same client+debtor+reference claimed twice uses one). Send and a COMPLETE download claim
+  first; a draft with gaps downloads freely; a letter about an account on the book (accountId) is not held back.
+  **Enforced at the builder, not at /api/email/send** -- someone posting their own PDF to the send endpoint is not
+  stopped. Say so if it matters.
+
+## QUOTES THAT BECOME INVOICES, AND SERVICES DECIDE THE MANDATE WARNING (Raptor · Handover 22, Stephan, 3 Dec)
+
+**Built on staging, on his "Perfect. Proceed."** Not on the preview branch, not on production.
+
+- **One document that changes status**: quote -> sent -> accepted -> tax invoice -> paid. `client_quotes` +
+  `client_quote_lines`, numbers from `document_numbers` (QUO-0001 / INV-0001, row-locked, never reused).
+  **The invoice IS a client charge** (`client_charges`, new kind `service`, settlement `invoice`): so it is owed in
+  "What this client owes", paid through `record_client_payment` into the business account, and counted by
+  `business_income` -- nothing new after the issue. The panel has no "mark paid" on purpose.
+- **No write policy on the quote tables.** `save_client_quote`, `set_client_quote_status`, `issue_client_invoice`,
+  `cancel_client_invoice`, `client_quotes_list`, all behind `business.view` (Administrator only today). An issued
+  invoice refuses an edit; it is cancelled with a reason (not once money is in) and keeps its number.
+- **Screens**: `ClientQuotesPanel` on the client's Account tab (tab now shows for finance.view OR business.view);
+  `/business/prices` (`BusinessPrices`, `service_prices`) -- **no prices seeded, he must give them**. PDF in the
+  letter format on the letterhead (`quoteDocument` in `clientQuotes.ts`), business account, never trust.
+- **Clear staging** lists the two new tables. schema.sql's last `clear_staging` is this branch's copy plus them;
+  staging's live copy also has the WhatsApp tables, so it stays in check-function-snapshot's KNOWN.
+- **The snapshot was NOT taken whole**: staging has another session's money functions (allocate_payment,
+  place_bank_line, restatement_compute, swordfish openings ...) that this branch's schema.sql does not. Only this
+  session's six functions and clear_staging went into `supabase/current/`.
+- **Services**: `collects()` in `mandateRule.ts`. A client whose recorded services leave out Debt Collection gets no
+  mandate warning and an "Add debt collection" button on the mandate card; loading debtors still needs the mandate
+  for everybody (database unchanged). Services not on record = treated as a debt collection client.
+- Checks: `check-client-quotes` (69, break-tested four ways), e2e `client-quotes` (17).
+
+**NOT BUILT, AND WAITING ON HIM**: (1) the price list itself; (2) pay-before-issue for a letter of demand -- needs
+a price-list item to tie the letter to; (3) emailing the quote/invoice from Raptor (PDF download only today);
+(4) who besides Administrators may quote; (5) a starting invoice number if an existing series must continue;
+(6) a credit note for an invoice already paid.
+
+## A MANDATE FILED WITH NO DATE NOW SAYS SO (Raptor · Handover 22, Stephan, 3 Dec)
+
+Testers on staging filed a document as the mandate for "Lord Farquad Test" and the import still refused: the
+gate is `companies.mandate_signed_at`, never the document, and nothing said that. The gate is unchanged.
+What changed: filing a Mandate for a client with no date opens the date box with today's date to confirm
+(never saved for them); the mandate card and Attention required say "filed, date not recorded" rather than
+"No mandate on record"; the import's refusal adds that Raptor goes by the date. `check-client-mandate`
+holds all four. Stephan also wondered whether a client should be loadable at all without a mandate --
+NOT decided, nothing built; `HandoverImportCard` carries the firm's earlier reason it is refused at the
+import and not on the add-client form.
+
 ## START HERE (S24) -- what is open (Raptor · Handover 22, 30 Nov)
 
 1. **PRODUCTION IS REBUILT AND THE CODE IS ON `Main` (30 Nov - 1 Dec, on Stephan's "go ahead with the production
