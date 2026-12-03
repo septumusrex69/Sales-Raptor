@@ -199,6 +199,22 @@ its Swordfish figures have not been given.
   **Read in the runner and sound:** the release refuses before due_on; a missing CRON_SECRET refuses the sweep;
   paid-up letters are free; the SMS is priced on the text that leaves. **Not yet read in part 3:** campaigns
   (`api/_lib/campaign`), the manual email and SMS composers, the mail sync and the template/letter rendering.
+- **FREEZE AND ON HOLD BECOME ONE -- DECIDED IN PRINCIPLE, NOT BUILT (Stephan, 3 Dec: "I think like we should just have
+  one of them").** As built: Freeze (`accountFreeze.ts`, FreezeModal, ParkTraceModal) is the older one -- the browser
+  writes status 'Frozen' plus who asked (client/firm) and a reason, and it does NOT pause the workflow. On hold
+  (`hold_account` / `release_account`) is the newer one -- one of seven reasons (Frozen is one of them), a note, a
+  review date, and it pauses and resumes the run. Same permission (`book.freeze`), same "On hold" book. Proposed and
+  put to him: keep On hold, remove the Freeze button; carry "who asked" across (the client report says "Frozen at
+  your request"); and make `clientPosition` read the hold, which it does not today -- an account held the new way
+  still reports as whatever it was. **Waiting on his answer:** which hold reasons report as "Under administration"
+  (proposed: debt review, insolvent, business rescue, deceased) and which as "Frozen" (frozen, waiting on the client).
+- **CODE REVIEW, PART 3, THE REST OF SENDING READ (3 Dec), nothing further to fix:** debtor campaigns
+  (`api/_lib/campaign/send.ts`) already claim their messages (`campaign_claim`), keep to call hours, re-check scope
+  and skip reasons per account at send time; the manual email goes from the caller's own or the central mailbox
+  only, attachments capped; the mail reader is a sandboxed frame with no scripts; a signing link is a random token
+  checked in the database with state and expiry. **Not read line by line:** `api/_lib/emailSync.ts` (1 984 lines --
+  how an inbound message is matched to an account) and the letter/PDF rendering, which has the heaviest check
+  coverage in the repo. Left to do in the review: part 4, the sales side and the screens.
 - **CODE REVIEW, PART 2: LOADING AND THE BOOK (3 Dec) -- three faults, fixed ON STAGING ONLY.** All three are "a
   screen is not a rule": the browser asked the right question and the database let anybody skip it.
   `h22_an_account_is_not_deleted_by_whoever_asks` -- any login could DELETE any account, and the delete cascades to
