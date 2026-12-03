@@ -43,6 +43,18 @@ const KNOWN = {
   whatsapp_record_status: 'the WhatsApp branch',
   /* Its list of tables to clear gained the WhatsApp tables on staging, from the same branch. */
   clear_staging: 'the WhatsApp branch',
+  /* Raptor H22, 3 Dec: client quotes, invoices and demand letters (branch claude/busy-shannon-g5eo18, not merged here). */
+  cancel_client_invoice: 'the client documents branch',
+  claim_demand_letter: 'the client documents branch',
+  client_quotes_list: 'the client documents branch',
+  demand_letters_paid: 'the client documents branch',
+  issue_client_invoice: 'the client documents branch',
+  next_document_number: 'the client documents branch',
+  save_client_quote: 'the client documents branch',
+  set_client_quote_status: 'the client documents branch',
+  set_document_series: 'the client documents branch',
+  /* Its capabilities for those screens were added to the list on staging, from the same branch. */
+  role_capabilities: 'the client documents branch',
 }
 
 const bare = (t) => t.replace(/\/\*[\s\S]*?\*\//g, '').replace(/--[^\n]*/g, '').replace(/\s+/g, '').toLowerCase()

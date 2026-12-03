@@ -165,6 +165,17 @@ its Swordfish figures have not been given.
   later than today). A failure there does not undo the import: it says the openings were not set and where to set
   them. The Trust settings screen stays, for a fresher report and for the list of what was held back.
   e2e/swordfish-import +7 (50).
+- **TWO LOOSE ENDS OF THE REVIEW, ON STAGING ONLY (3 Dec; production waits for Stephan's word).**
+  (1) `h22_left_to_take_knows_the_opening`: the `account_money_position` view ("What is left to take") counts what
+  Swordfish took -- interest, fees, and the receipt fees it charged as an item 9 line -- so the panel and
+  `engine_balances` agree on an opened account (R5 700.90 "left" where the engine had R3 875.90, rolled back; equal
+  after). (2) `h22_put_back_keeps_the_listing`: putting an account back after a reversal withdraws the open "Remove
+  the credit bureau listing" task and says so in the note; where that task was already DONE the note says the listing
+  has to go back by hand. **Found and NOT changed -- the firm's call:** `settle_account` takes the account off the
+  collector's desk BEFORE it raises that task, so the task goes to the client's liaison, and **a client with no
+  liaison gets no task at all**: the listing of a paid-up debtor is then never asked to come off. And a settlement
+  whose payment was reversed still reads `paid` after a put-back. check-function-snapshot KNOWN gained the ten
+  functions `claude/busy-shannon-g5eo18` has on staging.
 - **TWO KINDS OF EMAIL STEPHAN KEPT GETTING, AND WHY (3 Dec).** (1) "Run failed: Checks" on every push: the workflow
   ran `npm test` and there has been no `test` script since the checks moved to `npm run qa`. It now runs the build and
   `npm run qa -- --fast`; the fix is on Main, the preview branch, the handover branch and this one. A branch cut

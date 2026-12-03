@@ -14,6 +14,8 @@ declare
   v_why text := nullif(btrim(coalesce(p_reason, '')), '');
   v_me text;
   v_was text;
+  v_withdrawn integer := 0;
+  v_removed integer := 0;
 begin
   if not public.has_capability('payment.reverse') then
     raise exception 'You are not allowed to reverse a payment.' using errcode = '42501';
@@ -46,10 +48,29 @@ begin
      where id = p_account;
     /* THE PAID-UP LETTER MUST NOT GO: it tells the debtor nothing is owing. Every run still pending is stopped. */
     perform public.stop_workflows_on_close(p_account, 'A payment was reversed and the account was put back - ' || v_why);
+    /* AND THE LISTING STANDS (Raptor H22, 3 Dec). Closing as paid up or settled raised "Remove the credit bureau
+       listing" (bureau_removal_task), because the firm had no claim left. It has one again: taking the listing off
+       now would tell the bureaus the debt was paid. A task nobody has done yet is withdrawn with the reason; one
+       already DONE cannot be undone from here, so the note says so and a person lists it again. */
+    with gone as (
+      update public.tasks t
+         set status = 'Cancelled', cancelled_at = public.raptor_now(),
+             cancel_reason = 'A payment was reversed and the account was put back. The debt is not paid, so the listing stands.'
+       where t.company_id = v_a.company_id and t.related_to_label = v_a.case_number
+         and t.title like 'Remove the credit bureau listing on %'
+         and t.status in ('Not Started', 'In Progress')
+      returning 1)
+    select count(*)::integer into v_withdrawn from gone;
+    select count(*)::integer into v_removed from public.tasks t
+     where t.company_id = v_a.company_id and t.related_to_label = v_a.case_number
+       and t.title like 'Remove the credit bureau listing on %'
+       and t.status = 'Completed' and (v_a.ended_at is null or t.completed_at >= v_a.ended_at);
     insert into public.account_notes (account_id, body, source, author_name, created_by)
     values (p_account,
       'Put back by ' || coalesce(v_me, 'finance') || ' after a payment was reversed: ' || v_why
-        || '. It had been closed as ' || v_was || '. It is on nobody''s desk until it is given out.',
+        || '. It had been closed as ' || v_was || '. It is on nobody''s desk until it is given out.'
+        || case when v_withdrawn > 0 then ' The task to remove the credit bureau listing was withdrawn: the listing stands.' else '' end
+        || case when v_removed > 0 then ' The credit bureau listing was ALREADY REMOVED after the close: it has to be listed again by hand.' else '' end,
       'system', v_me, auth.uid());
   else
     insert into public.account_notes (account_id, body, source, author_name, created_by)

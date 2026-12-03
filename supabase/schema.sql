@@ -68437,3 +68437,274 @@ begin
     'imported', v_imported, 'swordfish_after', v_sword, 'excess_disposed', v_disposed,
     'in_duplum', coalesce(v_acct.in_duplum, false));
 end $$;
+-- ============================================================================================
+-- Raptor H22 (migration h22_left_to_take_knows_the_opening, staging 3 Dec) -- "WHAT IS LEFT TO TAKE" COUNTS WHAT
+-- SWORDFISH TOOK. The engine has read the opening position since 2 Dec (engine_balances); this panel did not, so an
+-- imported account would have shown every rand of interest and fees it ever earned as still left. Three additions,
+-- each the engine's own: interest taken includes swordfish_interest_taken, fees taken include swordfish_costs_taken,
+-- and the receipt fees Swordfish charged are a charged item 9 line. Columns unchanged.
+-- ============================================================================================
+create or replace view public.account_money_position as
+with fee_rows as (
+  select f.account_id,
+         f.id,
+         f.incurred_at,
+         f.counts_toward_fee_cap,
+         f.annexure_item,
+         f.amount_excl_vat,
+         f.amount_excl_vat + coalesce(f.vat_amount, 0) as incl,
+         (f.cancelled_at is not null or f.billed is false) as unrecoverable
+    from public.account_fees_net f
+  /* THE RECEIPT FEES SWORDFISH CHARGED (Raptor H22, 3 Dec). A payment Swordfish took has no item 9 row here; the
+     opening position holds their sum (debtor_accounts.swordfish_receipt_fees) and engine_balances adds it to the
+     costs. One row per opened account, dated on the opening day, so Charged here is what the engine charges. */
+  union all
+  select d.id, '00000000-0000-0000-0000-000000000000'::uuid,
+         coalesce(d.swordfish_opening_on, d.handover_date, date '1900-01-01')::timestamptz,
+         false, '9',
+         round(d.swordfish_receipt_fees / (1 + coalesce(fs.vat_rate, 0.15)), 2),
+         d.swordfish_receipt_fees,
+         false
+    from public.debtor_accounts d
+    cross join (select vat_rate from public.firm_settings limit 1) fs
+   where coalesce(d.swordfish_receipt_fees, 0) > 0
+),
+/* What was already settled by the time this fee's turn came, oldest first. */
+ordered as (
+  select r.*,
+         coalesce(sum(case when r.unrecoverable then 0 else r.incl end)
+           over (partition by r.account_id order by r.incurred_at, r.id
+                 rows between unbounded preceding and 1 preceding), 0) as settled_before
+    from fee_rows r
+),
+pool as (
+  select a.account_id, coalesce(sum(a.to_costs), 0) as taken
+    from public.payment_allocations a where a.status <> 'reversed' group by a.account_id
+),
+/* IN DUPLUM'S ROOM FOR FEES (Raptor H16, 2 Nov; request #16): the capital handed over less the
+   interest posted as recoverable. Interest fills the ceiling first -- the firm's decision, because
+   interest carries no VAT -- and the fees share what is left, oldest first, so the newest fee is
+   the first one pushed out. This is in_duplum_cost_room's arithmetic over the whole book at once.
+   The panel used to leave it out: Camille's ALP00010 showed R204,14 of costs "left to take" on a
+   R177,50 ceiling, R26,64 more than the law lets anybody ask a debtor for. */
+room as (
+  select d.id as account_id,
+         greatest(0, greatest(coalesce(d.capital_handed_over, 0), 0)
+           - coalesce((select sum(x.amount_recoverable) from public.account_interest_accruals x
+                        where x.account_id = d.id), 0)) as room,
+         /* What Swordfish had taken of the fees before Raptor opened the account: taken, exactly as an allocation's
+            to_costs is (engine_balances nets it off the same way). Nought on an account Raptor opened itself. */
+         coalesce(d.swordfish_costs_taken, 0) as swordfish_costs
+    from public.debtor_accounts d
+),
+fees as (
+  select o.account_id,
+         o.counts_toward_fee_cap,
+         o.annexure_item,
+         o.unrecoverable,
+         o.incl,
+         o.amount_excl_vat,
+         case when o.unrecoverable then 0
+              else least(greatest(coalesce(p.taken, 0) + coalesce(rm.swordfish_costs, 0) - o.settled_before, 0), o.incl) end as taken,
+         /* How much of this fee fits under the ceiling once interest and every older fee have had theirs. */
+         case when o.unrecoverable then 0
+              else least(greatest(coalesce(rm.room, 0) - o.settled_before, 0), o.incl) end as within
+    from ordered o
+    left join pool p on p.account_id = o.account_id
+    left join room rm on rm.account_id = o.account_id
+),
+cost_buckets as (
+  select account_id,
+         sum(incl) filter (where counts_toward_fee_cap)                   as c17_charged,
+         sum(incl - within) filter (where counts_toward_fee_cap)          as c17_cant,
+         sum(taken) filter (where counts_toward_fee_cap)                  as c17_taken,
+         sum(amount_excl_vat) filter (where counts_toward_fee_cap and not unrecoverable) as c17_excl_recoverable,
+         sum(incl) filter (where not counts_toward_fee_cap)                   as i9_charged,
+         sum(incl - within) filter (where not counts_toward_fee_cap)          as i9_cant,
+         sum(taken) filter (where not counts_toward_fee_cap)                  as i9_taken
+    from fees group by account_id
+),
+interest as (
+  select account_id,
+         coalesce(sum(amount_accrued), 0) as accrued,
+         coalesce(sum(amount_recoverable), 0) as recoverable
+    from public.account_interest_accruals group by account_id
+),
+allocated as (
+  select account_id,
+         coalesce(sum(to_interest), 0) as interest_taken,
+         coalesce(sum(to_capital), 0) as capital_taken,
+         coalesce(sum(commission), 0) as commission_earned,
+         coalesce(sum(commission_vat), 0) as commission_vat_earned,
+         coalesce(sum(payment_amount), 0) as payments_allocated,
+         coalesce(sum(excess_credit), 0) as excess_credit
+    from public.payment_allocations where status <> 'reversed' group by account_id
+),
+/* A CLOSED ACCOUNT HAS NOTHING LEFT TO TAKE (R-35, Rinda, 16 Nov · Raptor H19). The same test
+   allocate_payment and preview_allocation make (prompt 11): closed in Raptor on or before today, or
+   an imported write-off. allocate_payment posts NO split on such an account -- the whole receipt is
+   the debtor's credit -- so whatever costs, interest or receipt fees are still on it can never be
+   taken. BNP0013 closed paid up on 10 Nov; a R13 correspondence fee (R14.95) raised two days later
+   read "Left R 14.95" here, while the R50 that came in after was rightly all credit to refund.
+   What would have been "left" moves to "Cannot take", so Charged = Taken + Left + Cannot take
+   still adds up, and BF left to take is nil. */
+shut as (
+  select d.id as account_id,
+         ((d.ended_as is not null and public.raptor_today() >= d.ended_on)
+          or (d.ended_as is null and (coalesce(d.write_off_reason, '') <> ''
+                                      or d.status ~* '^(written.off|closed)'))) as closed
+    from public.debtor_accounts d
+)
+select d.id as account_id,
+       d.company_id,
+       d.case_number,
+       d.account_number,
+       d.assigned_to,
+       d.status,
+       d.capital_handed_over,
+       coalesce(d.capital_outstanding, 0) as capital_outstanding,
+       coalesce(al.capital_taken, 0) as capital_taken,
+
+       coalesce(i.accrued, 0) as interest_charged,
+       (coalesce(al.interest_taken, 0) + coalesce(d.swordfish_interest_taken, 0)) as interest_taken,
+       case when sh.closed then 0 else greatest(coalesce(i.recoverable, 0) - (coalesce(al.interest_taken, 0) + coalesce(d.swordfish_interest_taken, 0)), 0) end as interest_left,
+       greatest(coalesce(i.accrued, 0) - coalesce(i.recoverable, 0), 0)
+         + case when sh.closed then greatest(coalesce(i.recoverable, 0) - (coalesce(al.interest_taken, 0) + coalesce(d.swordfish_interest_taken, 0)), 0) else 0 end as interest_cant_take,
+
+       coalesce(cb.c17_charged, 0) as costs_charged,
+       coalesce(cb.c17_taken, 0) as costs_taken,
+       case when sh.closed then 0 else greatest(coalesce(cb.c17_charged, 0) - coalesce(cb.c17_cant, 0) - coalesce(cb.c17_taken, 0), 0) end as costs_left,
+       coalesce(cb.c17_cant, 0) + case when sh.closed then greatest(coalesce(cb.c17_charged, 0) - coalesce(cb.c17_cant, 0) - coalesce(cb.c17_taken, 0), 0) else 0 end as costs_cant_take,
+
+       coalesce(cb.i9_charged, 0) as receipt_fees_charged,
+       coalesce(cb.i9_taken, 0) as receipt_fees_taken,
+       case when sh.closed then 0 else greatest(coalesce(cb.i9_charged, 0) - coalesce(cb.i9_cant, 0) - coalesce(cb.i9_taken, 0), 0) end as receipt_fees_left,
+       coalesce(cb.i9_cant, 0) + case when sh.closed then greatest(coalesce(cb.i9_charged, 0) - coalesce(cb.i9_cant, 0) - coalesce(cb.i9_taken, 0), 0) else 0 end as receipt_fees_cant_take,
+
+       /* COMMISSION: earned when capital comes in, so it has no "left" -- only a potential. */
+       coalesce(al.commission_earned, 0) + coalesce(al.commission_vat_earned, 0) as commission_earned,
+       /* Nothing more comes in on a closed account, so no commission can either (R-35). */
+       case when sh.closed then 0 else
+       round(coalesce(d.capital_outstanding, 0)
+             * coalesce(d.commission_rate, c.commission_rate, 0)
+             * (1 + coalesce(fs.vat_rate, 0.15)), 2) end as commission_potential,
+       coalesce(d.commission_rate, c.commission_rate) as commission_rate,
+
+       /* THE ITEMS 1-7 CEILING: the capital handed over or R1 225, whichever is the lesser, and
+          measured EXCLUDING VAT -- which is the unit annexureB.ts's feeCeiling already works in
+          and the unit the gazette sets the figure in. */
+       least(coalesce(d.capital_handed_over, 0), 1225.00) as cost_cap,
+       coalesce(cb.c17_excl_recoverable, 0) as cost_cap_used,
+       greatest(least(coalesce(d.capital_handed_over, 0), 1225.00) - coalesce(cb.c17_excl_recoverable, 0), 0) as cost_cap_headroom,
+
+       /* IN DUPLUM (NCA s103(5)): interest + costs still to take may not pass the ceiling.
+          DERIVED, NOT ECHOED. This read `coalesce(d.in_duplum, false)` -- Swordfish's own "In
+          Duplum" column, which is false on everything Raptor ever created -- while the chip it
+          draws says "non-capital has reached the capital handed over". So the panel said "In
+          duplum ceiling R380,00" on an account whose non-capital was R441,91. The rule itself is
+          in open_interest and applies to every account; this is only the reading of it, and
+          in_duplum_reached is the one place it is worked out. */
+       public.in_duplum_reached(d.id) as in_duplum,
+       coalesce(d.in_duplum_ceiling, 0) as in_duplum_ceiling,
+
+       coalesce(al.excess_credit, 0) as excess_credit,
+       coalesce(al.payments_allocated, 0) as payments_allocated,
+
+       /* WHAT BF STILL HAS TO COME. Commission is not in it: it is not a debt the debtor owes. */
+       case when sh.closed then 0 else
+       greatest(coalesce(i.recoverable, 0) - (coalesce(al.interest_taken, 0) + coalesce(d.swordfish_interest_taken, 0)), 0)
+         + greatest(coalesce(cb.c17_charged, 0) - coalesce(cb.c17_cant, 0) - coalesce(cb.c17_taken, 0), 0)
+         + greatest(coalesce(cb.i9_charged, 0) - coalesce(cb.i9_cant, 0) - coalesce(cb.i9_taken, 0), 0)
+       end as bf_left_to_take,
+
+       /* APPENDED LAST (create or replace view only adds columns at the end): the panel says why. */
+       coalesce(sh.closed, false) as account_closed
+  from public.debtor_accounts d
+  join public.companies c on c.id = d.company_id
+  cross join (select vat_rate from public.firm_settings limit 1) fs
+  left join cost_buckets cb on cb.account_id = d.id
+  left join interest i on i.account_id = d.id
+  left join allocated al on al.account_id = d.id
+  left join shut sh on sh.account_id = d.id;
+
+-- ============================================================================================
+-- Raptor H22 (migration h22_put_back_keeps_the_listing, staging 3 Dec) -- AN ACCOUNT PUT BACK AFTER A REVERSAL KEEPS ITS
+-- CREDIT BUREAU LISTING. Finance review, the loose end of h22_closed_account_after_reversal. See the comment inside.
+-- ============================================================================================
+create or replace function public.closed_account_after_reversal(p_account uuid, p_put_back boolean, p_reason text)
+returns void
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  v_a public.debtor_accounts%rowtype;
+  v_why text := nullif(btrim(coalesce(p_reason, '')), '');
+  v_me text;
+  v_was text;
+  v_withdrawn integer := 0;
+  v_removed integer := 0;
+begin
+  if not public.has_capability('payment.reverse') then
+    raise exception 'You are not allowed to reverse a payment.' using errcode = '42501';
+  end if;
+  if p_put_back is null then
+    raise exception 'Say whether the account goes back or remains closed.' using errcode = '22023';
+  end if;
+  if v_why is null then
+    raise exception 'Say why.' using errcode = '22023';
+  end if;
+  select * into v_a from public.debtor_accounts where id = p_account for update;
+  if not found then raise exception 'That account no longer exists.' using errcode = 'P0002'; end if;
+  if v_a.ended_as is null or v_a.ended_as not in ('paid_up', 'settled') then
+    raise exception 'That account is not closed as paid up or settled.' using errcode = '22023';
+  end if;
+  if not exists (select 1 from public.account_payments p
+                  where p.account_id = p_account and p.reversed_at is not null
+                    and (v_a.ended_at is null or p.reversed_at >= v_a.ended_at)) then
+    raise exception 'No payment on this account has been reversed since it was closed.' using errcode = '22023';
+  end if;
+
+  select nullif(btrim(name), '') into v_me from public.profiles where id = auth.uid();
+  v_was := case v_a.ended_as when 'paid_up' then 'paid up' else 'settled' end
+    || coalesce(' on ' || to_char(v_a.ended_on, 'DD Mon YYYY'), '');
+
+  if p_put_back then
+    update public.debtor_accounts
+       set ended_as = null, ended_on = null, ended_reason = null, ended_note = null, ended_by = null, ended_at = null,
+           status = case when status ~* '^(written.off|closed)' then 'Active: Re-opened' else status end
+     where id = p_account;
+    /* THE PAID-UP LETTER MUST NOT GO: it tells the debtor nothing is owing. Every run still pending is stopped. */
+    perform public.stop_workflows_on_close(p_account, 'A payment was reversed and the account was put back - ' || v_why);
+    /* AND THE LISTING STANDS (Raptor H22, 3 Dec). Closing as paid up or settled raised "Remove the credit bureau
+       listing" (bureau_removal_task), because the firm had no claim left. It has one again: taking the listing off
+       now would tell the bureaus the debt was paid. A task nobody has done yet is withdrawn with the reason; one
+       already DONE cannot be undone from here, so the note says so and a person lists it again. */
+    with gone as (
+      update public.tasks t
+         set status = 'Cancelled', cancelled_at = public.raptor_now(),
+             cancel_reason = 'A payment was reversed and the account was put back. The debt is not paid, so the listing stands.'
+       where t.company_id = v_a.company_id and t.related_to_label = v_a.case_number
+         and t.title like 'Remove the credit bureau listing on %'
+         and t.status in ('Not Started', 'In Progress')
+      returning 1)
+    select count(*)::integer into v_withdrawn from gone;
+    select count(*)::integer into v_removed from public.tasks t
+     where t.company_id = v_a.company_id and t.related_to_label = v_a.case_number
+       and t.title like 'Remove the credit bureau listing on %'
+       and t.status = 'Completed' and (v_a.ended_at is null or t.completed_at >= v_a.ended_at);
+    insert into public.account_notes (account_id, body, source, author_name, created_by)
+    values (p_account,
+      'Put back by ' || coalesce(v_me, 'finance') || ' after a payment was reversed: ' || v_why
+        || '. It had been closed as ' || v_was || '. It is on nobody''s desk until it is given out.'
+        || case when v_withdrawn > 0 then ' The task to remove the credit bureau listing was withdrawn: the listing stands.' else '' end
+        || case when v_removed > 0 then ' The credit bureau listing was ALREADY REMOVED after the close: it has to be listed again by hand.' else '' end,
+      'system', v_me, auth.uid());
+  else
+    insert into public.account_notes (account_id, body, source, author_name, created_by)
+    values (p_account,
+      'A payment was reversed and ' || coalesce(v_me, 'finance') || ' left the account closed as ' || v_was
+        || ': ' || v_why || '.',
+      'system', v_me, auth.uid());
+  end if;
+end $$;

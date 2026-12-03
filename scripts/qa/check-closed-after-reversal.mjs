@@ -54,5 +54,13 @@ ok('the decision is sent after the reversal, not before',
   && box.indexOf('reversePayment(row.paymentId, why))') < box.indexOf('decideClosedAccount(row.accountId, putBack, accountReason.trim())'))
 ok('...and a failure there says the payment WAS reversed', /The payment WAS reversed/.test(box))
 
+/* Raptor H22, 3 Dec: closing raised "Remove the credit bureau listing"; the debt is owed again, so the listing stands. */
+ok('a put-back withdraws the task to remove the credit bureau listing, with the reason',
+  /update public\.tasks t\s+set status = 'Cancelled'/.test(fn) && /so the listing stands/.test(fn)
+  && /t\.title like 'Remove the credit bureau listing on %'/.test(fn) && /t\.status in \('Not Started', 'In Progress'\)/.test(fn))
+ok('...only on the put-back, never where the account remains closed',
+  fn.indexOf("update public.tasks t") > fn.indexOf('if p_put_back then') && fn.indexOf("update public.tasks t") < fn.lastIndexOf('else'))
+ok('...and says so where the listing was ALREADY removed, because that cannot be undone from here', /ALREADY REMOVED after the close/.test(fn))
+
 console.log(`\n${passed} passed, ${failed} failed`)
 process.exit(failed ? 1 : 0)
