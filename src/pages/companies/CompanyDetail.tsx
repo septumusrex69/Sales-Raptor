@@ -67,8 +67,9 @@ import { ruleKind } from '../../lib/commissionRule'
 import { HandOutModal } from '../accounts/HandOutModal'
 import type { Selection } from '../../lib/accountAllocation'
 import type { Company, Contact, ProductService } from '../../types'
-import { canBeClientLiaison, canEditOwned, canViewTrust } from '../../lib/permissions'
+import { canBeClientLiaison, canEditOwned, canViewBusiness, canViewTrust } from '../../lib/permissions'
 import { mayLoadAccountsFor, uploadPathFor } from '../../lib/handoverUpload'
+import { ClientQuotesPanel } from '../../components/companies/ClientQuotesPanel'
 import { ClientAccountPanel } from '../../components/companies/ClientAccountPanel'
 import { ClientSettlements } from '../../components/companies/ClientSettlements'
 import { ClientPayoversPanel } from '../../components/companies/ClientPayoversPanel'
@@ -229,9 +230,12 @@ export function CompanyDetail() {
    * and what they signed is on the deals, so the deals are the honest answer to "what do we do
    * for them?".
    */
+  const [accountVersion, setAccountVersion] = useState(0)
   const companyServices = useMemo(
-    () => [...new Set(companyDeals.map((d) => d.service).filter(Boolean))] as ProductService[],
-    [companyDeals],
+    /* AND WHAT WAS TICKED WHEN THE CLIENT WAS LOADED DIRECTLY (Raptor H22): the comment above was true until
+       AddClientModal began saving `services`, and a client with no deal showed no service at all. */
+    () => [...new Set([...(company?.services ?? []), ...companyDeals.map((d) => d.service)].filter(Boolean))] as ProductService[],
+    [companyDeals, company?.services],
   )
 
   const clientNumbers = useMemo(
@@ -969,7 +973,7 @@ export function CompanyDetail() {
           /* The client's ledger. Only for somebody who may see the trust side; hidden rather than
              refusing, like every other money screen. Right of Payovers at the firm's asking (10
              Oct): it is read as the sum of those runs, so it comes after them. */
-          ...(canViewTrust(currentUser) ? [{ id: 'Account' as const, label: 'Account' }] : []),
+          ...(canViewTrust(currentUser) || canViewBusiness(currentUser) ? [{ id: 'Account' as const, label: 'Account' }] : []),
         ]}
         active={tab}
         onChange={setTab}
@@ -981,7 +985,10 @@ export function CompanyDetail() {
 
       {tab === 'Account' && company && (
         <div className="space-y-4">
-          <ClientAccountPanel companyId={company.id} />
+          {/* Quotes and invoices first (Raptor H22): an invoice issued here is owed in the panel below, which
+              is re-read when one is issued or cancelled. Each panel is behind its own tick. */}
+          <ClientQuotesPanel company={company} onChanged={() => setAccountVersion((v) => v + 1)} />
+          {canViewTrust(currentUser) && <ClientAccountPanel key={accountVersion} companyId={company.id} />}
           {/* The client's accepted settlements, each a link to the account holding its proof. */}
           <ClientSettlements companyId={company.id} />
         </div>

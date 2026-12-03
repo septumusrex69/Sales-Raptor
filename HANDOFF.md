@@ -67,6 +67,36 @@ this, we're going to look at the rest of the letters."
   `SIMPLIFIED` as it moves.
 - Checks: `check-letter-demand` (44), `e2e/letter-demand` (43), `check-letters`; qa --fast green (24 447), build clean.
 
+## QUOTES THAT BECOME INVOICES, AND SERVICES DECIDE THE MANDATE WARNING (Raptor · Handover 22, Stephan, 3 Dec)
+
+**Built on staging, on his "Perfect. Proceed."** Not on the preview branch, not on production.
+
+- **One document that changes status**: quote -> sent -> accepted -> tax invoice -> paid. `client_quotes` +
+  `client_quote_lines`, numbers from `document_numbers` (QUO-0001 / INV-0001, row-locked, never reused).
+  **The invoice IS a client charge** (`client_charges`, new kind `service`, settlement `invoice`): so it is owed in
+  "What this client owes", paid through `record_client_payment` into the business account, and counted by
+  `business_income` -- nothing new after the issue. The panel has no "mark paid" on purpose.
+- **No write policy on the quote tables.** `save_client_quote`, `set_client_quote_status`, `issue_client_invoice`,
+  `cancel_client_invoice`, `client_quotes_list`, all behind `business.view` (Administrator only today). An issued
+  invoice refuses an edit; it is cancelled with a reason (not once money is in) and keeps its number.
+- **Screens**: `ClientQuotesPanel` on the client's Account tab (tab now shows for finance.view OR business.view);
+  `/business/prices` (`BusinessPrices`, `service_prices`) -- **no prices seeded, he must give them**. PDF in the
+  letter format on the letterhead (`quoteDocument` in `clientQuotes.ts`), business account, never trust.
+- **Clear staging** lists the two new tables. schema.sql's last `clear_staging` is this branch's copy plus them;
+  staging's live copy also has the WhatsApp tables, so it stays in check-function-snapshot's KNOWN.
+- **The snapshot was NOT taken whole**: staging has another session's money functions (allocate_payment,
+  place_bank_line, restatement_compute, swordfish openings ...) that this branch's schema.sql does not. Only this
+  session's six functions and clear_staging went into `supabase/current/`.
+- **Services**: `collects()` in `mandateRule.ts`. A client whose recorded services leave out Debt Collection gets no
+  mandate warning and an "Add debt collection" button on the mandate card; loading debtors still needs the mandate
+  for everybody (database unchanged). Services not on record = treated as a debt collection client.
+- Checks: `check-client-quotes` (69, break-tested four ways), e2e `client-quotes` (17).
+
+**NOT BUILT, AND WAITING ON HIM**: (1) the price list itself; (2) pay-before-issue for a letter of demand -- needs
+a price-list item to tie the letter to; (3) emailing the quote/invoice from Raptor (PDF download only today);
+(4) who besides Administrators may quote; (5) a starting invoice number if an existing series must continue;
+(6) a credit note for an invoice already paid.
+
 ## A MANDATE FILED WITH NO DATE NOW SAYS SO (Raptor · Handover 22, Stephan, 3 Dec)
 
 Testers on staging filed a document as the mandate for "Lord Farquad Test" and the import still refused: the

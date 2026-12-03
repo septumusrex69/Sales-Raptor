@@ -309,6 +309,11 @@
    "md5": "d7a3443da780619b44d04afe95ab06d8"
   },
   {
+   "name": "cancel_client_invoice",
+   "args": "p_quote uuid, p_reason text",
+   "md5": "44516943f3b1c338a2198bff3a5ad64a"
+  },
+  {
    "name": "cancel_restatement",
    "args": "p_id uuid, p_reason text",
    "md5": "07b87896f672802a5fc8da07e5b5e765"
@@ -366,7 +371,7 @@
   {
    "name": "clear_staging",
    "args": "p_start date, p_confirm text",
-   "md5": "77939601c558cf4b47ae9437806f9482"
+   "md5": "4580e152d84ae607eafa88c13881a1ac"
   },
   {
    "name": "clerk_commission_carried_stamp",
@@ -452,6 +457,11 @@
    "name": "client_owed_items",
    "args": "p_company uuid",
    "md5": "3d55161636cd4df56c11701fe4949dfa"
+  },
+  {
+   "name": "client_quotes_list",
+   "args": "p_company uuid",
+   "md5": "6845c2e9128c900d214deccb7f56dd10"
   },
   {
    "name": "client_run_paid",
@@ -759,6 +769,11 @@
    "md5": "8fa96c484a0d125d861d5c45e059a384"
   },
   {
+   "name": "issue_client_invoice",
+   "args": "p_quote uuid",
+   "md5": "9d3c4f310383aa222e9d0208d30040f5"
+  },
+  {
    "name": "leads_stamp_status_change",
    "args": "",
    "md5": "37afa1adad0b01ce4d26dbff50f7d0de"
@@ -977,6 +992,11 @@
    "name": "next_case_number",
    "args": "p_company uuid, p_wanted text",
    "md5": "6a069cb0adefb4fd53411e3cb2f6e4fe"
+  },
+  {
+   "name": "next_document_number",
+   "args": "p_series text",
+   "md5": "f7d6fb4ad01ddd0cda79e973049300ca"
   },
   {
    "name": "notification_kind",
@@ -1659,6 +1679,11 @@
    "md5": "69bd4494a7549471cbb500693af58024"
   },
   {
+   "name": "save_client_quote",
+   "args": "p_quote uuid, p_company uuid, p_valid_until date, p_notes text, p_lines jsonb",
+   "md5": "c9a30ec038c256727fbe1622a491273a"
+  },
+  {
    "name": "section_129_version",
    "args": "",
    "md5": "c624c8ac2122e6f6cf23afcb07f943b0"
@@ -1667,6 +1692,11 @@
    "name": "set_client_arrangement",
    "args": "p_company uuid, p_instalment numeric, p_first_due date, p_instalments integer, p_note text",
    "md5": "b5bbde242185001937ec14a4f173e70c"
+  },
+  {
+   "name": "set_client_quote_status",
+   "args": "p_quote uuid, p_status text",
+   "md5": "610c3f795e9a421cbcb99e15e28d1a53"
   },
   {
    "name": "set_draft_row_value",

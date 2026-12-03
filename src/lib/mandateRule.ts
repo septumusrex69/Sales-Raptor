@@ -15,6 +15,27 @@ export function fromSwordfish(c: Pick<Company, 'importBatchId'> | null | undefin
   return !!c?.importBatchId
 }
 
+/**
+ * IS THIS A DEBT COLLECTION CLIENT? (Raptor H22, Stephan, 3 Dec)
+ *
+ * "if the client has other services and not debt collection services, then ... there is no mandate. But
+ * if they have debt collection services, there is a mandate." A client loaded for a letter of demand or
+ * a trace signs no mandate, so "No mandate on record" on their page was a warning with nothing wrong.
+ *
+ * ONLY A CLIENT WHOSE SERVICES ARE ON RECORD AND LEAVE DEBT COLLECTION OUT is not one. Where nobody
+ * recorded the services (a client converted from a deal, or loaded before the column), the answer stays
+ * yes: a missing list is not evidence, and the warning it keeps is the safe side.
+ *
+ * THIS DECIDES WHAT THE SCREEN SAYS, NEVER WHETHER DEBTORS CAN BE LOADED. Loading debtors IS debt
+ * collection, so needsMandate and the database's client_work_refusal ask for the mandate whatever the
+ * services say -- "they want to use the other services ... then you should be able to upload a mandate",
+ * and until they have, nothing loads.
+ */
+export function collects(c: Pick<Company, 'services'> | null | undefined): boolean {
+  const s = c?.services
+  return !s || s.length === 0 || s.includes('Debt Collection')
+}
+
 export function needsMandate(c: Pick<Company, 'importBatchId' | 'mandateSignedAt'> | null | undefined): boolean {
   return !!c && !fromSwordfish(c) && !c.mandateSignedAt
 }
@@ -32,11 +53,13 @@ export function hasCommission(c: Pick<Company, 'commissionRate' | 'commissionBan
 }
 
 export function workBlock(
-  c: Pick<Company, 'name' | 'importBatchId' | 'mandateSignedAt' | 'commissionRate' | 'commissionBands'> | null | undefined,
+  c: (Pick<Company, 'name' | 'importBatchId' | 'mandateSignedAt' | 'commissionRate' | 'commissionBands'> & Pick<Partial<Company>, 'services'>) | null | undefined,
 ): string | null {
   if (!c) return null
   const noMandate = needsMandate(c)
   const noCommission = !hasCommission(c)
+  /* Not a debt collection client yet: say that, rather than that something of theirs is missing. */
+  if (noMandate && !collects(c)) return `${c.name} is not signed for debt collection, so no debtors or handovers can be loaded for them. Add debt collection and the signed mandate on the client first.`
   if (noMandate && noCommission) return `${c.name} has no signed mandate and no commission on record, so no debtors or handovers can be loaded for them. Set both on the client first.`
   if (noMandate) return `${c.name} has no signed mandate on record, so no debtors or handovers can be loaded for them. Set it on the client first.`
   if (noCommission) return `${c.name} has no commission on record, so no debtors or handovers can be loaded for them. Set it on the client first.`

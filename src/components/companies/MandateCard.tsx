@@ -1,4 +1,5 @@
 import { clockNow } from '../../lib/clock'
+import type { ProductService } from '../../types'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { FileText, Loader2, Pencil, Trash2, Upload } from 'lucide-react'
 import { FileActions } from '../ui/FileActions'
@@ -11,7 +12,7 @@ import {
 } from '../../lib/clientDocuments'
 import { DEFAULT_INTEREST_RATE_ANNUAL } from '../../lib/newDebtor'
 import type { Company } from '../../types'
-import { fromSwordfish } from '../../lib/mandateRule'
+import { fromSwordfish, collects } from '../../lib/mandateRule'
 
 const KB = 1024
 const fileSize = (n: number | null) =>
@@ -74,7 +75,7 @@ export function MandateCard({
    *
    * A KEY LEFT OUT IS LEFT ALONE; a key present and undefined takes that field off record.
    */
-  onSave: (patch: { mandateSignedAt?: string | undefined; defaultInterestRateAnnual?: number | undefined }) => void
+  onSave: (patch: { mandateSignedAt?: string | undefined; defaultInterestRateAnnual?: number | undefined; services?: ProductService[] }) => void
 }) {
   const [docs, setDocs] = useState<ClientDocument[] | null>(null)
   const [editing, setEditing] = useState(false)
@@ -307,6 +308,21 @@ export function MandateCard({
           Brought across from Swordfish: no mandate needed for handovers.
           {canEdit ? ' If you have the signed mandate, add its date above and file it below.' : ''}
         </p>
+      ) : !collects(company) ? (
+        /* NOT A DEBT COLLECTION CLIENT, SO NOTHING IS MISSING (Raptor H22, Stephan, 3 Dec). And the day they
+           want accounts collected, this is where it starts: "an existing client that has ... a letter of
+           demand. Let's say tomorrow they want to use the other services, which is for debt collection, then
+           you should be able to upload a mandate." Adding the service is what turns the mandate on. */
+        <div className="text-sm text-slate-600 mb-4" data-testid="mandate-not-collecting">
+          <p>Not signed for debt collection, so no mandate is needed. No debtors or handovers can be loaded for this client.</p>
+          {canEdit && (
+            <button type="button" data-testid="mandate-add-collection"
+              onClick={() => onSave({ services: [...(company.services ?? []), 'Debt Collection'] })}
+              className="mt-2 text-sm font-medium px-3 py-1.5 rounded-lg bg-brand-600 text-white">
+              Add debt collection
+            </button>
+          )}
+        </div>
       ) : (
         <p className="text-sm text-negative-700 mb-4">
           {hasMandateDoc

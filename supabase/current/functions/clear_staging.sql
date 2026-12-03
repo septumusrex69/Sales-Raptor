@@ -1,4 +1,4 @@
--- LIVE on staging (kvkajxpremantdkhmjvb), taken 2026-12-02 with pg_get_functiondef. GENERATED: do not edit.
+-- LIVE on staging (kvkajxpremantdkhmjvb), taken 2026-12-03 with pg_get_functiondef. GENERATED: do not edit.
 -- To change it, write a migration, apply it, mirror it into supabase/schema.sql, and run
 -- scripts/db-snapshot/snapshot.sh again.
 
@@ -27,7 +27,7 @@ begin
     || 'public.client_business_receipts, public.payover_run_sends, public.payover_run_lines, public.payover_runs, '
     || 'public.payment_restatement_events, public.payment_restatements, '
     || 'public.payment_allocations, public.trust_creditor_entries, public.trust_payments_out, '
-    || 'public.bank_statement_lines, public.client_charges, public.account_payments, '
+    || 'public.bank_statement_lines, public.client_quote_lines, public.client_quotes, public.client_charges, public.account_payments, '
     || 'public.account_documents, public.account_trace_items, public.account_traces, '
     || 'public.diary_entries, public.promises_to_pay, '
     || 'public.workflow_run_holds, public.workflow_run_steps, public.workflow_runs, '

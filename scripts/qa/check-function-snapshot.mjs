@@ -41,7 +41,8 @@ const KNOWN = {
   whatsapp_match_account: 'the WhatsApp branch',
   whatsapp_record_message: 'the WhatsApp branch',
   whatsapp_record_status: 'the WhatsApp branch',
-  /* Its list of tables to clear gained the WhatsApp tables on staging, from the same branch. */
+  /* Its list of tables to clear gained the WhatsApp tables on staging, from the same branch -- and the two quote
+     tables (Raptor H22), which schema.sql adds by rewriting the live text rather than by a second full copy. */
   clear_staging: 'the WhatsApp branch',
 }
 

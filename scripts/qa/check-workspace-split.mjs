@@ -181,8 +181,9 @@ const businessTargets = railTargets(businessLayout)
 /* SIX since 18 Nov: Find a payment back, last -- the top bar's results were endless with payments in them. */
 check('the trust rail has its six, settings and the door', trustTargets.length, 8)
 /* FIVE AND THE DOOR: overview, income (drawn only for whoever holds business.income), expenses,
-   drawings, back office -- and the door to the trust. */
-check('the business rail has its five and the door', businessTargets.length, 6)
+   drawings, back office -- and the door to the trust. SIX since Raptor H22: the price list a client's quote is
+   picked from. */
+check('the business rail has its six and the door', businessTargets.length, 7)
 
 const routeExists = (to) => {
   if (to === '/trust') return /<Route path="\/trust"/.test(app)
