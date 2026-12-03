@@ -10,7 +10,8 @@
  */
 import fs from 'node:fs'
 import {
-  missingHeadings, openingPayload, openingSums, openingVerdict, planOpenings, planSummary,
+  missingHeadings, openingPayload, openingPreviewLine, openingResultLine, openingSums, openingVerdict, openingsForImport,
+  planOpenings, planSummary,
 } from '../../src/lib/swordfishOpening.ts'
 
 let failed = 0
@@ -94,6 +95,20 @@ const sum = planSummary(plan)
 check('the summary counts what will be opened and what is held', [sum.open, sum.held, sum.received, sum.interestTaken, sum.capitalPaid], [1, 1, 9000, 4500, 4500])
 check('only the accounts that reconcile are sent, and only their sums',
   openingPayload(plan), [{ reference: 'ABC0001', received: 9000, interest_taken: 4500, fees_taken: 0, capital_paid: 4500 }])
+
+/* ---------------- with the rest of the import (Stephan, 3 Dec: "when we import an account, that it's already there") ---------------- */
+const forImport = openingsForImport(two, ['abc0001', 'NEW0009'])
+check('the report is cut down to the accounts the import is bringing in', forImport.report.accounts.map((x) => x.reference), ['ABC0001'])
+check('...and counts the ones the report says nothing about', forImport.without, 1)
+check('the import says so before it writes',
+  /1 of this import's accounts are on the Payover Details Report\. 1 are not on it: nothing was ever taken on them\./.test(openingPreviewLine(forImport)), true)
+check('...and what it did afterwards', openingResultLine(3, 0), 'Opening positions set on 3 accounts.')
+check('...naming where the held-back ones are listed', /2 held back\. Trust settings → Opening positions from Swordfish lists them/.test(openingResultLine(1, 2)), true)
+const importer = fs.readFileSync('src/components/settings/DataImportTab.tsx', 'utf8')
+check('the import takes the report as one of its files', /key: 'payover',\s+label: 'Payover Details Report'/.test(importer), true)
+check('...sets the openings AFTER the book is written and recorded',
+  importer.indexOf("step: 'Setting opening positions'") > importer.indexOf(".update({ completed_at: clockNow().toISOString() })"), true)
+check('...and a failure there does not claim the accounts were not imported', /The opening positions were NOT set/.test(importer) && /The accounts are imported/.test(importer), true)
 
 /* ---------------- the database decides again ---------------- */
 const sql = fs.readFileSync('supabase/schema.sql', 'utf8')

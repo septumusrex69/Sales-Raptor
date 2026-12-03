@@ -24,6 +24,12 @@ import { HandoverImportCard } from './HandoverImportCard'
 import { LeadsImportCard } from './LeadsImportCard'
 import { NeedsLiaisonPanel } from '../companies/NeedsLiaisonPanel'
 import { clockNow, clockToday } from '../../lib/clock.ts'
+import {
+  missingHeadings, openingPayload, openingPreviewLine, openingResultLine, openingSums, openingsForImport, planOpenings,
+  type OpeningReport,
+} from '../../lib/swordfishOpening'
+import { applyOpenings, fetchOpeningCandidates } from '../../lib/swordfishOpeningApi'
+import { firmToday } from '../../lib/dateLabels'
 
 /**
  * Which database this app is actually pointed at.
@@ -124,6 +130,15 @@ const SOURCES = [
   },
   { key: 'actions', label: 'Actions performed per Client', hint: 'Every action and what it cost. The largest file by far.', required: true },
   { key: 'interest', label: 'Interest per Period', hint: 'Interest as accrued, one row per period.', required: true },
+  {
+    key: 'payover',
+    label: 'Payover Details Report',
+    /* WITH THE REST, NOT AFTERWARDS (Stephan, 3 Dec: "when we import an account, that it's already there"). What
+       Swordfish took from every payment; without it the engine opens an imported account owing everything it ever
+       earned. Optional only because a client can be loaded before it has a book. */
+    hint: 'What Swordfish took from every payment: interest, fees and what went to the client. Sets each account\u2019s opening position, so the next payment is split against what is really left.',
+    required: false,
+  },
 ] as const
 
 type SourceKey = (typeof SOURCES)[number]['key']
@@ -162,6 +177,8 @@ export function DataImportTab({ forCompanyId }: { forCompanyId?: string | null }
   const [cleanBreak, setCleanBreak] = useState(true)
   const [settledThrough, setSettledThrough] = useState(SWORDFISH_CUTOVER)
   const [plan, setPlan] = useState<ImportPlan | null>(null)
+  /* The Payover Details Report, cut down to this import's accounts; null where the file was not chosen. */
+  const [openings, setOpenings] = useState<{ report: OpeningReport; without: number } | null>(null)
   const [reading, setReading] = useState(false)
   const [phase, setPhase] = useState<Phase>(null)
   const [error, setError] = useState<string | null>(null)
@@ -226,7 +243,7 @@ export function DataImportTab({ forCompanyId }: { forCompanyId?: string | null }
   const ready = haveAccounts || clientsOnly
 
   const readPlan = useCallback(async () => {
-    setError(null); setDone(null); setPlan(null); setReading(true)
+    setError(null); setDone(null); setPlan(null); setOpenings(null); setReading(true)
     try {
       const parsed: Record<string, CsvRow[]> = {}
       for (const s of SOURCES) {
@@ -238,9 +255,17 @@ export function DataImportTab({ forCompanyId }: { forCompanyId?: string | null }
         await new Promise((r) => setTimeout(r, 0))
         parsed[s.key] = await readTable(file)
       }
+      /* A DIFFERENT WORKBOOK IN THAT BOX IS REFUSED BEFORE ANYTHING IS PLANNED: read as the report, a sheet without
+         its columns would open nothing and say nothing. */
+      if (parsed.payover) {
+        const missing = missingHeadings(parsed.payover[0])
+        if (missing.length > 0) {
+          throw new Error(`The file chosen as the Payover Details Report is not that report: it has no "${missing.join('", "')}" column.`)
+        }
+      }
       setPhase({ step: 'Working out what would change', done: 0, total: 0 })
       await new Promise((r) => setTimeout(r, 0))
-      setPlan(buildImportPlan(
+      const built = buildImportPlan(
         {
           accounts: parsed.accounts,
           payments: parsed.payments,
@@ -254,7 +279,11 @@ export function DataImportTab({ forCompanyId }: { forCompanyId?: string | null }
           /* Every user, active or not: an inactive match is flagged rather than treated as unknown. */
           clerks: users.map((u) => ({ id: u.id, name: u.name, active: u.status === 'Active', role: u.role })),
         },
-      ))
+      )
+      setPlan(built)
+      if (parsed.payover) {
+        setOpenings(openingsForImport(openingSums(parsed.payover), built.debtorAccounts.map((a) => a.swordfish_reference)))
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
     } finally {
@@ -371,11 +400,43 @@ export function DataImportTab({ forCompanyId }: { forCompanyId?: string | null }
          completed_at reads as "never finished", which is the cautious reading, not a wrong one. */
       const { error: finishError } = await supabase.from('swordfish_import_runs')
         .update({ completed_at: clockNow().toISOString() }).eq('id', batch)
+      /*
+       * AND THE OPENING POSITIONS, NOW, WHILE NOTHING CAN HAVE BEEN APPROVED ON THESE ACCOUNTS (3 Dec). An opening
+       * cannot be set once Raptor has split a payment on the account, so the import is the one moment it is
+       * certain to be possible. As at the day Swordfish was settled through: that is the last day a payment is
+       * Swordfish's, and the report's sums are held against exactly those payments.
+       *
+       * IT DOES NOT UNDO THE IMPORT. The accounts are in and right; an opening that could not be set is said, and
+       * is set from Trust settings with the same report.
+       */
+      let openingNote = ''
+      if (openings && openings.report.accounts.length > 0) {
+        setStoppable(false)
+        setPhase({ step: 'Setting opening positions', done: 0, total: openings.report.accounts.length })
+        try {
+          /* Never a day that has not happened: the database refuses one, and on staging the clock can stand before
+             the cut-over. */
+          const today = firmToday()
+          const asAt = settledThrough > today ? today : settledThrough
+          const candidates = await fetchOpeningCandidates(openings.report.accounts.map((a) => a.reference), asAt)
+          const planned = planOpenings(openings.report, candidates)
+          const send = openingPayload(planned)
+          const result = await applyOpenings(send, asAt,
+            (n) => setPhase({ step: 'Setting opening positions', done: n, total: send.length }))
+          const opened = result.filter((o) => o.outcome === 'opened').length
+          const heldBack = planned.filter((p) => p.state !== 'open' && p.state !== 'again' && p.state !== 'nothing').length
+            + (result.length - opened)
+          openingNote = ` ${openingResultLine(opened, heldBack)}`
+        } catch (e) {
+          openingNote = ` The opening positions were NOT set (${e instanceof Error ? e.message : String(e)}). `
+            + 'The accounts are imported; set them from Trust settings → Opening positions from Swordfish before any payment on them is approved.'
+        }
+      }
       /* The clients just written, so the panel below can offer the ones needing a liaison (S11). */
       void refreshSyncedData()
       const r = plan.receipts
       setDone(`Imported ${totalRows.toLocaleString('en-ZA')} rows. `
-        + `${receiptSplitLine(r)} `
+        + `${receiptSplitLine(r)}${openingNote} `
         + (finishError
           ? `The run is recorded, but marking it finished failed (${finishError.message}).`
           : 'Recorded with this import, with the cut-over and these figures.'))
@@ -384,7 +445,7 @@ export function DataImportTab({ forCompanyId }: { forCompanyId?: string | null }
     } finally {
       setPhase(null); setStoppable(false); setStopping(false)
     }
-  }, [plan, wipe, refreshSyncedData, currentUser])
+  }, [plan, wipe, refreshSyncedData, currentUser, openings, settledThrough])
 
   /*
    * TWO TABS, NOT TWO HEADINGS, at the firm's correction -- drawn on the screenshot as a pair of
@@ -639,6 +700,12 @@ export function DataImportTab({ forCompanyId }: { forCompanyId?: string | null }
               <p className="text-sm text-rose-700 mt-1">{error}</p>
             </div>
           </div>
+        </Card>
+      )}
+
+      {plan && openings && !done && (
+        <Card>
+          <p className="text-sm text-slate-600" data-testid="import-openings">{openingPreviewLine(openings)}</p>
         </Card>
       )}
 

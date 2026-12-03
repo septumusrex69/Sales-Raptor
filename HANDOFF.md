@@ -157,6 +157,14 @@ its Swordfish figures have not been given.
   - Tried in a real browser with the real report (never committed): 93 769 payments on 25 467 accounts read and
     matched in about 42 seconds, database answers faked.
   - check-swordfish-opening (39), e2e/swordfish-openings (25).
+- **AND IT COMES IN WITH THE REST OF THE IMPORT (3 Dec; Stephan: "Shouldn't this be imported with all of the rest of
+  the files at the same time? ... when we import an account, that it's already there").** Settings -> Data Import has a
+  seventh, optional file, **Payover Details Report**. Read with the others, cut down to the accounts the import is
+  bringing in (`openingsForImport`), previewed in one line, and after the book is written and recorded each account
+  is opened -- the one moment it is certain nothing has been approved on it. As at the settled-through day (never
+  later than today). A failure there does not undo the import: it says the openings were not set and where to set
+  them. The Trust settings screen stays, for a fresher report and for the list of what was held back.
+  e2e/swordfish-import +7 (50).
 - **NOT YET TRIED AGAINST A REAL BOOK. STAGING WAS CLEARED between 2 and 3 Dec (not by this session): 0 accounts, so
   DCR2181 and its ten Swordfish payments are gone**, and the database functions were tested on a throwaway account made
   and rolled back inside one transaction. The first real run needs the Swordfish book loaded on staging and a report

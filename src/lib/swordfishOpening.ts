@@ -235,3 +235,38 @@ export function openingPayload(plan: PlannedOpening[]): Record<string, string | 
     fees_taken: p.feesTaken, capital_paid: p.capitalPaid,
   }))
 }
+
+/**
+ * THE REPORT, CUT DOWN TO THE ACCOUNTS THIS IMPORT IS BRINGING IN (3 Dec). Stephan: "Shouldn't this be imported with
+ * all of the rest of the files at the same time? ... when we import an account, that it's already there." So the
+ * Payover Details Report is one more file on the import, and the opening is set as the account arrives -- before
+ * anybody can approve a payment on it, which is the moment an opening can no longer be set.
+ *
+ * The report covers every account Swordfish ever paid over; an import may be one client's. Only the accounts this
+ * import writes are opened by it. `without` is how many of its accounts the report says nothing about: accounts
+ * nothing was ever taken on, which need no opening.
+ */
+export function openingsForImport(report: OpeningReport, references: string[]): { report: OpeningReport; without: number } {
+  const wanted = new Set(references.map((r) => r.trim().toUpperCase()).filter(Boolean))
+  const accounts = report.accounts.filter((a) => wanted.has(a.reference))
+  return { report: { ...report, accounts }, without: wanted.size - accounts.length }
+}
+
+/** What the import says about it before anything is written. */
+export function openingPreviewLine(o: { report: OpeningReport; without: number }): string {
+  const held = o.report.accounts.filter((a) => a.problems.length > 0).length
+  const n = o.report.accounts.length
+  return `Opening positions: ${n.toLocaleString('en-ZA')} of this import's accounts are on the Payover Details Report`
+    + (held > 0 ? `, ${held.toLocaleString('en-ZA')} of them with a row that does not add up (held back for a person)` : '')
+    + (o.without > 0 ? `. ${o.without.toLocaleString('en-ZA')} are not on it: nothing was ever taken on them.` : '.')
+    + ' Each is opened as it is imported, where the report and the imported payments come to the same money.'
+}
+
+/** What the import says once it has set them. */
+export function openingResultLine(opened: number, held: number): string {
+  return `Opening positions set on ${opened.toLocaleString('en-ZA')} ${opened === 1 ? 'account' : 'accounts'}`
+    + (held > 0
+      ? `; ${held.toLocaleString('en-ZA')} held back. Trust settings → Opening positions from Swordfish lists them with the reason: choose the same report there.`
+      : '.')
+}
+
