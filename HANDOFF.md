@@ -214,6 +214,22 @@ its Swordfish figures have not been given.
   live instead (their own position? "Under administration"?) is his to say. **Known edge, same for both doors:** a
   promise or dispute made WHILE an account is frozen opens no hold of its own (the run is not running), so the
   unfreeze lets the run go; nobody has asked about it.
+- **CODE REVIEW, PART 4, THE SALES SIDE'S DATABASE RULES (3 Dec; STAGING, `h22_a_signature_is_not_typed_by_a_login`).**
+  Leads, deals, contacts, tasks, activities, proposals and targets are sound: owner or Administrator / Sales Manager /
+  Liaison Manager to change or delete, anybody signed in to add. Two gaps closed. **(1) `signing_requests`** had
+  write rules of `true`: a login could insert a request already 'signed' or rewrite anybody's -- state, signature
+  image, name, or the terms under a signature (and a signed mandate sets the client's commission and bank through
+  `mandate_on_signed`). Trigger `aa_signing_request_guard` (named to fire BEFORE `mandate_on_signed`; Postgres runs
+  BEFORE triggers in name order): a login inserts only an unsigned 'sent' request, may attach lead/deal/mandate/
+  filled ONCE (what SendMandateModal does), and changes nothing else; an answered request is a record. The signer's
+  functions run with owner rights and are untouched. **(2) `companies`**: the client's owner (a sales rep) or a
+  sales/liaison manager could change commission and the bank columns remittance is paid OUT to; the commission card
+  asked for `finance.view`, the database for nothing. Trigger `companies_money_guard` asks for the same tick.
+  Both tested rolled back (rep refused, administrator allowed, signer still signs); `check-access-locks` 2g, 113.
+  **LEFT FOR STEPHAN:** a client with no accounts can be DELETED by its owner, and the delete cascades its
+  `client_documents` (a signed mandate), deals, proposals and SMS history -- accounts block it, nothing else does.
+  **NOT READ in part 4:** the sales screens themselves line by line (pipeline, lead capture, proposals), `emailSync.ts`,
+  letter/PDF rendering.
 - **CODE REVIEW, PART 3, THE REST OF SENDING READ (3 Dec), nothing further to fix:** debtor campaigns
   (`api/_lib/campaign/send.ts`) already claim their messages (`campaign_claim`), keep to call hours, re-check scope
   and skip reasons per account at send time; the manual email goes from the caller's own or the central mailbox

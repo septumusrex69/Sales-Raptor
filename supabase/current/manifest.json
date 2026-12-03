@@ -559,6 +559,11 @@
    "md5": "b0f55b13f7b568c5510bfca0b7987739"
   },
   {
+   "name": "companies_money_guard",
+   "args": "",
+   "md5": "ec4c906f687e4fe2689edcdcbad21e56"
+  },
+  {
    "name": "company_intake_by_day",
    "args": "p_from date, p_to date",
    "md5": "3a9bc8e2bb5734e8ae4a2c9814cdf4d4"
@@ -1847,6 +1852,11 @@
    "name": "signing_open",
    "args": "p_token text",
    "md5": "32fffb18e485fe28f29054916727726f"
+  },
+  {
+   "name": "signing_request_guard",
+   "args": "",
+   "md5": "d054a8019cdbd21c88e15414117a3487"
   },
   {
    "name": "signing_sign",

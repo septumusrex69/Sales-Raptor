@@ -175,6 +175,37 @@ const createAt = startTs.indexOf("from('workflow_runs')")
 ok('nothing is started on a frozen or on-hold account', refuseAt >= 0 && /select\('id, status, book'\)/.test(startTs))
 ok('...refused before a run is written', refuseAt >= 0 && createAt > refuseAt && /res\.status\(409\)/.test(startTs.slice(refuseAt, refuseAt + 200)))
 
+/* ---------- 2g: a signature is the signer's, and a client's commission and bank are finance's ---------- */
+const lastFn = (name) => {
+  const at = sql.lastIndexOf(`create or replace function public.${name}(`)
+  return at >= 0 ? sql.slice(at, sql.indexOf('end $$;', at)) : ''
+}
+const sg = lastFn('signing_request_guard')
+ok('a signing request is guarded', sg.length > 0)
+ok('...only a login is stopped, so the signer still signs', /if current_user not in \('authenticated', 'anon'\) then\s+return new;/.test(sg))
+ok('...a login cannot insert one already signed', /tg_op = 'INSERT'[\s\S]*?new\.state is distinct from 'sent'[\s\S]*?new\.signature_png is not null[\s\S]*?raise exception/.test(sg))
+ok('...an answered document is a record', /if old\.state is distinct from 'sent' then\s+raise exception/.test(sg))
+ok('...a sent one changes only in the four the sender attaches', /v_open constant text\[\] := array\['lead_id', 'deal_id', 'mandate', 'filled'\];/.test(sg)
+  && /\(to_jsonb\(new\) - v_open\) is distinct from \(to_jsonb\(old\) - v_open\)[\s\S]*?raise exception/.test(sg))
+ok('...and those once', /old\.mandate is not null or old\.lead_id is not null or old\.deal_id is not null then\s+raise exception/.test(sg))
+ok('the guard fires before the mandate is applied',
+  /create trigger aa_signing_request_guard\s+before insert or update on public\.signing_requests/.test(sql)
+  && 'aa_signing_request_guard' < 'mandate_on_signed')
+const sends = app.filter(([p, t2]) => p.startsWith('src/')
+  && /from\('signing_requests'\)\s*\.update\(/.test(t2)).map(([p]) => p)
+ok('one screen updates a signing request, and it is the mandate being attached',
+  sends.length === 1 && sends[0] === 'src/components/leads/SendMandateModal.tsx', sends.join(', '))
+ok('...with exactly the four', /\.update\(\{ lead_id: leadId, deal_id: dealId, mandate: terms, filled: prefill \}\)/.test(read('src/components/leads/SendMandateModal.tsx')))
+const cg = lastFn('companies_money_guard')
+ok("a client's money columns are guarded", cg.length > 0)
+for (const c of ['commission_rate', 'commission_bands', 'commission_tiers', 'banking_details', 'bank_account_holder',
+  'bank_name', 'bank_branch_code', 'bank_account_number']) {
+  ok(`...${c}`, cg.includes(`new.${c} is distinct from old.${c}`))
+}
+ok('...and the tick is the one the commission card asks for', /not public\.has_capability\('finance\.view'\) then\s+raise exception/.test(cg)
+  && /const mayEdit = canViewFinance\(currentUser\)/.test(read('src/components/companies/CommissionCard.tsx')))
+ok('...on every update', /create trigger companies_money_guard\s+before update on public\.companies/.test(sql))
+
 /* ---------- 3 ---------- */
 for (const r of ['email', 'workflow', 'sms', 'buzzbox']) {
   const t = read(`api/${r}/[action].ts`)

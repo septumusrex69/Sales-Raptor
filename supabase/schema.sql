@@ -69303,3 +69303,114 @@ create trigger freeze_pauses_workflows
 
 comment on function public.freeze_pauses_workflows() is
   'A frozen account''s workflows are paused, and go on when it is unfrozen (Stephan, 3 Dec, Raptor H22). Owner rights because a collector may freeze and may not write a run.';
+
+
+-- ---------------------------------------------------------------------------------------------
+-- raptor h22: a signature is not typed by a login, and a client's commission and bank are finance's
+--
+-- CODE REVIEW, PART 4 (the sales side). Two rules that lived only in a screen.
+--
+-- 1. A SIGNING REQUEST. Its write rules were `true` for anybody signed in: a login could insert a
+--    request already 'signed', or update anybody's -- the state, the signature image, the name,
+--    the terms under a signature already given. A signed mandate sets a client's commission and
+--    bank details (mandate_on_signed) and a signed acknowledgment is evidence, so the record of
+--    WHO SIGNED WHAT has one author: the signer, through signing_sign / signing_accept, which run
+--    with owner rights and are not stopped here. What a login legitimately does is create the
+--    request and then, once, attach the lead, the deal and the terms (SendMandateModal). That is
+--    all this leaves.
+--
+-- 2. A CLIENT'S COMMISSION AND BANK DETAILS. companies_update lets the client's owner -- a sales
+--    representative -- or a sales or liaison manager change any column, and the bank columns are
+--    where the client's money is paid OUT to. The commission card asks for finance.view; the
+--    database asked for nothing. Now it asks for the same tick.
+--
+-- BOTH LOOK AT current_user, as debtor_accounts_money_guard does: 'authenticated' or 'anon' is a
+-- login's own statement; a function with owner rights and the service role are neither.
+-- ---------------------------------------------------------------------------------------------
+create or replace function public.signing_request_guard()
+returns trigger
+language plpgsql
+set search_path to 'public'
+as $$
+declare
+  v_open constant text[] := array['lead_id', 'deal_id', 'mandate', 'filled'];
+begin
+  if current_user not in ('authenticated', 'anon') then
+    return new;
+  end if;
+
+  if tg_op = 'INSERT' then
+    if new.state is distinct from 'sent'
+       or new.signed_at is not null or new.signature_png is not null or new.initials_png is not null
+       or new.signed_name is not null or new.signed_ip is not null or new.signed_agent is not null
+       or new.declined_reason is not null or new.fee_charged_at is not null or new.copy_sent_at is not null then
+      raise exception 'A document is sent out unsigned. Only the person it was sent to signs it.'
+        using errcode = '42501';
+    end if;
+    return new;
+  end if;
+
+  if old.state is distinct from 'sent' then
+    raise exception 'That document has been answered. It is a record now and cannot be changed.'
+      using errcode = '42501';
+  end if;
+  if (to_jsonb(new) - v_open) is distinct from (to_jsonb(old) - v_open) then
+    raise exception 'A document that has been sent out cannot be changed. Send a new one.'
+      using errcode = '42501';
+  end if;
+  -- THE TERMS ARE ATTACHED ONCE, straight after the request is made. Changed later they would be
+  -- terms the signer never saw, applied to the client the moment they sign.
+  if old.mandate is not null or old.lead_id is not null or old.deal_id is not null then
+    raise exception 'The terms on that document are already set. Send a new one.'
+      using errcode = '42501';
+  end if;
+  return new;
+end $$;
+
+-- NAMED TO FIRE FIRST. Postgres runs a table's BEFORE triggers in name order, and mandate_on_signed
+-- is one: under any later name a forged signature would be refused by whatever the mandate trigger
+-- tripped over rather than by the sentence that says why.
+drop trigger if exists signing_request_guard on public.signing_requests;
+drop trigger if exists aa_signing_request_guard on public.signing_requests;
+create trigger aa_signing_request_guard
+  before insert or update on public.signing_requests
+  for each row execute function public.signing_request_guard();
+
+create or replace function public.companies_money_guard()
+returns trigger
+language plpgsql
+set search_path to 'public'
+as $$
+declare v_col text;
+begin
+  if current_user not in ('authenticated', 'anon') then
+    return new;
+  end if;
+  v_col := case
+    when new.commission_rate is distinct from old.commission_rate
+      or new.commission_bands is distinct from old.commission_bands
+      or new.commission_bands_source is distinct from old.commission_bands_source
+      or new.commission_bands_dated is distinct from old.commission_bands_dated
+      or new.commission_tiers is distinct from old.commission_tiers then 'the commission'
+    when new.banking_details is distinct from old.banking_details
+      or new.bank_account_holder is distinct from old.bank_account_holder
+      or new.bank_name is distinct from old.bank_name
+      or new.bank_branch_code is distinct from old.bank_branch_code
+      or new.bank_account_number is distinct from old.bank_account_number then 'the bank details'
+  end;
+  if v_col is not null and not public.has_capability('finance.view') then
+    raise exception 'Changing a client''s % is not yours to do. Ask somebody who works the trust account.', v_col
+      using errcode = '42501';
+  end if;
+  return new;
+end $$;
+
+drop trigger if exists companies_money_guard on public.companies;
+create trigger companies_money_guard
+  before update on public.companies
+  for each row execute function public.companies_money_guard();
+
+comment on function public.signing_request_guard() is
+  'A login sends a document out unsigned and attaches its terms once; the signature is the signer''s (Raptor H22).';
+comment on function public.companies_money_guard() is
+  'A client''s commission and bank details change only for somebody with finance.view (Raptor H22).';
