@@ -125,7 +125,12 @@ check('only the named audit and real-world functions read the real clock', still
   /* purge_closed_request_files (S12): files are emptied 30 REAL days after a request closed -- storage
      housekeeping, like touch_mail_pictures; staging's clock moved on must not empty them early. */
   'purge_closed_request_files',
-  'raptor_clock', 'raptor_now', 'raptor_today', 'set_trust_opening_balance',
+  'raptor_clock', 'raptor_now', 'raptor_today',
+  /* set_sending_paused (S24 · Raptor H22): the moment somebody paused sending -- when a person pressed a switch,
+     shown on the banner beside the real time. Not a business date: a staging clock in July must not make the
+     banner say the firm paused sending in July. */
+  'set_sending_paused',
+  'set_trust_opening_balance',
   /* signing_accept (S9): the moment the debtor accepted, a real-world stamp like signing_sign's. */
   'signing_accept', 'signing_document',
   'signing_open', 'signing_sign',

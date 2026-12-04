@@ -3,6 +3,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { keyedHash, sameHex } from './crypto.js'
 import { siteOrigin } from './workflow/siteOrigin.js'
 import { fetchAllRows } from '../../src/lib/fetchAll.js'
+import { PAUSED_MESSAGE, sendingPaused } from './sendingPaused.js'
 import {
   DEFAULT_WARMUP_CEILING, LEAD_AUDIENCES, PROSPECT_SENDER_ENV, RESEND_BATCH_MAX, RESEND_MIN_GAP_MS, SENDER_ENV,
   isProspectKind, isSendableEmail, newsSender, newsletterActivitySubject, normaliseEmail, parseAudience, parseKind,
@@ -461,6 +462,9 @@ export async function drainMarketing(
   const origin = originFor(opts.host)
   if (!apiKey) { report.stoppedFor = 'Not set up: RESEND_API_KEY'; return finish() }
   if (!origin) { report.stoppedFor = 'The site address is not known, so no unsubscribe link can be written.'; return finish() }
+  /* SENDING PAUSED (sendingPaused.ts): stopped before anything is claimed, so every row stays queued and goes
+     when sending resumes. A campaign can reach a client's contacts, and the firm's clients are being loaded. */
+  if (await sendingPaused(admin)) { report.stoppedFor = PAUSED_MESSAGE; return finish() }
 
   const { data: firmRow } = await admin.from('firm_settings')
     .select('firm_name, email_font, email_size_pt, postal_address, physical_address').eq('id', true).maybeSingle()

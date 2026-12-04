@@ -255,7 +255,7 @@ function fakeAdmin(db) {
       in: (c, v) => { q.filters.push(['in', c, v]); return b },
       insert: (rows) => { if (table === 'activities') log.activities.push(...rows); return Promise.resolve({ error: null }) },
       update: () => b, upsert: () => Promise.resolve({ error: null }),
-      maybeSingle: () => Promise.resolve({ data: table === 'profiles' ? db.marketer : table === 'firm_settings' ? { firm_name: 'Bredell Ferreira' } : null }),
+      maybeSingle: () => Promise.resolve({ data: table === 'profiles' ? db.marketer : table === 'firm_settings' ? { firm_name: 'Bredell Ferreira', sending_paused_at: db.pausedAt ?? null } : null }),
       then: (res) => {
         const inList = q.filters.find((f) => f[0] === 'in')?.[2] ?? []
         if (table === 'marketing_campaigns') return res({ data: [db.campaign] })

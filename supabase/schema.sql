@@ -70283,3 +70283,81 @@ comment on function public.signing_request_guard() is
   'A login sends a document out unsigned and attaches its terms once; the signature is the signer''s (Raptor H22).';
 comment on function public.companies_money_guard() is
   'A client''s commission and bank details change only for somebody with finance.view (Raptor H22).';
+
+
+-- ============================================================================================
+-- SENDING PAUSED (Raptor H22, S24 -- Stephan, 4 Dec): NOTHING LEAVES THE BUILDING WHILE THE BOOK
+-- COMES OVER.
+--
+-- THE FIRM: "Can we make it for now that it doesn't send out any emails and messages as we are
+-- testing bringing the book over starting with 3 clients." Importing real clients puts real debtors'
+-- addresses and numbers into Raptor; a workflow step, a campaign, a portal reply or somebody testing
+-- the Send button would then reach a real person, and an SMS is charged to them under item 1(c).
+--
+-- ONE SWITCH, READ BY EVERY SENDER ON THE SERVER (api/_lib/sendingPaused.ts): the workflow runner
+-- records a due step 'skipped' (nothing sent, no fee); sendAsUser and sendSms refuse; the marketing
+-- sender refuses. Login codes and the firm's own error alerts are not messages to a client or a
+-- debtor and still go, or a pause would lock everybody out of the app it is protecting.
+--
+-- A TIME, NOT A BOOLEAN: null is sending, a time is "paused since", and the banner says since when
+-- and by whom. SET ONLY THROUGH set_sending_paused -- the firm's-details page writes every column
+-- back as it loaded it (the five lists), so a page opened before the pause and saved after it would
+-- otherwise quietly switch sending back on. The guard trigger keeps the old value on any other write.
+-- ============================================================================================
+alter table public.firm_settings
+  add column if not exists sending_paused_at timestamptz;
+alter table public.firm_settings
+  add column if not exists sending_paused_by uuid references public.profiles(id) on delete set null;
+comment on column public.firm_settings.sending_paused_at is
+  'Null: Raptor sends. A time: every email and SMS to a client or debtor is refused (workflow steps are recorded skipped) since then. Set only by set_sending_paused.';
+comment on column public.firm_settings.sending_paused_by is
+  'Who paused sending. Set only by set_sending_paused.';
+
+create or replace function public.protect_sending_paused()
+returns trigger language plpgsql set search_path to 'public'
+as $$
+begin
+  if (new.sending_paused_at, new.sending_paused_by) is distinct from (old.sending_paused_at, old.sending_paused_by)
+     and coalesce(current_setting('raptor.sending_paused', true), '') <> 'on' then
+    new.sending_paused_at := old.sending_paused_at;
+    new.sending_paused_by := old.sending_paused_by;
+  end if;
+  return new;
+end;
+$$;
+revoke all on function public.protect_sending_paused() from public, anon;
+
+create or replace trigger protect_sending_paused
+  before update on public.firm_settings
+  for each row execute function public.protect_sending_paused();
+
+-- Security INVOKER: firm_settings' own write policy (Administrator) still applies underneath the check.
+create or replace function public.set_sending_paused(p_paused boolean)
+returns timestamptz language plpgsql security invoker set search_path to 'public'
+as $$
+declare
+  v_at timestamptz;
+begin
+  if public.current_user_role() is distinct from 'Administrator' then
+    raise exception 'Only an Administrator may pause or resume sending.' using errcode = '42501';
+  end if;
+  perform set_config('raptor.sending_paused', 'on', true);
+  update public.firm_settings
+     set sending_paused_at = case when p_paused then coalesce(sending_paused_at, now()) end,
+         sending_paused_by = case when p_paused then coalesce(sending_paused_by, auth.uid()) end
+   where id = true
+  returning sending_paused_at into v_at;
+  perform set_config('raptor.sending_paused', 'off', true);
+  return v_at;
+end;
+$$;
+revoke all on function public.set_sending_paused(boolean) from public, anon;
+grant execute on function public.set_sending_paused(boolean) to authenticated;
+comment on function public.set_sending_paused(boolean) is
+  'Pauses (true) or resumes (false) every email and SMS to clients and debtors. Administrator only. Pausing twice keeps the first time.';
+
+-- PAUSED FROM THE MOMENT THIS LANDS: the firm asked for it "for now", before the first client is imported. Nobody
+-- pressed anything, so there is nobody to name; the banner says "paused" without a name.
+select set_config('raptor.sending_paused', 'on', true);
+update public.firm_settings set sending_paused_at = coalesce(sending_paused_at, now()) where id = true;
+select set_config('raptor.sending_paused', 'off', true);

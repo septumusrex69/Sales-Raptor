@@ -21,6 +21,7 @@ import {
 } from '../../lib/accountEnrich'
 import { formatCurrency } from '../../data/mockData'
 import { HandoverImportCard } from './HandoverImportCard'
+import { SendingPauseCard } from './SendingPauseCard'
 import { LeadsImportCard } from './LeadsImportCard'
 import { NeedsLiaisonPanel } from '../companies/NeedsLiaisonPanel'
 import { clockNow, clockToday } from '../../lib/clock.ts'
@@ -502,6 +503,9 @@ export function DataImportTab({ forCompanyId }: { forCompanyId?: string | null }
         though they were steps in one procedure. They are not related at all: one brings a sales
         pipeline in, the other brings a quarter of a million debtor accounts across.
       */}
+      {/* ABOVE BOTH SIDES (Stephan, 4 Dec): whoever loads a book or a lead list meets the switch first. */}
+      <SendingPauseCard />
+
       <Sides side={side} onPick={setSide} />
 
       {side === 'sales' && <LeadsImportCard />}
