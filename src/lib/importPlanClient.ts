@@ -36,10 +36,13 @@ export function planInBackground(
   })
 }
 
-/** Whether this file can only be read on the page (a workbook needs DOMParser, which a worker lacks). */
+/**
+ * Whether this file is read on the page rather than in the worker. Only the old .xls, and only so that the page
+ * can refuse it with its message: .xlsx and .xlsm are streamed in the worker since the firm's mixed Excel/CSV
+ * exports still killed the tab (xlsxStream.ts, S24 · Raptor H22).
+ */
 export function readsOnPage(file: File): boolean {
-  const name = file.name.toLowerCase()
-  return name.endsWith('.xlsx') || name.endsWith('.xlsm') || name.endsWith('.xls')
+  return file.name.toLowerCase().endsWith('.xls')
 }
 
 export type { CsvRow }

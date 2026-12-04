@@ -89,6 +89,13 @@ check('...and so is nothing at all', clientMatcher(undefined), null)
   check('the plan picks its accounts with clientMatcher', /exports\.accounts\.filter\(\(r\) => inOnly\(r\['Client'\] \?\? ''\)\)/.test(plan), true)
   check('...and the worker keeps lines by the same rule', /clientMatcher\(ask\.options\.only\)/.test(worker), true)
   check('...streaming the big files, not reading them whole', /new CsvRowStream\(take\)/.test(worker) && !/await file\.text\(\)/.test(worker), true)
+  /* EXCEL TOO (the firm's exports are "mixed between excel and .csv"): a workbook goes to the worker and is streamed
+     and filtered there; the page keeps only the old .xls, to refuse it. e2e/xlsx-stream holds the reader itself. */
+  const client = readFileSync(new URL('../../src/lib/importPlanClient.ts', import.meta.url), 'utf8')
+  check('a workbook is streamed in the worker, filtered by the same references',
+    /readXlsxStreamed\(file, wanted \? \{ column: REF, wanted \} : null\)/.test(worker), true)
+  const onPage = /export function readsOnPage[\s\S]*?\n\}/.exec(client)?.[0] ?? ''
+  check('...and only the old .xls is left on the page', onPage !== '' && /'\.xls'\)/.test(onPage) && !/xlsx|xlsm/.test(onPage), true)
 }
 
 if (failures.length) {

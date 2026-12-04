@@ -9,6 +9,32 @@
 > **`Raptor H22: ...`**. **"Handover", not "handoff"** (Stephan, 28 Oct); the file keeps its name `HANDOFF.md`
 > because checks and Ryno's brief open it by that name.
 
+## Raptor · Handover 23 (part) -- SENDING PAUSED, AND THE IMPORT SURVIVES THE REAL BOOK (4 Dec, S24 "Rinda Test 6", branch `claude/relaxed-bell-k1louz`, on the preview branch)
+
+Stephan is bringing the book across from Swordfish, three clients first, on staging.
+
+- **SENDING IS PAUSED ON STAGING since 4 Dec 08:38 UTC** ("make it for now that it doesnt send out any emails and
+  messages as we are testing bringing the book over"). `firm_settings.sending_paused_at/_by`, changed only by
+  `set_sending_paused()` (Administrators; trigger `protect_sending_paused` keeps it otherwise). While paused:
+  `sendAsUser` refuses anything not wholly to the firm's own domain, `sendSms` refuses (423), a workflow step due is
+  marked **skipped** (not held -- it does not send late when resumed), the marketing drain leaves its queue. The login
+  code is the one exemption. Fails CLOSED (no row, or an error reading it, counts as paused). Amber bar on every page;
+  the switch is at the top of Settings → Data Import. **Resume only on Stephan's word.** Production: column not there.
+  Check: check-sending-paused. **`supabase/current/` not yet re-snapshotted** for the two new functions (the snapshot
+  script got 403 from the Management API here) -- run `scripts/db-snapshot/snapshot.sh` from a session that can.
+- **THE IMPORT NO LONGER KILLS THE TAB.** Three faults, each seen by Stephan: "Page unresponsive" (reading and
+  planning ran on the page -- now `importPlan.worker.ts`); thrown out mid-read (a deploy reloaded an idle-looking page
+  -- `holdPage.ts`, which `NewVersionWatcher` respects); "Aw, Snap" (the 386 MB actions CSV read whole -- now streamed,
+  `CsvRowStream`, keeping only the accounts of the clients named; then the same for **Excel** exports, which were still
+  DOMParser'd whole on the page -- now `xlsxStream.ts` in the worker, three streamed passes, no DOM).
+  "Only these clients" takes **several names, comma-separated** (`clientMatcher`, one rule for plan and worker).
+  Checks: check-csv-stream; e2e import-responsive, import-large-export (LARGE_MB=400 passes, old code crashed),
+  xlsx-stream (byte-for-byte equal to readXlsx on a tricky workbook; an 800 MB sheet imports in ~40 s).
+- **The whole book in one browser run is still too big** -- load client by client. A server-side import for go-live
+  was offered and not asked for. `swordfish_import_runs` was empty on 4 Dec: nothing half-imported.
+- Per-building clients (a client loaded per year in Swordfish, "name2024 - 1 GPS3/1"): advised one parent client
+  with a sub-client per BUILDING, not per year. Not built; nothing to build unless asked.
+
 ## Raptor · Handover 22 -- clients first, then their Swordfish books (2 Dec, session "Rinda Test 5", branch `claude/wizardly-turing-d3kwf6`)
 
 Staging was cleared (Clear staging, run as Rinda Marais at her request; clock 2 Dec 2026). Stephan/Rinda are bringing

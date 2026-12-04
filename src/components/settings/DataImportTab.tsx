@@ -253,8 +253,8 @@ export function DataImportTab({ forCompanyId }: { forCompanyId?: string | null }
       /*
        * OFF THE PAGE (S24 · Raptor H22; the firm, 4 Dec: "Why do i keep getting page unresponsive with import").
        * Reading the big exports and building the plan run in a background worker, so the page keeps drawing
-       * and Chrome stops offering to kill it (importPlan.worker.ts). A WORKBOOK is still read here -- the
-       * worker has no DOMParser -- and handed over as rows; every .csv and .zip goes to the worker as the file.
+       * and Chrome stops offering to kill it (importPlan.worker.ts). Workbooks go too, streamed without a DOM
+       * (xlsxStream.ts); only an old .xls is "read" here, to be refused with its message.
        */
       const parsed: Record<string, CsvRow[]> = {}
       const toWorker: { key: string; label: string; file: File }[] = []

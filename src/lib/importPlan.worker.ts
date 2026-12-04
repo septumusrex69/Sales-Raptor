@@ -10,8 +10,9 @@
  * NOTHING ABOUT THE IMPORT CHANGES. The parsers and buildImportPlan are the same functions the checks hold; this
  * file only carries messages. Two things a worker does not have, and how each is handled:
  *
- *   - NO DOMParser, which readXlsx needs. A workbook is therefore read on the page and handed over as rows; a
- *     .csv or .zip -- the formats of the big exports -- is read here.
+ *   - NO DOMParser, which readXlsx needs. A workbook is read here too, by xlsxStream.ts, which needs none: the
+ *     firm's exports are a mix of Excel and CSV, and a big workbook read whole on the page killed the tab as
+ *     surely as a big CSV did. Only the old .xls is left to the page, which refuses it with a message.
  *   - ITS OWN COPY OF THE FIRM'S CLOCK, starting at the real date. On staging the clock may have been moved, and
  *     swordfishDebtors reads clockNow() for what counts as overdue -- so the page's clock is applied here first,
  *     and `now` is passed to the plan explicitly. Without that a promise could be "broken" in the page's July
@@ -19,6 +20,7 @@
  */
 import { CsvRowStream, parseCsv, type CsvRow } from './csv.ts'
 import { readSingleCsvFromZip } from './zip.ts'
+import { readXlsxStreamed } from './xlsxStream.ts'
 import { applyClock, type FirmClock } from './clock.ts'
 import { buildImportPlan, clientMatcher, type BuildOptions, type ImportPlan, type SwordfishExports } from './swordfishImport.ts'
 import { missingHeadings, openingSums, openingsForImport, type OpeningReport } from './swordfishOpening.ts'
@@ -49,7 +51,14 @@ const ctx = self as unknown as { onmessage: ((e: MessageEvent<PlanAsk>) => void)
  * does not want is dropped the moment it ends. A .zip is still unpacked whole (the reader in zip.ts works on the
  * whole archive); the big exports arrive as .csv. TextDecoder drops a UTF-8 BOM, as parseCsv did.
  */
-export async function readFileAsTable(file: File, keep?: (row: CsvRow) => boolean): Promise<{ rows: CsvRow[]; dropped: number; columns: string[] }> {
+export async function readFileAsTable(file: File, wanted?: Set<string> | null): Promise<{ rows: CsvRow[]; dropped: number; columns: string[] }> {
+  /* A WORKBOOK, streamed and filtered on the same rule as a CSV (xlsxStream.ts). */
+  const lower = file.name.toLowerCase()
+  if (lower.endsWith('.xlsx') || lower.endsWith('.xlsm')) {
+    return readXlsxStreamed(file, wanted ? { column: REF, wanted } : null)
+  }
+  /* A FILE WITHOUT THE REFERENCE COLUMN IS KEPT WHOLE: it cannot be judged, and dropping it would be silent. */
+  const keep = wanted ? (r: CsvRow) => !(REF in r) || wanted.has((r[REF] ?? '').trim()) : undefined
   const rows: CsvRow[] = []
   let dropped = 0
   const take = (r: CsvRow) => { if (!keep || keep(r)) rows.push(r); else dropped += 1 }
@@ -101,17 +110,16 @@ ctx.onmessage = async (e) => {
     const wanted = inOnly && parsed.accounts
       ? new Set(parsed.accounts.filter((r) => inOnly(r['Client'] ?? '')).map((r) => (r[REF] ?? '').trim()))
       : null
-    /* A FILE WITHOUT THE REFERENCE COLUMN IS KEPT WHOLE: it cannot be judged, and dropping it would be silent. */
     const keep = wanted ? (r: CsvRow) => !(REF in r) || wanted.has((r[REF] ?? '').trim()) : undefined
     for (const f of rest) {
       ctx.postMessage({ type: 'phase', step: wanted
         ? `Reading ${f.label} (only the ${wanted.size} accounts being imported)`
         : `Reading ${f.label}` })
-      const read = await readFileAsTable(f.file, keep)
+      const read = await readFileAsTable(f.file, wanted)
       parsed[f.key] = read.rows
       headings[f.key] = read.columns
     }
-    /* A WORKBOOK THE PAGE READ is filtered the same way, so the result does not depend on the file's format. */
+    /* ANYTHING THE PAGE READ is filtered the same way, so the result does not depend on the file's format. */
     if (keep) for (const k of Object.keys(ask.parsed)) if (!FIRST.has(k)) parsed[k] = parsed[k].filter(keep)
     /* A DIFFERENT WORKBOOK IN THAT BOX IS REFUSED BEFORE ANYTHING IS PLANNED: read as the report, a sheet without
        its columns would open nothing and say nothing. (Moved here from the page with the reading.) */
