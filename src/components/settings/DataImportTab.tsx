@@ -633,11 +633,13 @@ export function DataImportTab({ forCompanyId }: { forCompanyId?: string | null }
             <input
               className={inputClass}
               value={only}
-              placeholder="e.g. Agri Saad"
+              placeholder="e.g. Agri Saad, Rinda Roo"
               onChange={(e) => { setOnly(e.target.value); setPlan(null) }}
             />
             <span className="block text-[11px] text-slate-400 mt-1">
-              A trial run on real data. Leave empty to import the whole book.
+              A trial run on real data. Several clients: separate them with commas. Only their lines are kept
+              from the big exports, so a few clients read quickly even from a very large file. Leave empty to import
+              the whole book.
             </span>
           </label>
         </div>

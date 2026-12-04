@@ -1,0 +1,99 @@
+/**
+ * The streaming CSV reader gives exactly what the whole-text reader gives (S24 · Raptor H22).
+ *
+ * The firm's actions export is 386 MB, too big to read whole in a browser tab (csv.ts says why), so the import
+ * now streams it through CsvRowStream. The migration's numbers rest on the parser, so the stream is held against
+ * parseCsv -- the reader every import before it used -- on the shapes Swordfish actually writes, with the text
+ * cut into two pieces at EVERY position, and into one-character pieces. A piece boundary is the only thing the
+ * stream has to get right that the whole-text reader never sees: above all a quote inside a quoted field (the
+ * closing one, or the first half of a doubled one) as the last character of a piece.
+ */
+import { parseCsv, CsvRowStream } from '../../src/lib/csv.ts'
+import { clientMatcher } from '../../src/lib/swordfishImport.ts'
+import { readFileSync } from 'node:fs'
+
+let pass = 0
+const failures = []
+const check = (label, actual, expected) => {
+  const a = JSON.stringify(actual)
+  const e = JSON.stringify(expected)
+  if (a === e) { pass += 1; return }
+  failures.push(`${label}\n    expected ${e}\n    got      ${a}`)
+}
+
+const streamed = (pieces) => {
+  const rows = []
+  const s = new CsvRowStream((r) => rows.push(r))
+  for (const p of pieces) s.push(p)
+  s.end()
+  return rows
+}
+
+const SAMPLES = {
+  'plain': 'Swordfish Reference,Action Date,Amount\nTST1/0001,2026/01/02,25\nTST1/0002,2026/01/03,0\n',
+  'no newline at the end': 'a,b\n1,2\n3,4',
+  'a BOM and a padded header': '﻿ Swordfish Reference , Amount\nX,1\n',
+  'CRLF line ends': 'a,b\r\n1,2\r\n3,4\r\n',
+  'quoted commas (client names)': 'Client,Ref\n"Smit & Seun, (Pty) Ltd",X1\n',
+  'doubled quotes': 'Note,Ref\n"He said ""pay"" today",X1\n"""",X2\n"a""",X3\n',
+  'an embedded newline (action comments)': 'Note,Ref\n"line one\nline two\r\nline three",X1\nnext,X2\n',
+  'blank lines after the header': 'a,b\n\n1,2\n\n\n3,4\n',
+  'a short row and a long row': 'a,b,c\n1\n1,2,3,4\n',
+  'an empty quoted field at the end': 'a,b\n1,""\n2,""',
+  'a quote closing at the very end': 'a,b\n1,"x"',
+  'header only': 'a,b\n',
+  'nothing': '',
+}
+
+for (const [name, text] of Object.entries(SAMPLES)) {
+  const whole = parseCsv(text)
+  check(`${name}: one piece`, streamed([text]), whole)
+  check(`${name}: one character at a time`, streamed([...text]), whole)
+  let bad = null
+  for (let cut = 0; cut <= text.length; cut += 1) {
+    const got = streamed([text.slice(0, cut), text.slice(cut)])
+    if (JSON.stringify(got) !== JSON.stringify(whole)) { bad = { cut, got }; break }
+  }
+  check(`${name}: cut in two at every position`, bad, null)
+}
+
+/* The header is readable once its line has ended, which is what lets the worker decide whether to filter. */
+{
+  const s = new CsvRowStream(() => {})
+  s.push('Swordfish Reference,Am')
+  check('no header until its line ends', s.columns(), null)
+  s.push('ount\nX,1\n')
+  check('...then the header, trimmed', s.columns(), ['Swordfish Reference', 'Amount'])
+}
+
+/* ROWS ARE HANDED OVER AS THEY END, so a caller that keeps some never holds the rest. */
+{
+  const seen = []
+  const s = new CsvRowStream((r) => seen.push(r.Ref))
+  s.push('Ref\nA\nB\n')
+  check('rows arrive before the end of the text', seen, ['A', 'B'])
+}
+
+/* ---------- the client filter the worker keeps lines by ---------- */
+/* The worker drops every line whose account the plan will not take, so the two must use ONE rule (clientMatcher). */
+check('no names is the whole book', clientMatcher('  '), null)
+check('...and so is nothing at all', clientMatcher(undefined), null)
+{
+  const m = clientMatcher('Probe, karoo; ')
+  check('several names, commas or semicolons, any case', ['Probe Trading (Pty) Ltd', 'KAROO FLEET CC', 'Somebody Else'].map(m), [true, true, false])
+  check('one name still means "contains", as it always did', clientMatcher('Agri Saad')('Agri Saad Boerdery'), true)
+}
+{
+  const plan = readFileSync(new URL('../../src/lib/swordfishImport.ts', import.meta.url), 'utf8')
+  const worker = readFileSync(new URL('../../src/lib/importPlan.worker.ts', import.meta.url), 'utf8')
+  check('the plan picks its accounts with clientMatcher', /exports\.accounts\.filter\(\(r\) => inOnly\(r\['Client'\] \?\? ''\)\)/.test(plan), true)
+  check('...and the worker keeps lines by the same rule', /clientMatcher\(ask\.options\.only\)/.test(worker), true)
+  check('...streaming the big files, not reading them whole', /new CsvRowStream\(take\)/.test(worker) && !/await file\.text\(\)/.test(worker), true)
+}
+
+if (failures.length) {
+  console.error(failures.join('\n'))
+  console.error(`check-csv-stream: ${pass} passed, ${failures.length} failed`)
+  process.exit(1)
+}
+console.log(`check-csv-stream: ${pass} passed, 0 failed`)

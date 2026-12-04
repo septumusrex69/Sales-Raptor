@@ -17,10 +17,10 @@
  *     and `now` is passed to the plan explicitly. Without that a promise could be "broken" in the page's July
  *     and "live" in the worker's December.
  */
-import { parseCsv, type CsvRow } from './csv.ts'
+import { CsvRowStream, parseCsv, type CsvRow } from './csv.ts'
 import { readSingleCsvFromZip } from './zip.ts'
 import { applyClock, type FirmClock } from './clock.ts'
-import { buildImportPlan, type BuildOptions, type ImportPlan, type SwordfishExports } from './swordfishImport.ts'
+import { buildImportPlan, clientMatcher, type BuildOptions, type ImportPlan, type SwordfishExports } from './swordfishImport.ts'
 import { missingHeadings, openingSums, openingsForImport, type OpeningReport } from './swordfishOpening.ts'
 
 export interface PlanAsk {
@@ -41,25 +41,82 @@ export type PlanAnswer =
 
 const ctx = self as unknown as { onmessage: ((e: MessageEvent<PlanAsk>) => void) | null; postMessage: (m: PlanAnswer) => void }
 
-export async function readFileAsTable(file: File): Promise<CsvRow[]> {
-  const name = file.name.toLowerCase()
-  if (name.endsWith('.zip')) return parseCsv(await readSingleCsvFromZip(await file.arrayBuffer()))
-  return parseCsv(await file.text())
+/**
+ * A FILE, READ A PIECE AT A TIME, KEEPING ONLY THE ROWS `keep` WANTS (S24 · Raptor H22).
+ *
+ * THE FIRM'S ACTIONS EXPORT IS 386 MB. Read whole -- file.text(), then parseCsv -- it was several gigabytes in
+ * memory and the tab died (csv.ts, CsvRowStream). Streamed, the text is never held whole and a row the import
+ * does not want is dropped the moment it ends. A .zip is still unpacked whole (the reader in zip.ts works on the
+ * whole archive); the big exports arrive as .csv. TextDecoder drops a UTF-8 BOM, as parseCsv did.
+ */
+export async function readFileAsTable(file: File, keep?: (row: CsvRow) => boolean): Promise<{ rows: CsvRow[]; dropped: number; columns: string[] }> {
+  const rows: CsvRow[] = []
+  let dropped = 0
+  const take = (r: CsvRow) => { if (!keep || keep(r)) rows.push(r); else dropped += 1 }
+  if (file.name.toLowerCase().endsWith('.zip')) {
+    const all = parseCsv(await readSingleCsvFromZip(await file.arrayBuffer()))
+    for (const r of all) take(r)
+    return { rows, dropped, columns: Object.keys(all[0] ?? {}) }
+  }
+  const stream = new CsvRowStream(take)
+  const reader = file.stream().pipeThrough(new TextDecoderStream()).getReader()
+  for (;;) {
+    const { value, done } = await reader.read()
+    if (done) break
+    stream.push(value)
+  }
+  stream.end()
+  return { rows, dropped, columns: stream.columns() ?? [] }
 }
+
+/**
+ * THE FILES THAT SAY WHICH ACCOUNTS ARE IN, READ FIRST: the account summary (whose "Client" the trial-run names
+ * are matched against, by the plan's own rule) and the client register. Both are small. Everything else is keyed
+ * by "Swordfish Reference" and is read after them, keeping only the references being imported.
+ */
+const FIRST = new Set(['accounts', 'clients'])
+const REF = 'Swordfish Reference'
 
 ctx.onmessage = async (e) => {
   const ask = e.data
   try {
     if (ask.clock) applyClock(ask.clock)
     const parsed: Record<string, CsvRow[]> = { ...ask.parsed }
-    for (const f of ask.files) {
+    /* Each file's headings, read before any row is dropped: a report filtered down to no rows still has them. */
+    const headings: Record<string, string[]> = Object.fromEntries(
+      Object.entries(ask.parsed).map(([k, rows]) => [k, Object.keys(rows[0] ?? {})]))
+    const first = ask.files.filter((f) => FIRST.has(f.key))
+    const rest = ask.files.filter((f) => !FIRST.has(f.key))
+    for (const f of first) {
       ctx.postMessage({ type: 'phase', step: `Reading ${f.label}` })
-      parsed[f.key] = await readFileAsTable(f.file)
+      parsed[f.key] = (await readFileAsTable(f.file)).rows
     }
+    /*
+     * ONLY THESE CLIENTS: the references of the accounts the plan will take, by clientMatcher -- the very rule
+     * buildImportPlan applies, so no line the plan needs is ever dropped here. A line for any other account is
+     * one the plan would have skipped anyway (it joins every export on the reference). With no names, nothing is
+     * filtered: the whole book is the whole book, streamed so it is at least not held twice.
+     */
+    const inOnly = clientMatcher(ask.options.only)
+    const wanted = inOnly && parsed.accounts
+      ? new Set(parsed.accounts.filter((r) => inOnly(r['Client'] ?? '')).map((r) => (r[REF] ?? '').trim()))
+      : null
+    /* A FILE WITHOUT THE REFERENCE COLUMN IS KEPT WHOLE: it cannot be judged, and dropping it would be silent. */
+    const keep = wanted ? (r: CsvRow) => !(REF in r) || wanted.has((r[REF] ?? '').trim()) : undefined
+    for (const f of rest) {
+      ctx.postMessage({ type: 'phase', step: wanted
+        ? `Reading ${f.label} (only the ${wanted.size} accounts being imported)`
+        : `Reading ${f.label}` })
+      const read = await readFileAsTable(f.file, keep)
+      parsed[f.key] = read.rows
+      headings[f.key] = read.columns
+    }
+    /* A WORKBOOK THE PAGE READ is filtered the same way, so the result does not depend on the file's format. */
+    if (keep) for (const k of Object.keys(ask.parsed)) if (!FIRST.has(k)) parsed[k] = parsed[k].filter(keep)
     /* A DIFFERENT WORKBOOK IN THAT BOX IS REFUSED BEFORE ANYTHING IS PLANNED: read as the report, a sheet without
        its columns would open nothing and say nothing. (Moved here from the page with the reading.) */
     if (parsed.payover) {
-      const missing = missingHeadings(parsed.payover[0])
+      const missing = missingHeadings(Object.fromEntries((headings.payover ?? []).map((h) => [h, ''])))
       if (missing.length > 0) {
         throw new Error(`The file chosen as the Payover Details Report is not that report: it has no "${missing.join('", "')}" column.`)
       }

@@ -424,9 +424,28 @@ function* walk(specs: SwordfishClientSpec[]): Generator<SwordfishClientSpec> {
   for (const s of specs) { yield s; if (s.children) yield* walk(s.children) }
 }
 
+/**
+ * WHICH CLIENTS' ACCOUNTS A TRIAL RUN TAKES ("Only these clients"), or null for the whole book.
+ *
+ * SEVERAL NAMES, separated by commas or semicolons (S24 · Raptor H22: the firm is bringing the book over "starting
+ * with 3 clients", and one name at a time was three reads of a 386 MB export). An account is in when its Swordfish
+ * "Client" contains ANY of the names, ignoring case -- the same "contains" one name always meant. ONE RULE, used by
+ * the plan and by the worker that decides which lines of the big exports to keep (importPlan.worker.ts): two
+ * copies would drift, and the failure would be a plan for accounts whose actions were never read.
+ */
+export function clientMatcher(only: string | undefined | null): ((client: string) => boolean) | null {
+  const names = (only ?? '').split(/[,;]/).map((n) => n.trim().toLowerCase()).filter(Boolean)
+  if (names.length === 0) return null
+  return (client: string) => {
+    const c = client.toLowerCase()
+    return names.some((n) => c.includes(n))
+  }
+}
+
 export function buildImportPlan(exports: SwordfishExports, options: BuildOptions): ImportPlan {
   const { ownerId, only: onlyRaw, now = clockNow() } = options
-  const only = onlyRaw?.toLowerCase()
+  const inOnly = clientMatcher(onlyRaw)
+  const only = inOnly ? (onlyRaw ?? '').toLowerCase() : undefined
   const nowIso = now.toISOString()
   const today = nowIso.slice(0, 10)
   /*
@@ -452,8 +471,8 @@ export function buildImportPlan(exports: SwordfishExports, options: BuildOptions
   const problem = (m: string) => problems.push(m)
 
   const specs = SWORDFISH_CLIENTS
-  const accounts = only
-    ? exports.accounts.filter((r) => (r['Client'] ?? '').toLowerCase().includes(only))
+  const accounts = inOnly
+    ? exports.accounts.filter((r) => inOnly(r['Client'] ?? ''))
     : exports.accounts
 
   /* ---------------------------------------------------------------- clients */
