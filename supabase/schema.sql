@@ -70361,3 +70361,107 @@ comment on function public.set_sending_paused(boolean) is
 select set_config('raptor.sending_paused', 'on', true);
 update public.firm_settings set sending_paused_at = coalesce(sending_paused_at, now()) where id = true;
 select set_config('raptor.sending_paused', 'off', true);
+-- ============================================================================================================
+-- THE IMPORT AT THE SIZE OF THE REAL BOOK (S24 · Raptor H22, 4 Dec).
+--
+-- THE FIRM, importing two clients (7 178 accounts): "debtor accounts, row 5500: canceling statement due to
+-- statement timeout. Taking the partial import back out ALSO failed (canceling statement due to statement
+-- timeout). Half of this import is still in the database." A request from the app may run for 8 seconds
+-- (authenticated's statement_timeout). Two things grew with the table until they passed it, measured on staging:
+--
+--   1. EVERY ACCOUNT INSERTED READ EVERY ACCOUNT. next_case_number asks "does anybody have this number?" as
+--      upper(case_number) = ..., and the only index was on case_number itself, so each row scanned the table: the
+--      twelfth batch of 500 took over 8 s. Indexed on upper(case_number), the question is one lookup.
+--   2. EVERY ACCOUNT DELETED READ EVERY EMAIL, TWICE. user_emails points at an account by linked_account_id and
+--      moved_from_account_id, neither indexed; 100 accounts took 1.46 s there and 0.17 s in the other 39 links
+--      together. So did every other link below with no index under it: fine on an empty table, and a scan per
+--      deleted row on a full one. Indexes only -- no rule, policy or figure changes.
+--
+-- AND TAKING AN IMPORT BACK OUT IS DONE IN PARTS. Even indexed, one statement deleting a book (7 000 accounts, 400 000
+-- fees and everything else that goes with an account) cannot be promised inside 8 seconds, and over 2 000 clients
+-- are still to come. discard_import_batch_part takes out at most p_limit accounts and says how many remain; the app
+-- calls it until none do, and only then do the batches, the clients and the run's own record follow. The same
+-- guards as discard_import_batch, which stays as it is for a run small enough to go in one.
+-- ============================================================================================================
+create index if not exists debtor_accounts_case_number_upper_idx on public.debtor_accounts (upper(case_number));
+
+create index if not exists user_emails_linked_account_idx on public.user_emails (linked_account_id) where linked_account_id is not null;
+create index if not exists user_emails_moved_from_account_idx on public.user_emails (moved_from_account_id) where moved_from_account_id is not null;
+create index if not exists user_emails_linked_company_idx on public.user_emails (linked_company_id) where linked_company_id is not null;
+create index if not exists client_charges_account_idx on public.client_charges (account_id) where account_id is not null;
+create index if not exists trust_payments_out_account_idx on public.trust_payments_out (account_id) where account_id is not null;
+create index if not exists payment_allocations_excess_moved_to_idx on public.payment_allocations (excess_moved_to) where excess_moved_to is not null;
+create index if not exists account_trace_items_promoted_contact_idx on public.account_trace_items (promoted_contact_id) where promoted_contact_id is not null;
+create index if not exists sms_messages_fee_idx on public.sms_messages (fee_id) where fee_id is not null;
+create index if not exists account_payments_corrects_idx on public.account_payments (corrects_payment_id) where corrects_payment_id is not null;
+create index if not exists bank_statement_lines_returned_payment_idx on public.bank_statement_lines (returned_payment_id) where returned_payment_id is not null;
+create index if not exists promises_to_pay_payment_idx on public.promises_to_pay (payment_id) where payment_id is not null;
+create index if not exists trust_creditor_entries_payment_idx on public.trust_creditor_entries (payment_id) where payment_id is not null;
+create index if not exists diary_entries_moved_to_idx on public.diary_entries (moved_to) where moved_to is not null;
+create index if not exists signing_requests_promise_idx on public.signing_requests (promise_id) where promise_id is not null;
+create index if not exists client_handover_submissions_handover_idx on public.client_handover_submissions (handover_id) where handover_id is not null;
+create index if not exists handover_drafts_handover_idx on public.handover_drafts (handover_id) where handover_id is not null;
+create index if not exists companies_parent_idx on public.companies (parent_company_id) where parent_company_id is not null;
+create index if not exists activities_company_idx on public.activities (company_id) where company_id is not null;
+create index if not exists contacts_company_idx on public.contacts (company_id) where company_id is not null;
+create index if not exists deals_company_idx on public.deals (company_id) where company_id is not null;
+create index if not exists leads_company_idx on public.leads (company_id) where company_id is not null;
+create index if not exists tasks_company_idx on public.tasks (company_id) where company_id is not null;
+create index if not exists proposals_company_idx on public.proposals (company_id) where company_id is not null;
+create index if not exists mail_folders_company_idx on public.mail_folders (company_id) where company_id is not null;
+create index if not exists marketing_sends_company_idx on public.marketing_sends (company_id) where company_id is not null;
+create index if not exists finance_setting_changes_company_idx on public.finance_setting_changes (company_id) where company_id is not null;
+create index if not exists clerk_commission_carried_company_idx on public.clerk_commission_carried (company_id) where company_id is not null;
+create index if not exists client_business_receipts_company_idx on public.client_business_receipts (company_id) where company_id is not null;
+
+create or replace function public.discard_import_batch_part(p_batch uuid, p_limit integer default 200)
+ returns jsonb
+ language plpgsql
+ security definer
+ set search_path to 'public'
+as $$
+declare
+  v_accounts int;
+  v_remaining int;
+  v_batches int := 0;
+  v_clients int := 0;
+begin
+  -- The same three guards as discard_import_batch, word for word: who may, which run, and never money already split.
+  if public.current_user_role() is distinct from 'Administrator' or not public.has_capability('finance.view') then
+    raise exception 'Only an Administrator with the trust account can take an import back out.' using errcode = '42501';
+  end if;
+  if p_batch is null then
+    raise exception 'Which import? No batch id was given.' using errcode = '22023';
+  end if;
+  if exists (select 1 from public.payment_allocations a
+               join public.debtor_accounts d on d.id = a.account_id
+              where d.import_batch_id = p_batch)
+     or exists (select 1 from public.trust_creditor_entries t
+                  join public.debtor_accounts d on d.id = t.account_id
+                 where d.import_batch_id = p_batch) then
+    raise exception 'Money on this import has already been split or put in trust, so it cannot simply be taken out. Ask an administrator.'
+      using errcode = '22023';
+  end if;
+
+  delete from public.debtor_accounts
+   where id in (select id from public.debtor_accounts where import_batch_id = p_batch
+                 limit greatest(1, least(coalesce(p_limit, 200), 1000)));
+  get diagnostics v_accounts = row_count;
+  select count(*) into v_remaining from public.debtor_accounts where import_batch_id = p_batch;
+
+  -- ONLY ONCE NO ACCOUNT IS LEFT: a batch or a client taken out from under accounts still standing would either
+  -- be refused or take them with it, and the run is not "taken back out" until it all is.
+  if v_remaining = 0 then
+    delete from public.handovers where import_batch_id = p_batch;
+    get diagnostics v_batches = row_count;
+    delete from public.companies where import_batch_id = p_batch;
+    get diagnostics v_clients = row_count;
+    update public.swordfish_import_runs set discarded_at = now()
+     where id = p_batch and discarded_at is null;
+  end if;
+
+  return jsonb_build_object('accounts', v_accounts, 'remaining', v_remaining, 'batches', v_batches, 'clients', v_clients);
+end $$;
+
+revoke execute on function public.discard_import_batch_part(uuid, integer) from public, anon;
+grant execute on function public.discard_import_batch_part(uuid, integer) to authenticated, service_role;

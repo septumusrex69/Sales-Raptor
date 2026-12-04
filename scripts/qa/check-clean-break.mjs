@@ -171,7 +171,8 @@ check('a record read back gives the same split', runAsSplit({ ...rec, swordfish_
 const runBody = tab.slice(tab.indexOf('const runImport'), tab.indexOf('TWO TABS, NOT TWO HEADINGS'))
 const recAt = runBody.indexOf(".from('swordfish_import_runs').insert(importRunRecord(plan, batch, wipe))")
 const wipeAt = runBody.indexOf('if (wipe) {')
-const firstRowAt = runBody.indexOf('.from(table).insert(chunk)')
+/* `part` since 4 Dec (Raptor H22): the rows go through writeInParts (importWrite.ts). */
+const firstRowAt = runBody.indexOf('.from(table).insert(part)')
 ok('the import screen records the run', recAt > 0)
 ok('...before the wipe and before the first row', recAt > 0 && wipeAt > recAt && firstRowAt > recAt)
 ok('...and a record that cannot be written stops the import with nothing changed',

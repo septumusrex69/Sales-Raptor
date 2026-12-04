@@ -45,6 +45,18 @@ Stephan is bringing the book across from Swordfish, three clients first, on stag
   "Only these clients" takes **several names, comma-separated** (`clientMatcher`, one rule for plan and worker).
   Checks: check-csv-stream; e2e import-responsive, import-large-export (LARGE_MB=400 passes, old code crashed),
   xlsx-stream (byte-for-byte equal to readXlsx on a tricky workbook; an 800 MB sheet imports in ~40 s).
+- **THE WRITE THEN TIMED OUT AT 5 500 ACCOUNTS, AND SO DID TAKING IT BACK OUT** ("Half of this import is still in the
+  database"). The app's requests get 8 s in the database. Causes, measured: `next_case_number` scanned every account
+  per account inserted (no index on `upper(case_number)`), and deleting an account scanned `user_emails` twice
+  (unindexed links). Migration `import_at_scale` (staging; mirrored): that index, 28 indexes under unindexed foreign
+  keys in the import's cascade, and `discard_import_batch_part(p_batch, p_limit)` -- the discard in parts, same guards.
+  The screen writes through `importWrite.ts` (accounts 200 a request, the rest 500; a timed-out part is halved, a
+  request that never answered is re-sent and a duplicate of its own ids on the re-send counts as landed) and discards
+  in parts. Check: check-import-write. The half import (run 58472cb4, 5 500 accounts, 181 batches) was taken out by
+  SQL on 4 Dec; its record reads discarded. **`supabase/current/` still needs a snapshot** (new function).
+  **Production has none of this**: apply `sending_paused` and `import_at_scale` there before the real import.
+- **HOW BIG ONE RUN CAN BE (measured, headless Chromium):** ~1.4 million action lines kept reads in 14 s; 3.7 million
+  did not finish in five minutes. Two clients were ~400 000. So over 2 000 clients cannot go in one press.
 - **The whole book in one browser run is still too big** -- load client by client. A server-side import for go-live
   was offered and not asked for. `swordfish_import_runs` was empty on 4 Dec: nothing half-imported.
 - Per-building clients (a client loaded per year in Swordfish, "name2024 - 1 GPS3/1"): advised one parent client

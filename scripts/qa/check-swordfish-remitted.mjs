@@ -147,7 +147,28 @@ const tab = strip(read('src/components/settings/DataImportTab.tsx'))
 ok('the import stamps one id on the run', /const batch = crypto\.randomUUID\(\)/.test(tab)
   && /new Set<string>\(\['companies', 'handovers', 'debtor_accounts'\]\)/.test(tab)
   && /import_batch_id: batch/.test(tab))
-ok('...and on a failure takes that run back out', /supabase\.rpc\('discard_import_batch', \{ p_batch: batch \}\)/.test(tab))
+/* IN PARTS since 4 Dec (Raptor H22): the one-statement discard timed out on 5 500 accounts and left half an import. */
+ok('...and on a failure takes that run back out, in parts',
+  /discardInParts\(\s*\(limit\) => supabase\.rpc\('discard_import_batch_part', \{ p_batch: batch, p_limit: limit \}\)/.test(tab))
+{
+  const part = lastFn('discard_import_batch_part')
+  ok('discard_import_batch_part is defined', part.length > 0)
+  ok('...Administrator with the trust account only, as the whole discard is',
+    /current_user_role\(\) is distinct from 'Administrator' or not public\.has_capability\('finance\.view'\)/.test(part))
+  const guard = part.indexOf('from public.payment_allocations')
+  const del = part.indexOf('delete from public.debtor_accounts')
+  ok('...refuses once money on the run has been split or put in trust, before deleting anything',
+    guard > 0 && del > 0 && guard < del && /trust_creditor_entries/.test(part.slice(0, del)))
+  ok('...takes a bounded number of accounts a call', /limit greatest\(1, least\(coalesce\(p_limit, 200\), 1000\)\)/.test(part))
+  const gate = part.indexOf('if v_remaining = 0 then')
+  const co = part.indexOf('delete from public.companies where import_batch_id = p_batch')
+  const stamp = part.indexOf('set discarded_at = now()')
+  ok('...and only once no account remains do the clients go and the run read as taken out',
+    gate > 0 && co > gate && stamp > gate)
+  ok('...not callable signed out', /revoke execute on function public\.discard_import_batch_part\(uuid, integer\) from public, anon/.test(schema))
+  ok('the case number question is indexed (each account inserted used to scan them all)',
+    /create index if not exists debtor_accounts_case_number_upper_idx on public\.debtor_accounts \(upper\(case_number\)\)/.test(schema))
+}
 ok('...and says so loudly if that fails too', /ALSO failed[\s\S]{0,200}discard_import_batch\('\$\{batch\}'\)/.test(tab))
 
 /* ---------- 5. and the live proofs exist to be run ---------- */

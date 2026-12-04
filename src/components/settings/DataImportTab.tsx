@@ -27,6 +27,7 @@ import { NeedsLiaisonPanel } from '../companies/NeedsLiaisonPanel'
 import { clockNow, clockToday, firmClockState } from '../../lib/clock.ts'
 import { planInBackground, readsOnPage } from '../../lib/importPlanClient'
 import { useHoldPageWhileBusy } from '../../lib/holdPage'
+import { discardInParts, writeInParts, WriteFailed, WriteStopped } from '../../lib/importWrite'
 import { beginBreadcrumb, endBreadcrumb, forgetUnfinished, lastUnfinished, recordStep, type ImportBreadcrumb } from '../../lib/importBreadcrumb'
 import {
   openingPayload, openingPreviewLine, openingResultLine, planOpenings,
@@ -428,13 +429,22 @@ export function DataImportTab({ forCompanyId }: { forCompanyId?: string | null }
           const all = STAMPED.has(table)
             ? rows[table].map((r) => ({ ...r, import_batch_id: batch }))
             : rows[table]
-          for (let i = 0; i < all.length; i += 500) {
-            if (abort.current) throw new Error(STOPPED)
-            const chunk = all.slice(i, i + 500)
-            const { error: e } = await supabase.from(table).insert(chunk)
-            if (e) throw new Error(explain(table, i, e.message))
-            written += chunk.length
-            setPhase({ step: `Writing ${table.replace(/_/g, ' ')}`, done: written, total: totalRows })
+          /* IN PARTS THAT SURVIVE A SLOW OR DROPPED REQUEST (importWrite.ts). An account runs eleven triggers as it
+             is written, so its parts are smaller than a fee's. */
+          const before = written
+          try {
+            await writeInParts((part) => supabase.from(table).insert(part), all as Record<string, unknown>[], {
+              size: table === 'debtor_accounts' ? 200 : 500,
+              stopped: () => abort.current,
+              onProgress: (n) => {
+                written = before + n
+                setPhase({ step: `Writing ${table.replace(/_/g, ' ')}`, done: written, total: totalRows })
+              },
+            })
+          } catch (e) {
+            if (e instanceof WriteStopped) throw new Error(STOPPED)
+            if (e instanceof WriteFailed) throw new Error(explain(table, e.at, e.message))
+            throw e
           }
         }
       } catch (failure) {
@@ -444,7 +454,17 @@ export function DataImportTab({ forCompanyId }: { forCompanyId?: string | null }
         if (written === 0) throw new Error(`${why} Nothing was written.`)
         setStoppable(false)
         setPhase({ step: 'Taking this import back out', done: 0, total: 0 })
-        const { data: undone, error: undoError } = await supabase.rpc('discard_import_batch', { p_batch: batch })
+        /* IN PARTS (discard_import_batch_part): one statement taking a whole book out cannot be promised inside the
+           database's 8 seconds, and when it could not, half an import stayed behind (the firm, 4 Dec). */
+        let undone: { accounts: number; clients: number } | null = null
+        let undoError: { message: string } | null = null
+        try {
+          undone = await discardInParts(
+            (limit) => supabase.rpc('discard_import_batch_part', { p_batch: batch, p_limit: limit }),
+            (gone, remaining) => setPhase({ step: 'Taking this import back out', done: gone, total: gone + remaining }))
+        } catch (e) {
+          undoError = { message: e instanceof Error ? e.message : String(e) }
+        }
         if (undoError) {
           /* THE ONE CASE WORTH SHOUTING ABOUT: half a book is in the database. Say exactly how to
              finish the job, with the id that does it. */
@@ -452,7 +472,7 @@ export function DataImportTab({ forCompanyId }: { forCompanyId?: string | null }
             + `Half of this import is still in the database. An administrator can remove it with `
             + `discard_import_batch('${batch}').`)
         }
-        const n = undone as { accounts?: number; clients?: number } | null
+        const n = undone
         throw new Error(`${why} Everything this run had written has been taken back out `
           + `(${n?.accounts ?? 0} accounts, ${n?.clients ?? 0} clients), so the book is `
           + `${wipe ? 'empty, as the wipe left it' : 'as it was before you pressed Import'}.`)

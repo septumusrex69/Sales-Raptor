@@ -103,6 +103,8 @@ check('only the named audit and real-world functions read the real clock', still
      or finished is an audit stamp about a person pressing a button, like updated_at -- not a business
      date. The run's cut-over is the business date, and it is stored as given. */
   'discard_import_batch',
+  /* ...and the same stamp when it is taken out in parts (S24 · Raptor H22). */
+  'discard_import_batch_part',
   /* login_code_waive and trusted_device_seen (S10): a sign-in waiver's thirty minutes and a
      device's last use are about a person at a door, not a business date -- staging's clock set to
      next month must not make a waiver last a month. */
