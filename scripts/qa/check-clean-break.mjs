@@ -125,7 +125,11 @@ ok('the import screen asks clean break or not', /cleanBreak/.test(tab) && /setCl
 ok('...clean break by default', /useState\(true\)/.test(tab.slice(tab.indexOf('const [cleanBreak'), tab.indexOf('const [cleanBreak') + 80)))
 ok('...defaulting the date to the agreed cut-over', /useState\(SWORDFISH_CUTOVER\)/.test(tab))
 ok('...and back to it when Clean break is picked again', /setSettledThrough\(v \? SWORDFISH_CUTOVER :/.test(tab))
-ok('...and passes it to the plan', /cleanBreak,/.test(tab.slice(tab.indexOf('buildImportPlan('))))
+/* THE PLAN IS BUILT IN A WORKER SINCE S24 (importPlan.worker.ts), so the choice travels page -> worker -> plan:
+   held at both hops, presence first (a slice from indexOf's -1 would read the file's last character). */
+const worker = read('src/lib/importPlan.worker.ts')
+ok('...and passes it to the worker', tab.includes('planInBackground(') && /cleanBreak,/.test(tab.slice(tab.indexOf('planInBackground('))))
+ok('...which passes every option on to the plan', /buildImportPlan\(exports, \{ \.\.\.ask\.options, now: new Date\(ask\.now\) \}\)/.test(worker))
 
 /* ---------- 6. the agreed cut-over, the split, and the record (S10) ---------- */
 

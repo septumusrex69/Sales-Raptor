@@ -42,6 +42,7 @@ import {
 import { formatCurrency } from '../../data/mockData'
 import { clientTermsLink, needsMandate, workBlock } from '../../lib/mandateRule'
 import { firmToday } from '../../lib/dateLabels'
+import { useHoldPageWhileBusy } from '../../lib/holdPage'
 
 /* THE FIRM'S DAY, IN SAST -- it becomes every new account's handover date (prompt 11), and the UTC
    day is yesterday until two in the morning. */
@@ -247,6 +248,8 @@ export function HandoverImportCard({ forCompanyId, submissionId }: {
    * itself.
    */
   const [busy, setBusy] = useState<{ job: BusyJob; message: string } | null>(null)
+  /* No reload and no closing the tab while a batch is being read or written (holdPage.ts). */
+  useHoldPageWhileBusy(busy !== null)
   /** For the places that only care THAT something is running -- disabling, mostly. */
   const busyMessage = busy?.message ?? null
   const labelFor = (job: BusyJob, idle: string) =>

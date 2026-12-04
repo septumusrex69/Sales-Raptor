@@ -11,7 +11,7 @@ import { parseCsv, type CsvRow } from '../../lib/csv'
 import { readSingleCsvFromZip } from '../../lib/zip'
 import { readXlsx } from '../../lib/xlsx'
 import {
-  buildImportPlan, countWhatAWipeWouldDelete, importRunRecord, planRows, receiptSplitLine, runAsSplit,
+  countWhatAWipeWouldDelete, importRunRecord, planRows, receiptSplitLine, runAsSplit,
   tollIsUnknown, wipeTollLine,
   IMPORT_TABLES, WIPE_TABLES, type ExistingClient, type ImportPlan, type WipeToll,
 } from '../../lib/swordfishImport'
@@ -24,9 +24,11 @@ import { HandoverImportCard } from './HandoverImportCard'
 import { SendingPauseCard } from './SendingPauseCard'
 import { LeadsImportCard } from './LeadsImportCard'
 import { NeedsLiaisonPanel } from '../companies/NeedsLiaisonPanel'
-import { clockNow, clockToday } from '../../lib/clock.ts'
+import { clockNow, clockToday, firmClockState } from '../../lib/clock.ts'
+import { planInBackground, readsOnPage } from '../../lib/importPlanClient'
+import { useHoldPageWhileBusy } from '../../lib/holdPage'
 import {
-  missingHeadings, openingPayload, openingPreviewLine, openingResultLine, openingSums, openingsForImport, planOpenings,
+  openingPayload, openingPreviewLine, openingResultLine, planOpenings,
   type OpeningReport,
 } from '../../lib/swordfishOpening'
 import { applyOpenings, fetchOpeningCandidates } from '../../lib/swordfishOpeningApi'
@@ -209,6 +211,8 @@ export function DataImportTab({ forCompanyId }: { forCompanyId?: string | null }
    */
   const abort = useRef(false)
   const [stoppable, setStoppable] = useState(false)
+  /* No reload and no closing the tab while the book is being read or written (holdPage.ts). */
+  useHoldPageWhileBusy(reading || phase !== null)
   const [stopping, setStopping] = useState(false)
 
   const isAdmin = currentUser?.role === 'Administrator'
@@ -246,51 +250,42 @@ export function DataImportTab({ forCompanyId }: { forCompanyId?: string | null }
   const readPlan = useCallback(async () => {
     setError(null); setDone(null); setPlan(null); setOpenings(null); setReading(true)
     try {
+      /*
+       * OFF THE PAGE (S24 · Raptor H22; the firm, 4 Dec: "Why do i keep getting page unresponsive with import").
+       * Reading the big exports and building the plan run in a background worker, so the page keeps drawing
+       * and Chrome stops offering to kill it (importPlan.worker.ts). A WORKBOOK is still read here -- the
+       * worker has no DOMParser -- and handed over as rows; every .csv and .zip goes to the worker as the file.
+       */
       const parsed: Record<string, CsvRow[]> = {}
+      const toWorker: { key: string; label: string; file: File }[] = []
       for (const s of SOURCES) {
         const file = files[s.key]
         if (!file) continue
+        if (!readsOnPage(file)) { toWorker.push({ key: s.key, label: s.label, file }); continue }
         setPhase({ step: `Reading ${s.label}`, done: 0, total: 0 })
-        // Yield to the browser between files: the actions export is tens of megabytes, and
-        // parsing it without letting the page breathe looks exactly like a crash.
         await new Promise((r) => setTimeout(r, 0))
         parsed[s.key] = await readTable(file)
       }
-      /* A DIFFERENT WORKBOOK IN THAT BOX IS REFUSED BEFORE ANYTHING IS PLANNED: read as the report, a sheet without
-         its columns would open nothing and say nothing. */
-      if (parsed.payover) {
-        const missing = missingHeadings(parsed.payover[0])
-        if (missing.length > 0) {
-          throw new Error(`The file chosen as the Payover Details Report is not that report: it has no "${missing.join('", "')}" column.`)
-        }
-      }
-      setPhase({ step: 'Working out what would change', done: 0, total: 0 })
-      await new Promise((r) => setTimeout(r, 0))
+      setPhase({ step: 'Reading the clients already in Raptor', done: 0, total: 0 })
       /* THE CLIENTS ALREADY HERE (Raptor H22): "add the clients on raptor first and then import the accounts" --
          a client set up by hand gets its accounts, rather than a second copy of itself. See existingClients. */
       const { data: existing, error: existingError } = await supabase.from('companies')
         .select('id, name, code, parent_company_id, commission_bands, commission_bands_source, commission_rate')
       if (existingError) throw new Error(`Reading the clients already in Raptor failed: ${existingError.message}`)
-      const built = buildImportPlan(
-        {
-          accounts: parsed.accounts,
-          payments: parsed.payments,
-          actions: parsed.actions,
-          interest: parsed.interest,
-          clients: parsed.clients,
-          debtors: parsed.debtors,
-        },
-        {
+      const answer = await planInBackground({
+        clock: firmClockState(),
+        now: clockNow(),
+        files: toWorker,
+        parsed,
+        options: {
           ownerId, only: only.trim() || undefined, settledThrough, cleanBreak,
           /* Every user, active or not: an inactive match is flagged rather than treated as unknown. */
           clerks: users.map((u) => ({ id: u.id, name: u.name, active: u.status === 'Active', role: u.role })),
           existingClients: (existing ?? []) as ExistingClient[],
         },
-      )
-      setPlan(built)
-      if (parsed.payover) {
-        setOpenings(openingsForImport(openingSums(parsed.payover), built.debtorAccounts.map((a) => a.swordfish_reference)))
-      }
+      }, (step) => setPhase({ step, done: 0, total: 0 }))
+      setPlan(answer.plan)
+      if (answer.openings) setOpenings(answer.openings)
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
     } finally {
@@ -922,6 +917,7 @@ function DebtorDetailsCard() {
   const [plan, setPlan] = useState<EnrichPlan | null>(null)
   const [phase, setPhase] = useState<Phase>(null)
   const [reading, setReading] = useState(false)
+  useHoldPageWhileBusy(reading || phase !== null)
   const [error, setError] = useState<string | null>(null)
   const [done, setDone] = useState<string | null>(null)
 
