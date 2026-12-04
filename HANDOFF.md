@@ -32,6 +32,10 @@ Stephan is bringing the book across from Swordfish, three clients first, on stag
   a quoted field only at its first character (RFC 4180, as Excel reads it), and a quote that opens a field and never
   closes stops the read after 1 000 000 characters, naming its line (`csv.ts`, QUOTES ONLY OPEN A FIELD). This
   changes `parseCsv` for every import, only for files with a mid-field quote, which were mis-read before.
+  **Still "Aw, Snap" on the real files after that**, so the import now records each step (and how many lines it has
+  read) to localStorage and clears it when the work ends; a crashed tab leaves it behind and the next visit to
+  Data Import shows an amber box: the step, the files and sizes, the names typed, the machine's memory
+  (`importBreadcrumb.ts`; e2e import-last-crash). **Ask Stephan for a screenshot of that box** before guessing again.
   "Only these clients" takes **several names, comma-separated** (`clientMatcher`, one rule for plan and worker).
   Checks: check-csv-stream; e2e import-responsive, import-large-export (LARGE_MB=400 passes, old code crashed),
   xlsx-stream (byte-for-byte equal to readXlsx on a tricky workbook; an 800 MB sheet imports in ~40 s).

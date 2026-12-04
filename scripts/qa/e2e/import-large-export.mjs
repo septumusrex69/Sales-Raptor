@@ -101,6 +101,14 @@ try {
   await pick('Interest per Period', INTEREST)
   await page.getByPlaceholder('e.g. Agri Saad, Rinda Roo').fill('Probe, karoo')
 
+  /* WHAT A CRASH WOULD LEAVE BEHIND (importBreadcrumb.ts): sampled from localStorage while the read runs. */
+  await page.evaluate(() => {
+    window.__steps = new Set()
+    window.__crumbTick = setInterval(() => {
+      const raw = localStorage.getItem('raptor:import-last-step')
+      if (raw) window.__steps.add(JSON.parse(raw).step)
+    }, 100)
+  })
   const started = Date.now()
   await page.getByRole('button', { name: 'Read the exports' }).click()
   const go = page.getByRole('button', { name: /^Import \d+ accounts?$/ })
@@ -109,6 +117,13 @@ try {
   console.log(`  read ${Math.round(size / 1e6)} MB in ${took} s`)
 
   t.check('the tab did not crash', crashed, false)
+  if (!crashed) {
+    await page.waitForTimeout(300)
+    const steps = await page.evaluate(() => { clearInterval(window.__crumbTick); return [...window.__steps] })
+    t.ok(`while it read, the step and how far were recorded for a crash to leave behind (${steps.length} steps seen)`,
+      steps.some((x) => /^Reading Actions performed per Client .*: [\d\s\u00a0]+ lines read, [\d\s\u00a0]+ kept$/.test(x)))
+    t.check('...and cleared once the review had drawn', await page.evaluate(() => localStorage.getItem('raptor:import-last-step')), null)
+  }
   t.ok(`the read finished and offered the import (${took} s)`, !crashed && await go.isVisible().catch(() => false))
   const label = crashed ? '' : await go.innerText().catch(() => '')
   t.check('two names took both clients\' accounts, and only theirs', label, `Import ${included.size} accounts`)

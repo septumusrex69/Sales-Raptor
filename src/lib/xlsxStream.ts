@@ -353,9 +353,14 @@ function text(raw: Raw, shared: Map<number, string>, dateStyles: Set<number>): s
  * the sheet rows left out, blank ones included.
  */
 export async function readXlsxStreamed(
-  file: Blob, filter?: { column: string; wanted: Set<string> } | null,
+  file: Blob, filter?: { column: string; wanted: Set<string> } | null, progress?: (note: string) => void,
 ): Promise<{ rows: CsvRow[]; columns: string[]; dropped: number }> {
   const book = await openBook(file)
+  /* HOW FAR, per pass and every 200 000 rows: the step a crashed tab is left showing (importBreadcrumb.ts). */
+  let pass = ''
+  let n = 0
+  const tick = () => { n += 1; if (progress && n % 200_000 === 0) progress(`${pass}, ${n.toLocaleString('en-ZA')} rows`) }
+  const startPass = (name: string) => { pass = name; n = 0; progress?.(name) }
   let headerRaw: Raw[] | null = null
   await sheetRows(book, (cells) => { headerRaw = cells; return 'stop' })
   if (!headerRaw) return { rows: [], columns: [], dropped: 0 }
@@ -373,10 +378,13 @@ export async function readXlsxStreamed(
 
   /* NO FILTER, OR NOTHING TO FILTER BY: the whole sheet, one pass of each part. */
   if (!filter || refCol < 0) {
+    startPass('the shared text')
     const shared = await strings(book, null)
+    startPass('the rows')
     const rows: CsvRow[] = []
     let first = true
     await sheetRows(book, (cells) => {
+      tick()
       if (first) { first = false; return }
       const r = build(cells, shared)
       if (r) rows.push(r)
@@ -387,8 +395,10 @@ export async function readXlsxStreamed(
   /* 2. EACH ROW'S REFERENCE, AND ONLY THOSE STRINGS. */
   const refIdx = new Set<number>()
   {
+    startPass('pass 1 of 3, the references')
     let first = true
     await sheetRows(book, (cells) => {
+      tick()
       if (first) { first = false; return }
       const c = cells[refCol]
       if (typeof c === 'number') refIdx.add(c)
@@ -401,13 +411,16 @@ export async function readXlsxStreamed(
   const kept: Raw[][] = []
   let dropped = 0
   {
+    startPass('pass 2 of 3, the wanted rows')
     let first = true
     await sheetRows(book, (cells) => {
+      tick()
       if (first) { first = false; return }
       if (isWanted(cells[refCol])) kept.push(cells)
       else dropped += 1
     })
   }
+  startPass(`pass 3 of 3, the text of ${kept.length.toLocaleString('en-ZA')} rows`)
   const need = new Set<number>()
   for (const cells of kept) for (const c of cells) if (typeof c === 'number') need.add(c)
   const shared = await strings(book, need)

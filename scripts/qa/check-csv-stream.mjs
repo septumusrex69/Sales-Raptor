@@ -109,7 +109,7 @@ check('...and so is nothing at all', clientMatcher(undefined), null)
      and filtered there; the page keeps only the old .xls, to refuse it. e2e/xlsx-stream holds the reader itself. */
   const client = readFileSync(new URL('../../src/lib/importPlanClient.ts', import.meta.url), 'utf8')
   check('a workbook is streamed in the worker, filtered by the same references',
-    /readXlsxStreamed\(file, wanted \? \{ column: REF, wanted \} : null\)/.test(worker), true)
+    /readXlsxStreamed\(file, wanted \? \{ column: REF, wanted \} : null, progress\)/.test(worker), true)
   const onPage = /export function readsOnPage[\s\S]*?\n\}/.exec(client)?.[0] ?? ''
   check('...and only the old .xls is left on the page', onPage !== '' && /'\.xls'\)/.test(onPage) && !/xlsx|xlsm/.test(onPage), true)
 }

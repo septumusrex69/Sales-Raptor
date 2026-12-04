@@ -51,17 +51,24 @@ const ctx = self as unknown as { onmessage: ((e: MessageEvent<PlanAsk>) => void)
  * does not want is dropped the moment it ends. A .zip is still unpacked whole (the reader in zip.ts works on the
  * whole archive); the big exports arrive as .csv. TextDecoder drops a UTF-8 BOM, as parseCsv did.
  */
-export async function readFileAsTable(file: File, wanted?: Set<string> | null): Promise<{ rows: CsvRow[]; dropped: number; columns: string[] }> {
+export async function readFileAsTable(
+  file: File, wanted?: Set<string> | null, progress?: (note: string) => void,
+): Promise<{ rows: CsvRow[]; dropped: number; columns: string[] }> {
   /* A WORKBOOK, streamed and filtered on the same rule as a CSV (xlsxStream.ts). */
   const lower = file.name.toLowerCase()
   if (lower.endsWith('.xlsx') || lower.endsWith('.xlsm')) {
-    return readXlsxStreamed(file, wanted ? { column: REF, wanted } : null)
+    return readXlsxStreamed(file, wanted ? { column: REF, wanted } : null, progress)
   }
   /* A FILE WITHOUT THE REFERENCE COLUMN IS KEPT WHOLE: it cannot be judged, and dropping it would be silent. */
   const keep = wanted ? (r: CsvRow) => !(REF in r) || wanted.has((r[REF] ?? '').trim()) : undefined
   const rows: CsvRow[] = []
   let dropped = 0
-  const take = (r: CsvRow) => { if (!keep || keep(r)) rows.push(r); else dropped += 1 }
+  /* HOW FAR, every 200 000 lines: the step a crashed tab is left showing (importBreadcrumb.ts). */
+  const take = (r: CsvRow) => {
+    if (!keep || keep(r)) rows.push(r); else dropped += 1
+    const seen = rows.length + dropped
+    if (progress && seen % 200_000 === 0) progress(`${seen.toLocaleString('en-ZA')} lines read, ${rows.length.toLocaleString('en-ZA')} kept`)
+  }
   if (file.name.toLowerCase().endsWith('.zip')) {
     const all = parseCsv(await readSingleCsvFromZip(await file.arrayBuffer()))
     for (const r of all) take(r)
@@ -98,7 +105,8 @@ ctx.onmessage = async (e) => {
     const rest = ask.files.filter((f) => !FIRST.has(f.key))
     for (const f of first) {
       ctx.postMessage({ type: 'phase', step: `Reading ${f.label}` })
-      parsed[f.key] = (await readFileAsTable(f.file)).rows
+      parsed[f.key] = (await readFileAsTable(f.file, null,
+        (note) => ctx.postMessage({ type: 'phase', step: `Reading ${f.label}: ${note}` }))).rows
     }
     /*
      * ONLY THESE CLIENTS: the references of the accounts the plan will take, by clientMatcher -- the very rule
@@ -115,7 +123,8 @@ ctx.onmessage = async (e) => {
       ctx.postMessage({ type: 'phase', step: wanted
         ? `Reading ${f.label} (only the ${wanted.size} accounts being imported)`
         : `Reading ${f.label}` })
-      const read = await readFileAsTable(f.file, wanted)
+      const step = wanted ? `Reading ${f.label} (only the ${wanted.size} accounts being imported)` : `Reading ${f.label}`
+      const read = await readFileAsTable(f.file, wanted, (note) => ctx.postMessage({ type: 'phase', step: `${step}: ${note}` }))
       parsed[f.key] = read.rows
       headings[f.key] = read.columns
     }

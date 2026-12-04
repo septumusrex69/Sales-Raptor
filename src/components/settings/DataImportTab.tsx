@@ -27,6 +27,7 @@ import { NeedsLiaisonPanel } from '../companies/NeedsLiaisonPanel'
 import { clockNow, clockToday, firmClockState } from '../../lib/clock.ts'
 import { planInBackground, readsOnPage } from '../../lib/importPlanClient'
 import { useHoldPageWhileBusy } from '../../lib/holdPage'
+import { beginBreadcrumb, endBreadcrumb, forgetUnfinished, lastUnfinished, recordStep, type ImportBreadcrumb } from '../../lib/importBreadcrumb'
 import {
   openingPayload, openingPreviewLine, openingResultLine, planOpenings,
   type OpeningReport,
@@ -79,6 +80,32 @@ async function readTable(file: File): Promise<CsvRow[]> {
     throw new Error(`${file.name} is in the old Excel format. Open it and save it as .xlsx or .csv.`)
   }
   return parseCsv(await file.text())
+}
+
+/**
+ * THE STEP A CRASHED TAB DIED IN (importBreadcrumb.ts), said plainly so the firm can read it out or screenshot it:
+ * after four "Aw, Snap"s nobody could say which file the import was reading, and that is the one fact a fix needs.
+ */
+function LastCrashCard({ crumb, onDismiss }: { crumb: ImportBreadcrumb; onDismiss: () => void }) {
+  const when = new Date(crumb.at).toLocaleString('en-ZA', { dateStyle: 'medium', timeStyle: 'short' })
+  return (
+    <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900" data-testid="import-last-crash">
+      <p className="font-semibold">The last import did not finish: the page closed or crashed while it was working.</p>
+      <p className="mt-1">It stopped while: <strong>{crumb.step}</strong> ({when}).</p>
+      <ul className="mt-2 text-xs space-y-0.5">
+        {crumb.files.map((f) => <li key={f.box}>{f.box}: {f.name} ({f.mb.toLocaleString('en-ZA')} MB)</li>)}
+        <li>Only these clients: {crumb.names.trim() || '(none: the whole book)'}</li>
+        {(crumb.deviceGb !== null || crumb.pageMb !== null) && (
+          <li>
+            {crumb.deviceGb !== null && <span>This computer: about {crumb.deviceGb} GB of memory. </span>}
+            {crumb.pageMb !== null && <span>The page was using {crumb.pageMb.toLocaleString('en-ZA')} MB.</span>}
+          </li>
+        )}
+      </ul>
+      <p className="mt-2 text-xs">Send a screenshot of this box to whoever is fixing the import. Nothing was saved by that attempt.</p>
+      <button type="button" onClick={onDismiss} className="mt-2 text-xs font-medium underline">Dismiss</button>
+    </div>
+  )
 }
 
 const DATABASE_HOST = (() => {
@@ -183,7 +210,13 @@ export function DataImportTab({ forCompanyId }: { forCompanyId?: string | null }
   /* The Payover Details Report, cut down to this import's accounts; null where the file was not chosen. */
   const [openings, setOpenings] = useState<{ report: OpeningReport; without: number } | null>(null)
   const [reading, setReading] = useState(false)
+  useEffect(() => { if (plan) endBreadcrumb() }, [plan])
   const [phase, setPhase] = useState<Phase>(null)
+  /* WHERE A PREVIOUS VISIT DIED (importBreadcrumb.ts): left behind only by a crashed tab. */
+  const [lastCrash, setLastCrash] = useState<ImportBreadcrumb | null>(() => lastUnfinished())
+  useEffect(() => {
+    if (phase) recordStep(phase.total > 0 ? `${phase.step} (${phase.done} of ${phase.total})` : phase.step)
+  }, [phase])
   const [error, setError] = useState<string | null>(null)
   const [done, setDone] = useState<string | null>(null)
   const [wipe, setWipe] = useState(false)
@@ -247,8 +280,16 @@ export function DataImportTab({ forCompanyId }: { forCompanyId?: string | null }
   const clientsOnly = !haveAccounts && !!files.clients
   const ready = haveAccounts || clientsOnly
 
+  const breadcrumbFiles = useCallback(() => SOURCES.flatMap((src) => {
+    const f = files[src.key]
+    return f ? [{ box: src.label, name: f.name, mb: Math.round(f.size / 1e5) / 10 }] : []
+  }), [files])
+
   const readPlan = useCallback(async () => {
     setError(null); setDone(null); setPlan(null); setOpenings(null); setReading(true)
+    forgetUnfinished(); setLastCrash(null)
+    beginBreadcrumb(breadcrumbFiles(), only)
+    let gotPlan = false
     try {
       /*
        * OFF THE PAGE (S24 · Raptor H22; the firm, 4 Dec: "Why do i keep getting page unresponsive with import").
@@ -286,12 +327,15 @@ export function DataImportTab({ forCompanyId }: { forCompanyId?: string | null }
       }, (step) => setPhase({ step, done: 0, total: 0 }))
       setPlan(answer.plan)
       if (answer.openings) setOpenings(answer.openings)
+      gotPlan = true
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
     } finally {
       setReading(false); setPhase(null)
+      /* The review is drawn next, and a big plan is a big screen: it stays recorded until it has drawn (below). */
+      if (gotPlan) recordStep('Drawing the review of what would change'); else endBreadcrumb()
     }
-  }, [files, ownerId, only, settledThrough, cleanBreak, users])
+  }, [files, ownerId, only, settledThrough, cleanBreak, users, breadcrumbFiles])
 
   const runImport = useCallback(async () => {
     if (!plan) return
@@ -315,6 +359,8 @@ export function DataImportTab({ forCompanyId }: { forCompanyId?: string | null }
        * it is. The read is cheap and the alternative is unrecoverable by the person clicking.
        */
       setStoppable(true)
+      forgetUnfinished(); setLastCrash(null)
+      beginBreadcrumb(breadcrumbFiles(), only)
       setPhase({ step: 'Checking the database is ready', done: 0, total: 0 })
       for (const table of IMPORT_TABLES) {
         const { error: e } = await supabase.from(table).select('id').limit(1)
@@ -458,9 +504,9 @@ export function DataImportTab({ forCompanyId }: { forCompanyId?: string | null }
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
     } finally {
-      setPhase(null); setStoppable(false); setStopping(false)
+      setPhase(null); setStoppable(false); setStopping(false); endBreadcrumb()
     }
-  }, [plan, wipe, refreshSyncedData, currentUser, openings, settledThrough])
+  }, [plan, wipe, refreshSyncedData, currentUser, openings, settledThrough, breadcrumbFiles, only])
 
   /*
    * TWO TABS, NOT TWO HEADINGS, at the firm's correction -- drawn on the screenshot as a pair of
@@ -500,6 +546,8 @@ export function DataImportTab({ forCompanyId }: { forCompanyId?: string | null }
       */}
       {/* ABOVE BOTH SIDES (Stephan, 4 Dec): whoever loads a book or a lead list meets the switch first. */}
       <SendingPauseCard />
+
+      {lastCrash && <LastCrashCard crumb={lastCrash} onDismiss={() => { forgetUnfinished(); setLastCrash(null) }} />}
 
       <Sides side={side} onPick={setSide} />
 
