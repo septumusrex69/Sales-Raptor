@@ -8,12 +8,35 @@
  */
 export type CsvRow = Record<string, string>
 
+/*
+ * QUOTES ONLY OPEN A FIELD (S24 · Raptor H22). THE FIRM, 4 Dec: the import still died ("Aw, Snap") on the real
+ * actions export after it was streamed. A test file with ONE comment reading `pipe is 5" short` -- an inch mark, in
+ * a field nobody quoted -- reproduced it: the reader took that mark as the start of a quoted passage, and every
+ * comma and line after it, hundreds of megabytes, went into one cell until the tab ran out of memory. Swordfish
+ * quotes a field that needs it from its first character, as RFC 4180 does and as Excel reads a CSV; a '"' anywhere
+ * else is the character itself. Both readers keep that rule and check-csv-stream holds them to it.
+ *
+ * A field that DOES open with a quote and never closes it would do the same, so past MAX_QUOTED characters of one
+ * quoted field the read stops and names the line, rather than taking the tab with it. No real comment is a
+ * million characters long.
+ */
+export const MAX_QUOTED = 1_000_000
+function runawayQuote(line: number): Error {
+  return new Error(`Line ${line} of the file starts a field with a quote mark (") that is never closed, so the rest `
+    + 'of the file would be read as one cell. Open the file, find that line, and remove or close the quote mark.')
+}
+
 export function parseCsv(text: string): CsvRow[] {
   if (text.charCodeAt(0) === 0xfeff) text = text.slice(1)
   const rows: string[][] = []
   let row: string[] = []
   let field = ''
   let quoted = false
+  /* A quote opens a quoted field only as the field's FIRST character (see QUOTES ONLY OPEN A FIELD, below). */
+  let atStart = true
+  let line = 1
+  let openedOn = 0
+  let quotedLength = 0
   let i = 0
   while (i < text.length) {
     const ch = text[i]
@@ -22,13 +45,15 @@ export function parseCsv(text: string): CsvRow[] {
         if (text[i + 1] === '"') { field += '"'; i += 2; continue }
         quoted = false; i++; continue
       }
+      if (ch === '\n') line += 1
+      if (++quotedLength > MAX_QUOTED) throw runawayQuote(openedOn)
       field += ch; i++; continue
     }
-    if (ch === '"') { quoted = true; i++; continue }
-    if (ch === ',') { row.push(field); field = ''; i++; continue }
+    if (ch === '"' && atStart) { quoted = true; atStart = false; openedOn = line; quotedLength = 0; i++; continue }
+    if (ch === ',') { row.push(field); field = ''; atStart = true; i++; continue }
     if (ch === '\r') { i++; continue }
-    if (ch === '\n') { row.push(field); rows.push(row); row = []; field = ''; i++; continue }
-    field += ch; i++
+    if (ch === '\n') { row.push(field); rows.push(row); row = []; field = ''; atStart = true; line += 1; i++; continue }
+    field += ch; atStart = false; i++
   }
   // A file not ending in a newline still has a last row worth keeping.
   if (field.length > 0 || row.length > 0) { row.push(field); rows.push(row) }
@@ -59,6 +84,11 @@ export class CsvRowStream {
   private row: string[] = []
   private field = ''
   private quoted = false
+  private atStart = true
+  private line = 1
+  private openedOn = 0
+  /** Characters read inside the quoted field now open (MAX_QUOTED). */
+  private quotedLength = 0
   /** A '"' inside a quoted field was the last character of the previous piece. */
   private pendingQuote = false
   private started = false
@@ -89,13 +119,17 @@ export class CsvRowStream {
           if (text[i + 1] === '"') { field += '"'; i += 2; continue }
           this.quoted = false; i++; continue
         }
+        if (ch === '\n') this.line += 1
+        if (++this.quotedLength > MAX_QUOTED) throw runawayQuote(this.openedOn)
         field += ch; i++; continue
       }
-      if (ch === '"') { this.quoted = true; i++; continue }
-      if (ch === ',') { this.row.push(field); field = ''; i++; continue }
+      if (ch === '"' && this.atStart) {
+        this.quoted = true; this.atStart = false; this.openedOn = this.line; this.quotedLength = 0; i++; continue
+      }
+      if (ch === ',') { this.row.push(field); field = ''; this.atStart = true; i++; continue }
       if (ch === '\r') { i++; continue }
-      if (ch === '\n') { this.row.push(field); field = ''; this.endRow(); i++; continue }
-      field += ch; i++
+      if (ch === '\n') { this.row.push(field); field = ''; this.atStart = true; this.line += 1; this.endRow(); i++; continue }
+      field += ch; this.atStart = false; i++
     }
     this.field = field
   }

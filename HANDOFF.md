@@ -27,6 +27,11 @@ Stephan is bringing the book across from Swordfish, three clients first, on stag
   -- `holdPage.ts`, which `NewVersionWatcher` respects); "Aw, Snap" (the 386 MB actions CSV read whole -- now streamed,
   `CsvRowStream`, keeping only the accounts of the clients named; then the same for **Excel** exports, which were still
   DOMParser'd whole on the page -- now `xlsxStream.ts` in the worker, three streamed passes, no DOM).
+  **The crash that remained was one character**: a comment with a lone inch mark (`pipe is 5" short`) in an
+  unquoted field made the CSV reader treat the rest of the 386 MB file as one quoted cell. Both CSV readers now open
+  a quoted field only at its first character (RFC 4180, as Excel reads it), and a quote that opens a field and never
+  closes stops the read after 1 000 000 characters, naming its line (`csv.ts`, QUOTES ONLY OPEN A FIELD). This
+  changes `parseCsv` for every import, only for files with a mid-field quote, which were mis-read before.
   "Only these clients" takes **several names, comma-separated** (`clientMatcher`, one rule for plan and worker).
   Checks: check-csv-stream; e2e import-responsive, import-large-export (LARGE_MB=400 passes, old code crashed),
   xlsx-stream (byte-for-byte equal to readXlsx on a tricky workbook; an 800 MB sheet imports in ~40 s).

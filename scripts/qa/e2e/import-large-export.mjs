@@ -8,7 +8,10 @@
  * What this proves, with a MADE-UP export written to disk (never firm data; the repo is public):
  *   1. the read finishes and the page is still alive -- no crashed tab;
  *   2. "Only these clients" with TWO names takes both clients' accounts and no others;
- *   3. the kept actions are exactly the included accounts' (counted on the plan's fees).
+ *   3. the kept actions are exactly the included accounts' (counted on the plan's fees);
+ *   4. one comment with a lone inch mark in it (`5" short`) does not swallow the rest of the file -- it did, on
+ *      the firm's real export, and that was the last "Aw, Snap". STRAY=1 makes every comment unquoted, as most
+ *      real ones are, which is the shape that crashed.
  *
  * SIZE: LARGE_MB, default 120 so the suite stays quick. Run it at the firm's size with
  *   LARGE_MB=400 node scripts/qa/e2e/import-large-export.mjs
@@ -22,6 +25,8 @@ import { PROFILE } from './fixtures.mjs'
 const t = makeRunner('import-large-export')
 const ADMIN = { ...PROFILE, name: 'Stephan', role: 'Administrator' }
 const TARGET_MB = Number(process.env.LARGE_MB ?? 120)
+/* One line in KEEP_EVERY is for an account being imported (default 100). KEEP_EVERY=2: the named clients own half. */
+const KEEP_EVERY = Number(process.env.KEEP_EVERY ?? 100)
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'raptor-large-'))
 const file = (name, text) => { const p = path.join(dir, name); fs.writeFileSync(p, text); return p }
@@ -54,10 +59,15 @@ let keptExpected = 0
     const lines = []
     for (let k = 0; k < 20_000; k += 1, i += 1) {
       /* One line in a hundred is for an account being imported; a comment with a quoted comma and a newline in it. */
-      const ref = i % 100 === 0 ? refs[i % 80] : refs[80 + (i % 40)]
+      const ref = i % KEEP_EVERY === 0 ? refs[i % 80] : refs[80 + (i % 40)]
       if (included.has(ref)) keptExpected += 1
       const d = new Date(Date.UTC(2020, 0, 1) + (i % 2000) * 86_400_000).toISOString().slice(0, 10)
-      lines.push(`${ref},${d},Telephone call to debtor,0,"Spoke to debtor, said ""next week""\nwill call back ${i}"`)
+      /* STRAY=1: comments unquoted, as most real ones are, and ONE with a lone inch mark in it, early on. */
+      if (process.env.STRAY) lines.push(`${ref},${d},Telephone call to debtor,0,${i === 5 ? 'Debtor says pipe is 5" short' : `Spoke to debtor will call back ${i}`}`)
+      /* Line 6 always carries a lone inch mark in an unquoted comment: on the real export that one character
+         swallowed the rest of the file into a single cell and killed the tab (csv.ts, QUOTES ONLY OPEN A FIELD). */
+      else if (i === 5) lines.push(`${ref},${d},Telephone call to debtor,0,Debtor says pipe is 5" short`)
+      else lines.push(`${ref},${d},Telephone call to debtor,0,"Spoke to debtor, said ""next week""\nwill call back ${i}"`)
     }
     const chunk = lines.join('\n') + '\n'
     fs.writeSync(fd, chunk)

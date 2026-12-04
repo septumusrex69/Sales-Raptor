@@ -41,6 +41,8 @@ const SAMPLES = {
   'a short row and a long row': 'a,b,c\n1\n1,2,3,4\n',
   'an empty quoted field at the end': 'a,b\n1,""\n2,""',
   'a quote closing at the very end': 'a,b\n1,"x"',
+  'a lone inch mark mid-field (the firm\'s crash)': 'Ref,Note\nX1,pipe is 5" short\nX2,next line\nX3,a "quoted" word\n',
+  'quote after text, then a quoted field': 'a,b\nab"c,"d,e"\n',
   'header only': 'a,b\n',
   'nothing': '',
 }
@@ -55,6 +57,20 @@ for (const [name, text] of Object.entries(SAMPLES)) {
     if (JSON.stringify(got) !== JSON.stringify(whole)) { bad = { cut, got }; break }
   }
   check(`${name}: cut in two at every position`, bad, null)
+}
+
+/* QUOTES ONLY OPEN A FIELD (S24 · Raptor H22): a '"' after the first character is the character itself. One
+   comment reading `pipe is 5" short` used to swallow the rest of a 386 MB export into one cell and kill the tab. */
+check('a lone inch mark stays in its own row', parseCsv('Ref,Note\nX1,pipe is 5" short\nX2,next line\n'),
+  [{ Ref: 'X1', Note: 'pipe is 5" short' }, { Ref: 'X2', Note: 'next line' }])
+check('...and a field quoted from its start still reads as quoted', parseCsv('a,b\n1,"x, y"\n'), [{ a: '1', b: 'x, y' }])
+/* A field that opens with a quote and never closes stops the read with the line, rather than taking the tab. */
+{
+  const runaway = 'Ref,Note\nX1,fine\nX2,"never closed\n' + 'X3,more\n'.repeat(200_000)
+  const said = (f) => { try { f(); return 'no error' } catch (e) { return e.message } }
+  check('a quote never closed names its line (whole text)', /^Line 3 of the file starts a field with a quote mark/.test(said(() => parseCsv(runaway))), true)
+  check('...and so does the stream', /^Line 3 of the file starts a field with a quote mark/.test(said(() => streamed([runaway.slice(0, 50), runaway.slice(50)]))), true)
+  check('...but a long comment that DOES close is read', parseCsv(`a\n"${'x\n'.repeat(1000)}"\n`).length, 1)
 }
 
 /* The header is readable once its line has ended, which is what lets the worker decide whether to filter. */
