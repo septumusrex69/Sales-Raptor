@@ -1,15 +1,54 @@
-# Raptor · Handover 22 — where Raptor stands
+# Raptor · Handover 23 — where Raptor stands
 
 > **Every session, commit, handover, brief and reply says "Raptor · Handover N"** (CLAUDE.md, top). This file is
-> **Raptor Handover 22**, written by **S23** (branch `claude/pensive-clarke-2pmrho`, 24-30 Nov), which started from
-> Handover 21 -- of which there were TWO, written side by side by two sessions both called S22: **S22a** ("Rinda Test"
-> sessions, branch `claude/affectionate-brahmagupta-bvhts3`, already on the preview branch) and **S22b** (branch
-> `claude/loving-rubin-rbyjsn`: settlements, mail like Outlook). S23 merged S22b, so everything is now in one line.
-> The next session is **S24**; it starts from Handover 22, writes Handover 23, and its commits start
-> **`Raptor H22: ...`**. **"Handover", not "handoff"** (Stephan, 28 Oct); the file keeps its name `HANDOFF.md`
-> because checks and Ryno's brief open it by that name.
+> **Raptor Handover 23**, written by **S24** ("Rinda Test 6", branch `claude/relaxed-bell-k1louz`, 4 Dec), which
+> started from Handover 22 (written by S23; its sections are below, unchanged). Other sessions also started from
+> Handover 22 and wrote their own sections further down; all of it is on the preview branch
+> `claude/sales-raptor-review-p1pzx2` (tip `afc0a79e` plus this note). The next session is **S25**; it starts from
+> Handover 23, writes Handover 24, and its commits start **`Raptor H23: ...`**. **"Handover", not "handoff"**
+> (Stephan, 28 Oct); the file keeps its name `HANDOFF.md` because checks and Ryno's brief open it by that name.
 
-## Raptor · Handover 23 (part) -- SENDING PAUSED, AND THE IMPORT SURVIVES THE REAL BOOK (4 Dec, S24 "Rinda Test 6", branch `claude/relaxed-bell-k1louz`, on the preview branch)
+## START HERE (S25) -- where the Swordfish import stands (Raptor · Handover 23, 4 Dec)
+
+**THE FIRST REAL BOOK IS IN, ON STAGING.** Run `swordfish_import_runs` started 4 Dec 12:44 UTC, finished 13:04:
+Prime Medical Casualty Group (and its two branches) and Bernard Tjallinks -- **7 178 accounts, 7 908 payments
+(R4 500 762.01, all Swordfish's under the clean break at 10 Dec 2026), 471 241 actions, 76 102 interest lines.** The
+database agrees with the plan on every count. Stephan is checking it against Swordfish now.
+
+**What Stephan is checking, and has not yet answered:**
+1. **103 payment lines share a "Payment Unique ID" with a different line** (short ids, e.g. 99073; other account, date
+   or amount). All were imported as payments, the later ones without the id. Probably one Swordfish payment split
+   across accounts -- NOT Excel rounding, which is what the problem message suggests. **Fix that sentence in
+   `swordfishImport.ts` once he says what they are.** No line was dropped as "written twice" (the count was 0).
+2. **14 accounts whose payment lines come to more than "Payments To Date"** (PMC4950 R461.40 against R230.70,
+   PMC5228 R281.00 against R0.00, ...). Imported as the lines say. Imported history is frozen: report, do not correct.
+
+**Open, in order of what bites first:**
+- **OVER 2 000 CLIENTS CANNOT GO IN ONE PRESS.** Measured: ~1.4 million action lines kept reads in 14 s; 3.7 million
+  did not finish in five minutes; these two clients were ~470 000. Offered to Stephan and NOT yet asked for:
+  **automatic grouping** -- pick the files once, Raptor works through the clients in groups, each group its own run
+  (own `import_batch_id`, own discard), stoppable and resumable. Build it only on his word.
+- **PRODUCTION HAS NONE OF TODAY'S DATABASE CHANGES.** Before any import there: migrations `sending_paused` and
+  `import_at_scale` (both in `schema.sql`). Without the second, the import times out at about 5 500 accounts.
+- **`supabase/current/` IS BEHIND**: `set_sending_paused`, `protect_sending_paused`, `discard_import_batch_part` have
+  no snapshot (the script got 403 from the Management API in this session). Run `scripts/db-snapshot/snapshot.sh`.
+- **SENDING IS STILL PAUSED ON STAGING** (since 4 Dec 08:38 UTC). Resume only on Stephan's word.
+- The retry paths in `importWrite.ts` are held by check-import-write with made-up failures; the real run needed none
+  that we know of. A dropped connection mid-import has not been seen for real.
+- An `.xlsx` actions export keeps every column until the sheet is read (only the CSV path slims as it goes). Excel
+  stops at 1 048 576 rows, so it cannot be the whole book, but a full sheet of long comments could still be too much.
+- Stephan asked whether I could read the exports off his computer: no folder is shared with the session (Claude
+  desktop app, Settings, Claude Code, Remote Control). If one is, inspect in place and bring back counts only --
+  **never copy an export into the repo; it is public.**
+
+**The day in one paragraph, so nobody repeats it.** Each fix held on every made-up file and the real one found the
+next fault: page frozen (worker) -> reloaded by a deploy (holdPage) -> 386 MB CSV read whole (stream + filter) ->
+Excel read whole (xlsxStream) -> one inch mark swallowing the file (quotes only open a field) -> the filter keeping
+93% because two clients own the export (keep only `ACTION_COLUMNS`) -> the write timing out at 5 500 accounts and the
+discard with it (indexes, parts) -> a repeated payment id refused by the database (settled in the plan). **What ended
+the guessing was the crash box** (`importBreadcrumb.ts`): ask for it first next time.
+
+## Raptor · Handover 23, the detail -- SENDING PAUSED, AND THE IMPORT SURVIVES THE REAL BOOK (4 Dec, S24 "Rinda Test 6", branch `claude/relaxed-bell-k1louz`, on the preview branch)
 
 Stephan is bringing the book across from Swordfish, three clients first, on staging.
 
