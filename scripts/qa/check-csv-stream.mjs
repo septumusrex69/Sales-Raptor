@@ -105,6 +105,21 @@ check('...and so is nothing at all', clientMatcher(undefined), null)
   check('the plan picks its accounts with clientMatcher', /exports\.accounts\.filter\(\(r\) => inOnly\(r\['Client'\] \?\? ''\)\)/.test(plan), true)
   check('...and the worker keeps lines by the same rule', /clientMatcher\(ask\.options\.only\)/.test(worker), true)
   check('...streaming the big files, not reading them whole', /new CsvRowStream\(take\)/.test(worker) && !/await file\.text\(\)/.test(worker), true)
+  /* ONLY THE COLUMNS THE PLAN READS ARE KEPT of the actions export (the firm's crash box: 370 529 of 400 000 lines
+     kept, ~1 KB each). The list and the fee loop must agree in BOTH directions: a column read but not kept arrives
+     blank on every imported fee, and nothing else would notice. */
+  {
+    const { ACTION_COLUMNS } = await import('../../src/lib/swordfishImport.ts')
+    const loopAt = plan.indexOf('for (const a of exports.actions) {')
+    const loopEnd = plan.indexOf('\n  }\n', loopAt)
+    const loop = loopAt >= 0 && loopEnd > loopAt ? plan.slice(loopAt, loopEnd) : ''
+    const read = [...new Set([...loop.matchAll(/\ba\['([^']+)'\]/g)].map((m) => m[1]))].sort()
+    check('the fee loop was found and reads columns', read.length > 5, true)
+    check('ACTION_COLUMNS is exactly the columns the fee loop reads', [...ACTION_COLUMNS].sort(), read)
+    check('...and the worker keeps only those of the actions export',
+      /KEEP_COLUMNS: Record<string, readonly string\[\]> = \{ actions: ACTION_COLUMNS \}/.test(worker)
+      && /KEEP_COLUMNS\[f\.key\] \?\? null\)/.test(worker), true)
+  }
   /* EXCEL TOO (the firm's exports are "mixed between excel and .csv"): a workbook goes to the worker and is streamed
      and filtered there; the page keeps only the old .xls, to refuse it. e2e/xlsx-stream holds the reader itself. */
   const client = readFileSync(new URL('../../src/lib/importPlanClient.ts', import.meta.url), 'utf8')

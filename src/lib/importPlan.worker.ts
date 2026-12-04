@@ -22,7 +22,7 @@ import { CsvRowStream, parseCsv, type CsvRow } from './csv.ts'
 import { readSingleCsvFromZip } from './zip.ts'
 import { readXlsxStreamed } from './xlsxStream.ts'
 import { applyClock, type FirmClock } from './clock.ts'
-import { buildImportPlan, clientMatcher, type BuildOptions, type ImportPlan, type SwordfishExports } from './swordfishImport.ts'
+import { ACTION_COLUMNS, buildImportPlan, clientMatcher, type BuildOptions, type ImportPlan, type SwordfishExports } from './swordfishImport.ts'
 import { missingHeadings, openingSums, openingsForImport, type OpeningReport } from './swordfishOpening.ts'
 
 export interface PlanAsk {
@@ -41,6 +41,20 @@ export type PlanAnswer =
   | { type: 'done'; plan: ImportPlan; openings: { report: OpeningReport; without: number } | null }
   | { type: 'error'; message: string }
 
+/**
+ * A ROW CUT DOWN TO THE COLUMNS THE PLAN READS (ACTION_COLUMNS). The rest -- a long comment on every action line --
+ * is let go the moment the row ends instead of being held for the whole read. A column the file lacks stays
+ * absent, exactly as it would have been in the full row.
+ */
+function slim(r: CsvRow, only: readonly string[]): CsvRow {
+  const out: CsvRow = {}
+  for (const k of only) if (k in r) out[k] = r[k]
+  return out
+}
+
+/* Per export, the columns kept. Only the actions file: it is the one that is hundreds of megabytes. */
+const KEEP_COLUMNS: Record<string, readonly string[]> = { actions: ACTION_COLUMNS }
+
 const ctx = self as unknown as { onmessage: ((e: MessageEvent<PlanAsk>) => void) | null; postMessage: (m: PlanAnswer) => void }
 
 /**
@@ -52,12 +66,13 @@ const ctx = self as unknown as { onmessage: ((e: MessageEvent<PlanAsk>) => void)
  * whole archive); the big exports arrive as .csv. TextDecoder drops a UTF-8 BOM, as parseCsv did.
  */
 export async function readFileAsTable(
-  file: File, wanted?: Set<string> | null, progress?: (note: string) => void,
+  file: File, wanted?: Set<string> | null, progress?: (note: string) => void, only?: readonly string[] | null,
 ): Promise<{ rows: CsvRow[]; dropped: number; columns: string[] }> {
   /* A WORKBOOK, streamed and filtered on the same rule as a CSV (xlsxStream.ts). */
   const lower = file.name.toLowerCase()
   if (lower.endsWith('.xlsx') || lower.endsWith('.xlsm')) {
-    return readXlsxStreamed(file, wanted ? { column: REF, wanted } : null, progress)
+    const read = await readXlsxStreamed(file, wanted ? { column: REF, wanted } : null, progress)
+    return only ? { ...read, rows: read.rows.map((r) => slim(r, only)) } : read
   }
   /* A FILE WITHOUT THE REFERENCE COLUMN IS KEPT WHOLE: it cannot be judged, and dropping it would be silent. */
   const keep = wanted ? (r: CsvRow) => !(REF in r) || wanted.has((r[REF] ?? '').trim()) : undefined
@@ -65,7 +80,7 @@ export async function readFileAsTable(
   let dropped = 0
   /* HOW FAR, every 200 000 lines: the step a crashed tab is left showing (importBreadcrumb.ts). */
   const take = (r: CsvRow) => {
-    if (!keep || keep(r)) rows.push(r); else dropped += 1
+    if (!keep || keep(r)) rows.push(only ? slim(r, only) : r); else dropped += 1
     const seen = rows.length + dropped
     if (progress && seen % 200_000 === 0) progress(`${seen.toLocaleString('en-ZA')} lines read, ${rows.length.toLocaleString('en-ZA')} kept`)
   }
@@ -124,7 +139,8 @@ ctx.onmessage = async (e) => {
         ? `Reading ${f.label} (only the ${wanted.size} accounts being imported)`
         : `Reading ${f.label}` })
       const step = wanted ? `Reading ${f.label} (only the ${wanted.size} accounts being imported)` : `Reading ${f.label}`
-      const read = await readFileAsTable(f.file, wanted, (note) => ctx.postMessage({ type: 'phase', step: `${step}: ${note}` }))
+      const read = await readFileAsTable(f.file, wanted,
+        (note) => ctx.postMessage({ type: 'phase', step: `${step}: ${note}` }), KEEP_COLUMNS[f.key] ?? null)
       parsed[f.key] = read.rows
       headings[f.key] = read.columns
     }

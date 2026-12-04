@@ -425,6 +425,22 @@ function* walk(specs: SwordfishClientSpec[]): Generator<SwordfishClientSpec> {
 }
 
 /**
+ * THE COLUMNS OF THE ACTIONS EXPORT THE IMPORT READS, and the only ones the worker keeps (S24 · Raptor H22).
+ *
+ * THE FIRM, 4 Dec, the crash box at last: "Reading Actions performed per Client (only the 7178 accounts being
+ * imported): 400 000 lines read, 370 529 kept". Their two clients own nearly every line of the 386 MB export, so
+ * keeping only their accounts kept almost all of it -- about a kilobyte a line, held as a row of every column,
+ * the long Comment above all, which nothing here reads. The fee loop below reads exactly these, and
+ * check-csv-stream holds the list to the loop in both directions: a column read and not kept would arrive blank
+ * on every fee, quietly, and that is the failure this list must never cause.
+ */
+export const ACTION_COLUMNS = [
+  'Swordfish Reference', 'Action Date', 'Action Name', 'Action Cost (excl VAT)', 'Action VAT Rate',
+  'Action VAT Charged', 'SMS Count', 'Cancel Date', 'Cancel Reason', 'Expense or Fee', 'Action Destination',
+  'User', 'Action ID',
+] as const
+
+/**
  * WHICH CLIENTS' ACCOUNTS A TRIAL RUN TAKES ("Only these clients"), or null for the whole book.
  *
  * SEVERAL NAMES, separated by commas or semicolons (S24 · Raptor H22: the firm is bringing the book over "starting
@@ -1266,6 +1282,7 @@ export function buildImportPlan(exports: SwordfishExports, options: BuildOptions
   let quarantinedValue = 0
   const unmappedCharged = new Map<string, { n: number; total: number }>()
 
+  /* Only ACTION_COLUMNS are read here: the worker keeps nothing else of the actions export (see ACTION_COLUMNS). */
   for (const a of exports.actions) {
     const acc = accountByRef.get((a['Swordfish Reference'] ?? '').trim())
     if (!acc) { orphanActions++; continue }

@@ -36,6 +36,12 @@ Stephan is bringing the book across from Swordfish, three clients first, on stag
   read) to localStorage and clears it when the work ends; a crashed tab leaves it behind and the next visit to
   Data Import shows an amber box: the step, the files and sizes, the names typed, the machine's memory
   (`importBreadcrumb.ts`; e2e import-last-crash). **Ask Stephan for a screenshot of that box** before guessing again.
+  **The box worked, first time:** "Reading Actions ... (only the 7178 accounts being imported): 400 000 lines read,
+  370 529 kept" (Bernard Tjailinks + Prime Medical own ~93% of the 386 MB export, ~1 KB a line). The filter could
+  not help; every kept line held every column, the long Comment above all, which the import never reads. The worker
+  now keeps only `ACTION_COLUMNS` (swordfishImport.ts, the 13 the fee loop reads; check-csv-stream holds the list
+  to the loop both ways). That file's shape (`KEEP_EVERY=1 LINE_KB=1 LARGE_MB=386` in import-large-export) crashed
+  the old code and reads in 9 s now. **Next risk if it recurs:** ~400 000 fee rows in the plan and its write.
   "Only these clients" takes **several names, comma-separated** (`clientMatcher`, one rule for plan and worker).
   Checks: check-csv-stream; e2e import-responsive, import-large-export (LARGE_MB=400 passes, old code crashed),
   xlsx-stream (byte-for-byte equal to readXlsx on a tricky workbook; an 800 MB sheet imports in ~40 s).

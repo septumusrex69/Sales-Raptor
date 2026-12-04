@@ -27,6 +27,9 @@ const ADMIN = { ...PROFILE, name: 'Stephan', role: 'Administrator' }
 const TARGET_MB = Number(process.env.LARGE_MB ?? 120)
 /* One line in KEEP_EVERY is for an account being imported (default 100). KEEP_EVERY=2: the named clients own half. */
 const KEEP_EVERY = Number(process.env.KEEP_EVERY ?? 100)
+/* LINE_KB: pad each comment so a line is about this many kilobytes. The firm's real export: 386 MB, ~1 KB a line,
+   and the two clients asked for owned 93% of it -- KEEP_EVERY=1 LINE_KB=1 LARGE_MB=386 is that file's shape. */
+const PAD = process.env.LINE_KB ? ' '.padEnd(Number(process.env.LINE_KB) * 1000 - 110, 'x') : ''
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'raptor-large-'))
 const file = (name, text) => { const p = path.join(dir, name); fs.writeFileSync(p, text); return p }
@@ -67,7 +70,7 @@ let keptExpected = 0
       /* Line 6 always carries a lone inch mark in an unquoted comment: on the real export that one character
          swallowed the rest of the file into a single cell and killed the tab (csv.ts, QUOTES ONLY OPEN A FIELD). */
       else if (i === 5) lines.push(`${ref},${d},Telephone call to debtor,0,Debtor says pipe is 5" short`)
-      else lines.push(`${ref},${d},Telephone call to debtor,0,"Spoke to debtor, said ""next week""\nwill call back ${i}"`)
+      else lines.push(`${ref},${d},Telephone call to debtor,0,"Spoke to debtor, said ""next week""\nwill call back ${i}${PAD}"`)
     }
     const chunk = lines.join('\n') + '\n'
     fs.writeSync(fd, chunk)
