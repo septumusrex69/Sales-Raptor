@@ -55,6 +55,10 @@ Stephan is bringing the book across from Swordfish, three clients first, on stag
   in parts. Check: check-import-write. The half import (run 58472cb4, 5 500 accounts, 181 batches) was taken out by
   SQL on 4 Dec; its record reads discarded. **`supabase/current/` still needs a snapshot** (new function).
   **Production has none of this**: apply `sending_paused` and `import_at_scale` there before the real import.
+- **Then the payments refused on row 0** (`account_payments_swordfish_id_idx`): the real file repeats a "Payment
+  Unique ID". The plan now imports the same payment (same id, account, date, amount) once, keeps lines that share an
+  id but differ (only the first keeps the id), and reports both with examples. Check: check-import-duplicate-payments.
+  **Stephan has not yet confirmed that rule against the file** -- ask him to read the two problem lines on the review.
 - **HOW BIG ONE RUN CAN BE (measured, headless Chromium):** ~1.4 million action lines kept reads in 14 s; 3.7 million
   did not finish in five minutes. Two clients were ~400 000. So over 2 000 clients cannot go in one press.
 - **The whole book in one browser run is still too big** -- load client by client. A server-side import for go-live

@@ -1058,6 +1058,11 @@ export function buildImportPlan(exports: SwordfishExports, options: BuildOptions
 
   const payments: PaymentRow[] = []
   let orphanPayments = 0
+  const paymentIdSeen = new Map<string, string>()
+  let paymentsListedTwice = 0
+  let paymentsSharingId = 0
+  const listedTwiceExamples: string[] = []
+  const sharedIdExamples: string[] = []
   for (const p of exports.payments) {
     const acc = accountByRef.get((p['Swordfish Reference'] ?? '').trim())
     if (!acc) { orphanPayments++; continue }
@@ -1069,6 +1074,35 @@ export function buildImportPlan(exports: SwordfishExports, options: BuildOptions
     }
     const type = (p['Payment Type'] ?? '').trim()
     const reversed = isoDate(p['Reversal Date'])
+    /*
+     * ONE SWORDFISH PAYMENT, ONCE (S24 · Raptor H22). THE FIRM, 4 Dec, the first real payments file: "account
+     * payments, row 0: ... duplicate key value violates unique constraint account_payments_swordfish_id_idx". The
+     * export carried the same "Payment Unique ID" on more than one line, the database (rightly) takes a Swordfish
+     * payment once, and the whole run was thrown away on its first payment. The same run's own report already
+     * showed it from the other side: accounts whose lines came to MORE than "Payments To Date", one of them by
+     * exactly double. So it is settled here, per line, and SAID -- never left to the database to refuse:
+     *
+     *   - THE SAME PAYMENT WRITTEN TWICE (same id, account, date, amount, type and reversal) is one payment. The
+     *     second line is left out, and counted.
+     *   - THE SAME ID ON LINES THAT DIFFER is not one payment, and which line is right is the firm's question for
+     *     Swordfish. Both are money on an account and both are kept; only the first keeps the id, because an id
+     *     shared by two different payments identifies neither. Counted, with examples.
+     */
+    let swordfishId = text(p['Payment Unique ID'])
+    if (swordfishId) {
+      const sig = `${acc.id}|${when}|${amount}|${type}|${reversed ?? ''}`
+      const seen = paymentIdSeen.get(swordfishId)
+      if (seen === undefined) paymentIdSeen.set(swordfishId, sig)
+      else if (seen === sig) {
+        paymentsListedTwice += 1
+        if (listedTwiceExamples.length < 10) listedTwiceExamples.push(`${acc.swordfish_reference} ${when} R${amount.toFixed(2)}`)
+        continue
+      } else {
+        paymentsSharingId += 1
+        if (sharedIdExamples.length < 10) sharedIdExamples.push(`${acc.swordfish_reference} ${when} R${amount.toFixed(2)} (id ${swordfishId})`)
+        swordfishId = null
+      }
+    }
     payments.push({
       id: newId(),
       account_id: acc.id,
@@ -1082,7 +1116,7 @@ export function buildImportPlan(exports: SwordfishExports, options: BuildOptions
       details: text(p['Payment Details']),
       // Only the newer export carries these two. The id makes a re-import idempotent; the
       // commission is the receipt fee as actually charged, which appears in no other report.
-      swordfish_payment_id: text(p['Payment Unique ID']),
+      swordfish_payment_id: swordfishId,
       receipt_fee_legacy: num(p['Payment Collection Commission']) ?? null,
       // The client took the money directly and owes us our share. Still a full payment on the
       // account; it settles in the month-end reconciliation rather than arriving in our trust
@@ -1109,6 +1143,19 @@ export function buildImportPlan(exports: SwordfishExports, options: BuildOptions
          cut-off is left for a person, which is the queue the firm expects to find. */
       approved_at: when <= settledThrough ? `${when}T00:00:00Z` : null,
     })
+  }
+
+  if (paymentsListedTwice > 0) {
+    problem(`${paymentsListedTwice} payment lines are the same Swordfish payment written twice (same Payment Unique ID, `
+      + `account, date and amount). Each was imported ONCE: ${listedTwiceExamples.join('; ')}`
+      + `${paymentsListedTwice > listedTwiceExamples.length ? ', and more' : ''}. If any of these really were two payments, `
+      + 'say so before approving anything on those accounts.')
+  }
+  if (paymentsSharingId > 0) {
+    problem(`${paymentsSharingId} payment lines carry a Payment Unique ID that an earlier, DIFFERENT line already has `
+      + `(another account, date or amount). All were imported as payments, without the id: ${sharedIdExamples.join('; ')}`
+      + `${paymentsSharingId > sharedIdExamples.length ? ', and more' : ''}. An id is meant to be one payment -- if the file `
+      + 'went through Excel, long ids may have been rounded; export the payments as .csv and compare.')
   }
 
   /*
