@@ -195,7 +195,8 @@ ok('the panel freezes what it sends',
  * sharper reason than "there is nothing left".
  */
 ok('...and the signing page resolves only the signer’s own blanks',
-  /values: withFilled\(\{\}, request\.blanks, filled\)/.test(page))
+  /const merged = withFilled\(\{\}, request\.blanks, filled\)/.test(page)
+  && /values: open \? slotValues\(merged, request\.blanks, filled\) : merged/.test(page))
 ok('...starting from nothing of the account’s', !/values: mergeValues/.test(page))
 
 /* ---------------------------------------------------------------------------------------------
@@ -255,8 +256,10 @@ ok('...and refitting does not wipe what is drawn',
 
 /* INITIALS ARE THEIR OWN MARK, at the firm's request: "make space for where there can be
    signatures like at the bottom of the pages for initials and stuff". A page initial is not a
-   small signature -- it says somebody read that page -- so it is captured separately. */
-ok('initials are captured apart from the signature', /Your initials/.test(page))
+   small signature -- it says somebody read that page -- so it is its own image. SINCE 3 DEC
+   (Stephan) IT IS NOT A SECOND DRAWING: it is made from the name the signer gave, and still
+   stored and drawn apart from the signature. See check-signing-guide. */
+ok('initials are their own mark, apart from the signature', /initialsPng: initialsMark/.test(page) && /initialsOf\(signer\)/.test(page))
 ok('...and stored apart', /initials_png/.test(sql))
 
 console.log(`\ncheck-signing: ${pass} passed, ${failures.length} failed`)

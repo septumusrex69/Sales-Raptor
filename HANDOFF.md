@@ -56,6 +56,16 @@ Excel read whole (xlsxStream) -> one inch mark swallowing the file (quotes only 
 discard with it (indexes, parts) -> a repeated payment id refused by the database (settled in the plan). **What ended
 the guessing was the crash box** (`importBreadcrumb.ts`): ask for it first next time.
 
+## A PAUSE EXCEPTION WAS BUILT AND TAKEN OUT AGAIN THE SAME DAY (Raptor · Handover 22, Stephan, 7 Dec)
+
+Stephan was stopped replying to a supplier (a Gmail address) by the pause below. An exception was built on staging --
+mail written on the mail screen to an address not on the book -- and it refused his reply three times (the reply kept
+coming back from a draft that did not carry the mark). He then said: "remove all the code that you've built for this
+... remove everything." It is all out: the code is reverted, `address_on_the_book` is dropped on staging (schema.sql
+keeps both the create and the drop, being the log). **The pause itself is untouched and still on, on staging.**
+Do not rebuild the exception without his word. Production has no pause at all (no `sending_paused_at` column on 7 Dec),
+and `sendingPaused` fails closed, so the pause's code must not reach Main before its migrations do.
+
 ## Raptor · Handover 23, the detail -- SENDING PAUSED, AND THE IMPORT SURVIVES THE REAL BOOK (4 Dec, S24 "Rinda Test 6", branch `claude/relaxed-bell-k1louz`, on the preview branch)
 
 Stephan is bringing the book across from Swordfish, three clients first, on staging.
@@ -545,8 +555,9 @@ its Swordfish figures have not been given.
   sales/liaison manager could change commission and the bank columns remittance is paid OUT to; the commission card
   asked for `finance.view`, the database for nothing. Trigger `companies_money_guard` asks for the same tick.
   Both tested rolled back (rep refused, administrator allowed, signer still signs); `check-access-locks` 2g, 113.
-  **LEFT FOR STEPHAN:** a client with no accounts can be DELETED by its owner, and the delete cascades its
-  `client_documents` (a signed mandate), deals, proposals and SMS history -- accounts block it, nothing else does.
+  **ANSWERED (Stephan, 3 Dec: "only an administrator can delete a client"):** `companies_delete` is now
+  Administrator only, STAGING ONLY (`h22_a_client_is_deleted_by_an_administrator`), check-access-locks 2h. The screen
+  already drew the button for an Administrator alone. Not on production yet.
   **NOT READ in part 4:** the sales screens themselves line by line (pipeline, lead capture, proposals), `emailSync.ts`,
   letter/PDF rendering.
 - **CODE REVIEW, PART 3, THE REST OF SENDING READ (3 Dec), nothing further to fix:** debtor campaigns
@@ -573,6 +584,22 @@ its Swordfish figures have not been given.
   a note or promise whose source is 'swordfish', nothing a person wrote. check-access-locks is now 67.
   Staging held ONE account when this was tested, so the guard has met no real day's work yet: if a tester reports
   "An account's figures are not changed directly", a screen writes a guarded column and I missed it.
+- **THE SIGNING PAGE WALKS THE SIGNER THROUGH THE DOCUMENT (Stephan, 3 Dec; code only, session branch, NOT on preview
+  or Main).** Of the mandate: *"now you have to read through the whole document and then sign at the bottom ... I think
+  there's room for improvement there."* Shown three ways (three short steps / sign at the top / guided through the
+  page) he chose **guided through the page**, and for the signature **draw or type, no initials box**. Built for every
+  document `/sign/:token` opens, not only the mandate. `src/lib/signingGuide.ts` holds the rules: each answer is merged
+  wrapped in three private-use characters and the drawn HTML is read for them (`slotValues` -> `slotHtml`), so the
+  shared renderer knows nothing about it; stops are in the AGREEMENT's order; Next walks one at a time and goes back
+  for a required box still empty before it reaches the signature. On the page: the document runs down the page (no
+  scrolling box), a bar is stuck to the foot of the window with Start / Back / Next and a progress bar, tapping a
+  place in the document asks for that one, the sheet is fitted to a telephone with `zoom` (never a transform), the
+  signature is Draw or Type (a typed name drawn as an image at the moment of signing), and the initials are MADE from
+  the name (`initialsOf`) instead of drawn. An acceptance (payment arrangement) is unchanged: a tick and a button.
+  No database change. `check-signing-guide` 31 (three breaks caught), `e2e/sign-mandate` 21 including a 390px
+  telephone, and four older assertions moved to the new shape (check-signing x2, check-mandate, check-arrangement-
+  accept). **Not done, ask before building:** the signed copy does not say whether the signature was drawn or typed;
+  a slot's box is `inline-block` because Charter's metrics make a plain inline box shorter than its letters.
 - **PRODUCTION HAS THE CODE REVIEW'S PARTS 1 TO 4 (3 Dec, Stephan: "Push to production", the third time).** Nine
   migrations that were staging-only -- `h22_workflow_internals_not_callable`, `h22_deactivated_is_locked_out`,
   `h22_an_account_is_not_deleted_by_whoever_asks`, `h22_account_money_is_not_typed_by_a_login`,

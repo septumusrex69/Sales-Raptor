@@ -70465,3 +70465,75 @@ end $$;
 
 revoke execute on function public.discard_import_batch_part(uuid, integer) from public, anon;
 grant execute on function public.discard_import_batch_part(uuid, integer) to authenticated, service_role;
+
+
+-- ---------------------------------------------------------------------------------------------
+-- raptor h22: a client is deleted by an administrator
+--
+-- Stephan, 3 Dec: "only an administrator can delete a client." The screen already draws the button
+-- for an Administrator alone; the rule in the database let the client's owner -- a sales
+-- representative -- and the sales and liaison managers do it too, and a delete takes the client's
+-- signed mandate, its deals, its proposals and its SMS history with it. Accounts still block a
+-- delete outright, for anybody.
+-- ---------------------------------------------------------------------------------------------
+drop policy if exists companies_delete on public.companies;
+create policy companies_delete on public.companies
+  for delete using (public.current_user_role() = 'Administrator');
+
+
+-- ---------------------------------------------------------------------------------------------
+-- raptor h22: while sending is paused, a letter to nobody on the book still goes
+--
+-- Stephan, 7 Dec, stopped replying to a supplier by the pause he asked for on 4 Dec: "I'm trying to
+-- send an email. What the hell is going on here?" -- and, offered the narrowing, "Yes, build it on
+-- the test site." The pause is there so nothing reaches a client or a debtor while the book is
+-- brought over; it was never meant to stop the firm writing to its own suppliers.
+--
+-- So this answers ONE question for api/_lib/sendingPaused.ts: does Raptor hold any of these
+-- addresses as somebody's contact detail? Everywhere the address of a debtor, a debtor's
+-- practitioner, a client, a client's people, a signer or a prospect is CAPTURED is asked.
+-- An address list that is empty, or that holds anything that is not one address, is ON the book.
+--
+-- NOT ASKED, on purpose: the mail already filed on a record. It was, and the first address tried
+-- failed on it -- the supplier's own, because mail from it had been filed on a test account. An
+-- address that once appeared on filed mail is not a contact detail, and a reply to mail that IS
+-- filed on a record never reaches this question: the mail screen only asks for the exception on
+-- a message matched to nothing.
+--
+-- No index: it is asked once per email a person sends by hand, only while the pause is on.
+-- ---------------------------------------------------------------------------------------------
+create or replace function public.address_on_the_book(p_addresses text[])
+returns boolean
+language sql
+stable
+security invoker
+set search_path to 'public'
+as $fn$
+  with a as (
+    select distinct lower(btrim(coalesce(x, ''))) as addr from unnest(coalesce(p_addresses, '{}')) x
+  )
+  select
+    not exists (select 1 from a)
+    or exists (select 1 from a where addr !~ '^[^@\s<>,;]+@[^@\s<>,;]+\.[^@\s<>,;]+$')
+    or exists (select 1 from a join account_contacts c on c.kind = 'email' and lower(btrim(c.value)) = a.addr)
+    or exists (select 1 from a join companies k on lower(btrim(k.email)) = a.addr)
+    or exists (select 1 from a join contacts p on lower(btrim(p.email)) = a.addr)
+    or exists (select 1 from a join client_portal_users u on lower(btrim(u.email)) = a.addr)
+    or exists (select 1 from a join leads l on lower(btrim(l.email)) = a.addr)
+    or exists (select 1 from a join debtor_accounts d on lower(btrim(d.practitioner_email)) = a.addr)
+    or exists (select 1 from a join signing_requests s on lower(btrim(s.signer_email)) = a.addr)
+    or exists (select 1 from a join marketing_sends m on lower(btrim(m.email)) = a.addr)
+$fn$;
+
+revoke execute on function public.address_on_the_book(text[]) from public, anon, authenticated;
+grant execute on function public.address_on_the_book(text[]) to service_role;
+
+
+-- ---------------------------------------------------------------------------------------------
+-- raptor h22: the letter to nobody on the book is taken out again
+--
+-- Stephan, 7 Dec, after it refused his reply three times: "remove all the code that you've built
+-- for this ... remove everything." The function above is dropped and nothing calls it; the pause
+-- of 4 Dec is as S24 built it.
+-- ---------------------------------------------------------------------------------------------
+drop function if exists public.address_on_the_book(text[]);

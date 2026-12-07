@@ -206,6 +206,13 @@ ok('...and the tick is the one the commission card asks for', /not public\.has_c
   && /const mayEdit = canViewFinance\(currentUser\)/.test(read('src/components/companies/CommissionCard.tsx')))
 ok('...on every update', /create trigger companies_money_guard\s+before update on public\.companies/.test(sql))
 
+/* ---------- 2h: a client is deleted by an administrator (Stephan, 3 Dec) ---------- */
+const cdAt = sql.lastIndexOf('create policy companies_delete on public.companies')
+ok('only an administrator deletes a client', cdAt >= 0
+  && /for delete using \(public\.current_user_role\(\) = 'Administrator'\);/.test(sql.slice(cdAt, cdAt + 200)))
+ok('...and the screen offers it to nobody else',
+  /\{isAdmin && <RecordMoreAction icon=\{Trash2\} label="Delete" danger/.test(read('src/pages/companies/CompanyDetail.tsx')))
+
 /* ---------- 3 ---------- */
 for (const r of ['email', 'workflow', 'sms', 'buzzbox']) {
   const t = read(`api/${r}/[action].ts`)
