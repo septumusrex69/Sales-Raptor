@@ -2227,7 +2227,10 @@ export function MailPage() {
       {draftOpen && (
         <ComposeEmailModal
           draftKey={draftOpen.key}
-          offTheRecord={draftOpen.offTheRecord === true}
+          /* ALWAYS, like new mail on this screen: carried on from here a draft lands on no record whatever box
+             it began in, and the server still looks every recipient up on the book. It was the draft's own
+             mark, and Stephan's reply -- kept before drafts had one -- was refused a third time. */
+          offTheRecord
           title={draftOpen.title}
           to={draftOpen.to}
           initialCc={draftOpen.cc || undefined}
@@ -2248,9 +2251,9 @@ export function MailPage() {
       {forwarding && (
         <ComposeEmailModal
           forwardOf={forwarding.mail.id}
-          offTheRecord
           title="Forward"
           initialSubject={forwardSubject(forwarding.mail.subject)}
+          offTheRecord
           forwardAttachments={{ mailId: forwarding.mail.id, names: forwarding.mail.attachmentNames }}
           /*
             THE MARKUP WHERE THERE IS ANY. With HTML the original rides underneath as itself --
