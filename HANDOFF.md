@@ -48,6 +48,26 @@ Excel read whole (xlsxStream) -> one inch mark swallowing the file (quotes only 
 discard with it (indexes, parts) -> a repeated payment id refused by the database (settled in the plan). **What ended
 the guessing was the crash box** (`importBreadcrumb.ts`): ask for it first next time.
 
+## THE PAUSE LETS A LETTER TO NOBODY ON THE BOOK THROUGH (Raptor · Handover 22, Stephan, 7 Dec; branch `claude/inspiring-fermat-n9dlew`, on the preview branch, STAGING ONLY)
+
+Stephan was stopped replying to a supplier by the pause below ("I'm trying to send an email. What the hell is going on
+here?") and, offered the narrowing, said "Yes, build it on the test site."
+
+- **What goes now, while paused:** an email a person writes on the MAIL SCREEN -- new mail, or a reply to mail matched to
+  no record -- where no recipient is an address Raptor holds as a contact detail of a debtor, a debtor's practitioner, a
+  client, a client's people, a portal user, a signer, a lead or a campaign address. Everything else is as it was:
+  workflows, campaigns, portals, letters, remittance mail, SMS, and every box opened on a record never ask.
+- **Where:** `address_on_the_book(text[])` (migration `h22_a_letter_to_nobody_on_the_book`, staging only, service role
+  only) is the control; `onTheBook` in `api/_lib/sendingPaused.ts` fails closed; `sendAsUser` takes
+  `byHandOffTheRecord`, passed only by `api/_lib/email/send.ts` on the browser's explicit `offTheRecord: true`, which
+  only `MailPage` sets. `check-sending-paused` part 5 holds all of it (67 checks, each guard break-tested).
+- **Deliberately not asked: mail already filed on a record.** It was, and the supplier's own address failed on it,
+  because mail from it had been filed on a staging test account. The gap this leaves, which Stephan was told: a NEW
+  message typed on the mail screen to a debtor whose address was never captured as a contact detail goes out.
+- **Production has no pause at all** (no `sending_paused_at` column there on 7 Dec). `sendingPaused` fails closed, so
+  the pause's code must not reach Main before its migrations do -- or every email on the live site is refused.
+- The spelling box in his screenshot was not a fault: it reads only the subject and what was typed.
+
 ## Raptor · Handover 23, the detail -- SENDING PAUSED, AND THE IMPORT SURVIVES THE REAL BOOK (4 Dec, S24 "Rinda Test 6", branch `claude/relaxed-bell-k1louz`, on the preview branch)
 
 Stephan is bringing the book across from Swordfish, three clients first, on staging.

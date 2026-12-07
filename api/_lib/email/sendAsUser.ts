@@ -4,7 +4,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { decrypt } from '../crypto.js'
 import { openSentAppender } from '../emailSync.js'
 import { SIGNATURE_CID, composeBody, fetchSignatureImage, signatureHtml } from '../signature.js'
-import { PAUSED_MESSAGE, onlyToOwnDomain, sendingPaused } from '../sendingPaused.js'
+import { PAUSED_MESSAGE, PAUSED_ON_THE_BOOK_MESSAGE, onTheBook, onlyToOwnDomain, sendingPaused } from '../sendingPaused.js'
 
 /**
  * SEND ONE EMAIL THROUGH ONE PERSON'S CONNECTED MAILBOX.
@@ -46,7 +46,12 @@ export type SendResult =
 export async function sendAsUser(
   admin: SupabaseClient, userId: string, message: OutgoingEmail,
   /* Only the login code passes this: a staff member's own way into the app (sendingPaused.ts). */
-  options: { evenWhilePaused?: boolean } = {},
+  options: {
+    evenWhilePaused?: boolean
+    /** Only the mail screen's handler passes this, for a message a person wrote that is matched to no record:
+        while sending is paused it still goes IF no recipient is on the book (sendingPaused.ts). */
+    byHandOffTheRecord?: boolean
+  } = {},
 ): Promise<SendResult> {
   /*
    * ALL THREE LOOKUPS AT ONCE. They are independent round trips to the same database, and run one
@@ -71,7 +76,8 @@ export async function sendAsUser(
   if (!options.evenWhilePaused
       && !onlyToOwnDomain(conn.email as string, message.to, message.cc)
       && await sendingPaused(admin)) {
-    return { ok: false, error: PAUSED_MESSAGE }
+    if (!options.byHandOffTheRecord) return { ok: false, error: PAUSED_MESSAGE }
+    if (await onTheBook(admin, message.to, message.cc)) return { ok: false, error: PAUSED_ON_THE_BOOK_MESSAGE }
   }
 
   const signatureText = profile?.email_signature as string | null | undefined

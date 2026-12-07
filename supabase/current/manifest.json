@@ -1,7 +1,7 @@
 {
  "deployment": "staging",
  "project": "kvkajxpremantdkhmjvb",
- "taken": "2026-12-03",
+ "taken": "2026-12-07",
  "functions": [
   {
    "name": "account_charge_basis",
@@ -92,6 +92,11 @@
    "name": "accrue_interest_to",
    "args": "p_account uuid, p_as_at date, p_exclude_payment uuid",
    "md5": "b1b295db1effd7fe18f1ebb3c6145341"
+  },
+  {
+   "name": "address_on_the_book",
+   "args": "p_addresses text[]",
+   "md5": "7624c5102adef315986d63db7df7f908"
   },
   {
    "name": "all_capabilities",
@@ -642,6 +647,11 @@
    "name": "discard_import_batch",
    "args": "p_batch uuid",
    "md5": "a7c8ffd642cc1f60e46b4b81078fac01"
+  },
+  {
+   "name": "discard_import_batch_part",
+   "args": "p_batch uuid, p_limit integer",
+   "md5": "28c24e84bbde6ed3036dda9835f39255"
   },
   {
    "name": "dispose_excess_credit",
@@ -1369,6 +1379,11 @@
    "md5": "5474ab6a712df827816b0a5d66ff1e6c"
   },
   {
+   "name": "protect_sending_paused",
+   "args": "",
+   "md5": "3f4a02ece891104b02443e9785ddd413"
+  },
+  {
    "name": "protect_swordfish_import_run",
    "args": "",
    "md5": "d545bc1c85545cff5a1b7bf5344c72c7"
@@ -1752,6 +1767,11 @@
    "name": "set_payment_banking",
    "args": "p_kind text, p_id uuid, p_holder text, p_bank text, p_branch text, p_account text",
    "md5": "626b862bca729d2dda640205c6518169"
+  },
+  {
+   "name": "set_sending_paused",
+   "args": "p_paused boolean",
+   "md5": "49bab6d481a73a5f655b9dbcf85f77f3"
   },
   {
    "name": "set_swordfish_holding",

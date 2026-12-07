@@ -75,6 +75,7 @@ export function ComposeEmailModal({
   onSent,
   quotedLoading = false,
   quoteKind = 'forward',
+  offTheRecord = false,
   draftKey: draftKeyProp,
   forwardOf,
 }: {
@@ -249,6 +250,13 @@ export function ComposeEmailModal({
   draftKey?: string
   /** The message a forward is of, so its draft is told apart from a forward of another. */
   forwardOf?: string
+  /**
+   * THIS MESSAGE IS MATCHED TO NO RECORD (7 Dec). Only the mail screen says so, for its own new mail and for a
+   * reply to unfiled mail. While sending is paused it is what lets a letter to a supplier through -- and only
+   * if the server finds no recipient on the book (api/_lib/sendingPaused.ts). A box opened on an account, a
+   * client, a lead or a deal never passes it.
+   */
+  offTheRecord?: boolean
 }) {
   const { session, currentUser } = useAuth()
   /*
@@ -612,6 +620,7 @@ export function ComposeEmailModal({
             ? { attachments: files.map(({ filename, contentType, content }) => ({ filename, contentType, content })) }
             : {}),
           ...(inReplyTo ? { inReplyTo } : {}),
+          ...(offTheRecord ? { offTheRecord: true } : {}),
       })
       /*
        * THE WHOLE BODY, NOT JUST THE FILES.
