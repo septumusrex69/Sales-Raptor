@@ -70527,3 +70527,13 @@ $fn$;
 
 revoke execute on function public.address_on_the_book(text[]) from public, anon, authenticated;
 grant execute on function public.address_on_the_book(text[]) to service_role;
+
+
+-- ---------------------------------------------------------------------------------------------
+-- raptor h22: the letter to nobody on the book is taken out again
+--
+-- Stephan, 7 Dec, after it refused his reply three times: "remove all the code that you've built
+-- for this ... remove everything." The function above is dropped and nothing calls it; the pause
+-- of 4 Dec is as S24 built it.
+-- ---------------------------------------------------------------------------------------------
+drop function if exists public.address_on_the_book(text[]);

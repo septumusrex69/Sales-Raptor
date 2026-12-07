@@ -2215,7 +2215,6 @@ export function MailPage() {
 
       {composing && (
         <ComposeEmailModal
-          offTheRecord
           contextNote={'This goes out from your mailbox and lands on no record. To put a message on '
             + 'a debtor\u2019s file, send it from the account instead — that is what charges item 1(a) '
             + 'and files the copy.'}
@@ -2227,10 +2226,6 @@ export function MailPage() {
       {draftOpen && (
         <ComposeEmailModal
           draftKey={draftOpen.key}
-          /* ALWAYS, like new mail on this screen: carried on from here a draft lands on no record whatever box
-             it began in, and the server still looks every recipient up on the book. It was the draft's own
-             mark, and Stephan's reply -- kept before drafts had one -- was refused a third time. */
-          offTheRecord
           title={draftOpen.title}
           to={draftOpen.to}
           initialCc={draftOpen.cc || undefined}
@@ -2253,7 +2248,6 @@ export function MailPage() {
           forwardOf={forwarding.mail.id}
           title="Forward"
           initialSubject={forwardSubject(forwarding.mail.subject)}
-          offTheRecord
           forwardAttachments={{ mailId: forwarding.mail.id, names: forwarding.mail.attachmentNames }}
           /*
             THE MARKUP WHERE THERE IS ANY. With HTML the original rides underneath as itself --
@@ -2298,7 +2292,6 @@ export function MailPage() {
           /* THE ORIGINAL UNDERNEATH, EDITABLE, LIKE OUTLOOK (S22) -- see replyQuote above. The box above still starts
              empty: nothing is pasted into what somebody types, which is what the old "> " quoting got wrong. */
           quoteKind="reply"
-          offTheRecord={!replying.linkedAccountId && !replying.linkedTo}
           quotedHtml={replyQuote?.id === replying.id && !replyQuote.loading ? (replyQuote.html ?? undefined) : undefined}
           quotedLoading={replyQuote?.id === replying.id && replyQuote.loading}
           inReplyTo={replying.messageId}

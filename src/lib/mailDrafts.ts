@@ -22,9 +22,6 @@ export interface MailDraft {
   inReplyTo: string | null
   /** The forwarded original as edited, where it fits; a draft too large to keep keeps the words only. */
   quotedHtml: string | null
-  /** The box was on a message matched to no record (ComposeEmailModal's offTheRecord), so carrying on from the
-      Drafts list is the same message it was. Absent on drafts kept before 7 Dec, which reads as not. */
-  offTheRecord?: boolean
   savedAt: number
 }
 

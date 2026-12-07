@@ -27,13 +27,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return
   }
 
-  const { to, cc, subject, bodyHtml, inReplyTo, attachments: sent, calendarReply, mailbox, offTheRecord } = (req.body ?? {}) as {
-    /**
-     * The mail screen saying this message is matched to no record (S24's pause, narrowed 7 Dec). It asks for
-     * nothing by itself: while sending is paused, sendAsUser still looks every recipient up on the book, and
-     * that lookup is what decides. Every other caller of this route leaves it out and stays paused.
-     */
-    offTheRecord?: boolean
+  const { to, cc, subject, bodyHtml, inReplyTo, attachments: sent, calendarReply, mailbox } = (req.body ?? {}) as {
     to?: string; subject?: string; bodyHtml?: string
     /** 'central' sends from the firm's central mailbox instead of the caller's own; see centralMailboxFor. */
     mailbox?: 'own' | 'central'
@@ -108,7 +102,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   const result = await sendAsUser(admin, senderId, {
     to, subject, bodyHtml, cc, inReplyTo, calendarReply, attachments: files,
-  }, { byHandOffTheRecord: offTheRecord === true })
+  })
   if (!result.ok) {
     res.status(400).json({ error: result.error })
     return

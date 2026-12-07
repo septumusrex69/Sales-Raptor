@@ -10,15 +10,13 @@
  *      sendSms before Connect Mobile, the workflow runner before it claims a step, the marketing drain
  *      before it claims a row;
  *   3. the one exemption is the login code, and nothing else passes it;
- *   4. the database: set only through set_sending_paused, Administrator only, guarded by a trigger;
- *   5. the letter to nobody on the book (7 Dec): only the mail screen asks, only for a message matched to no
- *      record, and the database's answer is what decides -- failing closed.
+ *   4. the database: set only through set_sending_paused, Administrator only, guarded by a trigger.
  *
  * Source is read with comments stripped, because every one of these files explains the pause in prose
  * that names the very calls being looked for.
  */
 import { readFileSync } from 'node:fs'
-import { onlyToOwnDomain, onTheBook, recipientsOf, sendingPaused, PAUSED_MESSAGE, PAUSED_ON_THE_BOOK_MESSAGE } from '../../api/_lib/sendingPaused.ts'
+import { onlyToOwnDomain, sendingPaused, PAUSED_MESSAGE } from '../../api/_lib/sendingPaused.ts'
 
 let pass = 0
 const failures = []
@@ -116,74 +114,6 @@ const guard = lastFn('protect_sending_paused')
 ok('the guard keeps the stored value on any other write',
   /new\.sending_paused_at := old\.sending_paused_at/.test(guard) && /new\.sending_paused_by := old\.sending_paused_by/.test(guard))
 ok('the guard is a trigger on firm_settings', /create or replace trigger protect_sending_paused\s+before update on public\.firm_settings/.test(schema))
-
-/* ---------- 5. a letter to nobody on the book ---------- */
-
-check('recipients are read bare, lower-cased, from to and cc',
-  recipientsOf('Ryno <Ryno@Example.org>, b@example.org; ', 'c@example.org'), ['ryno@example.org', 'b@example.org', 'c@example.org'])
-const book = (answer) => { const seen = []; return { seen, rpc: async (fn, args) => { seen.push([fn, args]); return answer } } }
-const off = book({ data: false, error: null })
-check('nobody on the book: goes', await onTheBook(off, 'a@example.org', 'B <b@example.org>'), false)
-check('...and every recipient was asked about, the cc too',
-  off.seen, [['address_on_the_book', { p_addresses: ['a@example.org', 'b@example.org'] }]])
-check('somebody on the book: held', await onTheBook(book({ data: true, error: null }), 'a@example.org'), true)
-check('FAILS CLOSED: the database will not answer', await onTheBook(book({ data: null, error: { message: 'boom' } }), 'a@example.org'), true)
-check('FAILS CLOSED: an answer that is not a plain false', await onTheBook(book({ data: null, error: null }), 'a@example.org'), true)
-const never = book({ data: false, error: null })
-check('FAILS CLOSED: no recipient we can read', await onTheBook(never, ' , '), true)
-check('...without asking the database at all', never.seen.length, 0)
-ok('the refusal says who is still held', /client, a debtor or a\s+prospect/.test(PAUSED_ON_THE_BOOK_MESSAGE.replace(/\s+/g, ' ')))
-
-const pausedAt = sendAsUser.indexOf('await sendingPaused(admin)')
-const pausedIf = sendAsUser.slice(pausedAt, sendAsUser.indexOf('const signatureText'))
-ok('sendAsUser: without the mail screen asking, a paused send is refused outright',
-  /if \(!options\.byHandOffTheRecord\) return \{ ok: false, error: PAUSED_MESSAGE \}/.test(pausedIf))
-ok('sendAsUser: and with it, the book decides',
-  /if \(await onTheBook\(admin, message\.to, message\.cc\)\) return \{ ok: false, error: PAUSED_ON_THE_BOOK_MESSAGE \}/.test(pausedIf))
-ok('sendAsUser: the outright refusal comes first',
-  pausedIf.indexOf('!options.byHandOffTheRecord') >= 0 && pausedIf.indexOf('!options.byHandOffTheRecord') < pausedIf.indexOf('onTheBook('))
-
-/* Exactly one caller may ask, and only on the browser's explicit true. */
-const { readdirSync, statSync } = await import('node:fs')
-const walk = (d) => readdirSync(d).flatMap((f) => { const q = `${d}/${f}`; return statSync(q).isDirectory() ? walk(q) : [q] })
-const apiRoot = new URL('../../api', import.meta.url).pathname
-const askers = walk(apiRoot).filter((f) => f.endsWith('.ts') && !f.endsWith('sendAsUser.ts'))
-  .filter((f) => code(readFileSync(f, 'utf8')).includes('byHandOffTheRecord')).map((f) => f.slice(apiRoot.length))
-check('only the mail screen\'s handler asks for it', askers, ['/_lib/email/send.ts'])
-ok('...and only on an explicit true from the browser',
-  /\{ byHandOffTheRecord: offTheRecord === true \}/.test(code(read('../../api/_lib/email/send.ts'))))
-
-const srcRoot = new URL('../../src', import.meta.url).pathname
-const sayers = walk(srcRoot).filter((f) => f.endsWith('.tsx') && !f.endsWith('ComposeEmailModal.tsx'))
-  .filter((f) => /\boffTheRecord\b/.test(code(readFileSync(f, 'utf8')))).map((f) => f.slice(srcRoot.length))
-check('only the mail screen says a message is off the record', sayers, ['/pages/mail/MailPage.tsx'])
-const mail = code(read('../../src/pages/mail/MailPage.tsx'))
-ok('a reply says so only when the mail is matched to nothing',
-  /offTheRecord=\{!replying\.linkedAccountId && !replying\.linkedTo\}/.test(mail))
-ok('a draft carried on from the Drafts list says so, whenever it was kept',
-  /draftKey=\{draftOpen\.key\}\s+offTheRecord\s/.test(mail))
-/* Stephan, 7 Dec: "Refresh is not working" -- the reply he reopened after refreshing came back from the Drafts
-   list, which did not carry the mark, so it was refused exactly as before. */
-ok('the composer keeps the mark on the draft', /\.\.\.\(offTheRecord \? \{ offTheRecord: true \} : \{\}\) \}\)/.test(code(read('../../src/components/ComposeEmailModal.tsx'))))
-check('and it is said in four places: new mail, a forward, that reply, and a draft of one of them',
-  (mail.match(/\boffTheRecord\b/g) ?? []).length, 4)
-
-const bookFn = (() => {
-  const at = schema.lastIndexOf('create or replace function public.address_on_the_book(')
-  return at < 0 ? '' : schema.slice(at, schema.indexOf('$fn$;', at))
-})()
-ok('address_on_the_book is in schema.sql', bookFn.length > 0)
-for (const [what, re] of [
-  ["a debtor's captured address", /account_contacts c on c\.kind = 'email'/],
-  ['a client', /join companies k on/], ["a client's people", /join contacts p on/],
-  ['a portal user', /join client_portal_users u on/], ['a prospect', /join leads l on/],
-  ["a debtor's practitioner", /practitioner_email/], ['a signer', /signer_email/], ['a campaign address', /join marketing_sends m on/],
-]) ok(`the book knows ${what}`, re.test(bookFn))
-ok('an empty list is on the book', /not exists \(select 1 from a\)/.test(bookFn))
-ok('anything that is not one address is on the book', /addr !~ '\^\[\^@/.test(bookFn))
-ok('a login cannot ask it; the server can',
-  /revoke execute on function public\.address_on_the_book\(text\[\]\) from public, anon, authenticated;/.test(schema)
-  && /grant execute on function public\.address_on_the_book\(text\[\]\) to service_role;/.test(schema))
 
 if (failures.length) {
   console.error(failures.join('\n'))

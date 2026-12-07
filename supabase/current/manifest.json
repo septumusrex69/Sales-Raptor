@@ -94,11 +94,6 @@
    "md5": "b1b295db1effd7fe18f1ebb3c6145341"
   },
   {
-   "name": "address_on_the_book",
-   "args": "p_addresses text[]",
-   "md5": "7624c5102adef315986d63db7df7f908"
-  },
-  {
    "name": "all_capabilities",
    "args": "",
    "md5": "939816fa3c599afa2106276b2d9d2787"

@@ -48,25 +48,15 @@ Excel read whole (xlsxStream) -> one inch mark swallowing the file (quotes only 
 discard with it (indexes, parts) -> a repeated payment id refused by the database (settled in the plan). **What ended
 the guessing was the crash box** (`importBreadcrumb.ts`): ask for it first next time.
 
-## THE PAUSE LETS A LETTER TO NOBODY ON THE BOOK THROUGH (Raptor · Handover 22, Stephan, 7 Dec; branch `claude/inspiring-fermat-n9dlew`, on the preview branch, STAGING ONLY)
+## A PAUSE EXCEPTION WAS BUILT AND TAKEN OUT AGAIN THE SAME DAY (Raptor · Handover 22, Stephan, 7 Dec)
 
-Stephan was stopped replying to a supplier by the pause below ("I'm trying to send an email. What the hell is going on
-here?") and, offered the narrowing, said "Yes, build it on the test site."
-
-- **What goes now, while paused:** an email a person writes on the MAIL SCREEN -- new mail, or a reply to mail matched to
-  no record -- where no recipient is an address Raptor holds as a contact detail of a debtor, a debtor's practitioner, a
-  client, a client's people, a portal user, a signer, a lead or a campaign address. Everything else is as it was:
-  workflows, campaigns, portals, letters, remittance mail, SMS, and every box opened on a record never ask.
-- **Where:** `address_on_the_book(text[])` (migration `h22_a_letter_to_nobody_on_the_book`, staging only, service role
-  only) is the control; `onTheBook` in `api/_lib/sendingPaused.ts` fails closed; `sendAsUser` takes
-  `byHandOffTheRecord`, passed only by `api/_lib/email/send.ts` on the browser's explicit `offTheRecord: true`, which
-  only `MailPage` sets. `check-sending-paused` part 5 holds all of it (67 checks, each guard break-tested).
-- **Deliberately not asked: mail already filed on a record.** It was, and the supplier's own address failed on it,
-  because mail from it had been filed on a staging test account. The gap this leaves, which Stephan was told: a NEW
-  message typed on the mail screen to a debtor whose address was never captured as a contact detail goes out.
-- **Production has no pause at all** (no `sending_paused_at` column there on 7 Dec). `sendingPaused` fails closed, so
-  the pause's code must not reach Main before its migrations do -- or every email on the live site is refused.
-- The spelling box in his screenshot was not a fault: it reads only the subject and what was typed.
+Stephan was stopped replying to a supplier (a Gmail address) by the pause below. An exception was built on staging --
+mail written on the mail screen to an address not on the book -- and it refused his reply three times (the reply kept
+coming back from a draft that did not carry the mark). He then said: "remove all the code that you've built for this
+... remove everything." It is all out: the code is reverted, `address_on_the_book` is dropped on staging (schema.sql
+keeps both the create and the drop, being the log). **The pause itself is untouched and still on, on staging.**
+Do not rebuild the exception without his word. Production has no pause at all (no `sending_paused_at` column on 7 Dec),
+and `sendingPaused` fails closed, so the pause's code must not reach Main before its migrations do.
 
 ## Raptor · Handover 23, the detail -- SENDING PAUSED, AND THE IMPORT SURVIVES THE REAL BOOK (4 Dec, S24 "Rinda Test 6", branch `claude/relaxed-bell-k1louz`, on the preview branch)
 
