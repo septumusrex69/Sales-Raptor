@@ -2227,6 +2227,7 @@ export function MailPage() {
       {draftOpen && (
         <ComposeEmailModal
           draftKey={draftOpen.key}
+          offTheRecord={draftOpen.offTheRecord === true}
           title={draftOpen.title}
           to={draftOpen.to}
           initialCc={draftOpen.cc || undefined}
@@ -2247,6 +2248,7 @@ export function MailPage() {
       {forwarding && (
         <ComposeEmailModal
           forwardOf={forwarding.mail.id}
+          offTheRecord
           title="Forward"
           initialSubject={forwardSubject(forwarding.mail.subject)}
           forwardAttachments={{ mailId: forwarding.mail.id, names: forwarding.mail.attachmentNames }}

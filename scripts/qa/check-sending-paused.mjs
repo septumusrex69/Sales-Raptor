@@ -160,7 +160,13 @@ check('only the mail screen says a message is off the record', sayers, ['/pages/
 const mail = code(read('../../src/pages/mail/MailPage.tsx'))
 ok('a reply says so only when the mail is matched to nothing',
   /offTheRecord=\{!replying\.linkedAccountId && !replying\.linkedTo\}/.test(mail))
-check('and it is said in two places: new mail, and that reply', (mail.match(/\boffTheRecord\b/g) ?? []).length, 2)
+ok('a draft carried on from the Drafts list says only what it said when it was kept',
+  /offTheRecord=\{draftOpen\.offTheRecord === true\}/.test(mail))
+/* Stephan, 7 Dec: "Refresh is not working" -- the reply he reopened after refreshing came back from the Drafts
+   list, which did not carry the mark, so it was refused exactly as before. */
+ok('the composer keeps the mark on the draft', /\.\.\.\(offTheRecord \? \{ offTheRecord: true \} : \{\}\) \}\)/.test(code(read('../../src/components/ComposeEmailModal.tsx'))))
+check('and it is said in four places: new mail, a forward, that reply, and a draft of one of them',
+  (mail.match(/\boffTheRecord\b/g) ?? []).length, 5)
 
 const bookFn = (() => {
   const at = schema.lastIndexOf('create or replace function public.address_on_the_book(')

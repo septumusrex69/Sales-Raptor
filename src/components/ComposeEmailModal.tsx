@@ -414,7 +414,8 @@ export function ComposeEmailModal({
     const t = setTimeout(() => {
       if (!body.trim() && subject.trim() === (initialSubject ?? '').trim()) { dropDraft(draftKey); return }
       saveDraft({ key: draftKey, title: title ?? (forwardOf ? 'Forward' : inReplyTo ? `Reply to ${address}` : 'New Email'),
-        to: address, cc, subject, body, inReplyTo: inReplyTo ?? null, quotedHtml: quotedHtml ? (quoteRef.current?.innerHTML ?? quotedHtml) : null })
+        to: address, cc, subject, body, inReplyTo: inReplyTo ?? null, quotedHtml: quotedHtml ? (quoteRef.current?.innerHTML ?? quotedHtml) : null,
+        ...(offTheRecord ? { offTheRecord: true } : {}) })
     }, 700)
     return () => clearTimeout(t)
   // eslint-disable-next-line react-hooks/exhaustive-deps
