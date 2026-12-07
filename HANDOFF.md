@@ -15,6 +15,14 @@ Prime Medical Casualty Group (and its two branches) and Bernard Tjallinks -- **7
 (R4 500 762.01, all Swordfish's under the clean break at 10 Dec 2026), 471 241 actions, 76 102 interest lines.** The
 database agrees with the plan on every count. Stephan is checking it against Swordfish now.
 
+**7 DEC: STEPHAN HAD THAT IMPORT TAKEN OUT AGAIN AND SENDING SWITCHED BACK ON.** "remove the data again from the
+staging and please remove the block on the sending out emails and sms's ... only leave this Lord Farquad Test ... its
+only the data i pulled in". Run 1179e228 (7 178 accounts and everything under them, 181 batches) was removed by SQL and
+its record reads discarded; staging holds one account again (LFT0001) and the six hand-made clients, none removed.
+**Sending is NOT paused on staging any more** (`sending_paused_at` null). Deleting took ~26 ms an account (fee
+triggers), so the app's own discard at 200 a part runs near its 8 s and relies on halving -- worth a look before
+the big import. The two questions below were never answered; they will come up again on the next import.
+
 **What Stephan is checking, and has not yet answered:**
 1. **103 payment lines share a "Payment Unique ID" with a different line** (short ids, e.g. 99073; other account, date
    or amount). All were imported as payments, the later ones without the id. Probably one Swordfish payment split
@@ -32,7 +40,7 @@ database agrees with the plan on every count. Stephan is checking it against Swo
   `import_at_scale` (both in `schema.sql`). Without the second, the import times out at about 5 500 accounts.
 - **`supabase/current/` IS BEHIND**: `set_sending_paused`, `protect_sending_paused`, `discard_import_batch_part` have
   no snapshot (the script got 403 from the Management API in this session). Run `scripts/db-snapshot/snapshot.sh`.
-- **SENDING IS STILL PAUSED ON STAGING** (since 4 Dec 08:38 UTC). Resume only on Stephan's word.
+- Sending was paused on staging 4-7 Dec and is on again (above). Pause it again before the next test import.
 - The retry paths in `importWrite.ts` are held by check-import-write with made-up failures; the real run needed none
   that we know of. A dropped connection mid-import has not been seen for real.
 - An `.xlsx` actions export keeps every column until the sheet is read (only the CSV path slims as it goes). Excel
