@@ -144,9 +144,7 @@ async function send(
   let from: string | null = null
   let lastError = 'No Administrator has a mailbox connected to send it from.'
   for (const senderId of order) {
-    const sent = await sendAsUser(admin, senderId, { to, subject: mail.subject, bodyHtml: mail.html },
-      /* A staff member's own way in: never paused (sendingPaused.ts). */
-      { evenWhilePaused: true })
+    const sent = await sendAsUser(admin, senderId, { to, subject: mail.subject, bodyHtml: mail.html })
     if (sent.ok) { from = sent.from; break }
     lastError = sent.error
   }

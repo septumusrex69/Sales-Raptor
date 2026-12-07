@@ -4,7 +4,6 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { decrypt } from '../crypto.js'
 import { openSentAppender } from '../emailSync.js'
 import { SIGNATURE_CID, composeBody, fetchSignatureImage, signatureHtml } from '../signature.js'
-import { PAUSED_MESSAGE, onlyToOwnDomain, sendingPaused } from '../sendingPaused.js'
 
 /**
  * SEND ONE EMAIL THROUGH ONE PERSON'S CONNECTED MAILBOX.
@@ -45,8 +44,6 @@ export type SendResult =
 
 export async function sendAsUser(
   admin: SupabaseClient, userId: string, message: OutgoingEmail,
-  /* Only the login code passes this: a staff member's own way into the app (sendingPaused.ts). */
-  options: { evenWhilePaused?: boolean } = {},
 ): Promise<SendResult> {
   /*
    * ALL THREE LOOKUPS AT ONCE. They are independent round trips to the same database, and run one
@@ -64,14 +61,6 @@ export async function sendAsUser(
   ])
   if (!conn) {
     return { ok: false, error: 'Connect your email account in Settings before sending email.' }
-  }
-
-  /* SENDING PAUSED (sendingPaused.ts): refused before anything is built, so nothing is filed, charged or
-     put on a Sent list. A message to the firm's own people still goes, so a template can be tried out. */
-  if (!options.evenWhilePaused
-      && !onlyToOwnDomain(conn.email as string, message.to, message.cc)
-      && await sendingPaused(admin)) {
-    return { ok: false, error: PAUSED_MESSAGE }
   }
 
   const signatureText = profile?.email_signature as string | null | undefined

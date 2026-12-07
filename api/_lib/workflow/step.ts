@@ -36,7 +36,6 @@ import {
 } from '../../../src/lib/disputeWindow.js'
 import { repaymentPlan, settlementLadder } from '../../../src/lib/repaymentPlan.js'
 import { repaymentLetter, repaymentLetterRefusal } from '../../../src/lib/repaymentLetter.js'
-import { sendingPaused } from '../sendingPaused.js'
 
 /** The workflows whose sends are never charged, by what starts them. See planSend.paidUp. */
 /** How long a claim on a step stands. Longer than a function can live (300 s), so only a dead pass outlasts it. */
@@ -559,20 +558,6 @@ export async function runOneStep(
   /* A STAGING CLOCK JUMP: it would have gone today, and it does not. Recorded, not sent. */
   if (options.skipSends) {
     const note = 'Skipped (staging clock jump): it fell due on a day the clock jumped over, so it was not sent.'
-    await admin.from('workflow_run_steps').update({ state: 'skipped', note }).eq('id', step.id)
-    return { result: 'skipped', note }
-  }
-
-  /*
-   * SENDING PAUSED (sendingPaused.ts; Stephan, 4 Dec, while the book is brought over). Recorded exactly as a
-   * clock jump records one -- 'skipped', no message, no fee -- and NOT left pending: a step left waiting would
-   * go the morning sending resumes, weeks late, quoting dates and notice periods that ran while nothing was
-   * sent. That is the reason the firm restarts a sequence rather than resuming one (CLAUDE.md, tracing).
-   * Asked here and not left to sendAsUser/sendSms, whose refusal would hold the step and notify the
-   * collector every morning about a pause the firm chose.
-   */
-  if (await sendingPaused(admin)) {
-    const note = 'Skipped (sending paused): it fell due while sending to clients and debtors was paused, so it was not sent.'
     await admin.from('workflow_run_steps').update({ state: 'skipped', note }).eq('id', step.id)
     return { result: 'skipped', note }
   }

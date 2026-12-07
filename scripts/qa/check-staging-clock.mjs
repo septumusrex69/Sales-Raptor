@@ -75,6 +75,11 @@ no('...and nobody writes it through a policy', /create policy \w+ on public\.sta
 /* ---------- 2. every business function reads the clock ---------- */
 
 const names = new Set([...sql.matchAll(/create or replace function public\.(\w+)\(/gi)].map((m) => m[1].toLowerCase()))
+/* A function a LATER migration dropped is not in the database (set_sending_paused, 7 Dec), and the log still
+   carries its definition. Only a drop after the last definition counts: dropped and recreated is live. */
+for (const [whole, n] of sql.matchAll(/drop function if exists public\.(\w+)\(/gi)) {
+  if (sql.lastIndexOf(whole) > sql.lastIndexOf(`create or replace function public.${n}(`)) names.delete(n.toLowerCase())
+}
 const stillReal = []
 for (const n of names) {
   const { head, body } = lastFn(n)
@@ -128,10 +133,6 @@ check('only the named audit and real-world functions read the real clock', still
      housekeeping, like touch_mail_pictures; staging's clock moved on must not empty them early. */
   'purge_closed_request_files',
   'raptor_clock', 'raptor_now', 'raptor_today',
-  /* set_sending_paused (S24 · Raptor H22): the moment somebody paused sending -- when a person pressed a switch,
-     shown on the banner beside the real time. Not a business date: a staging clock in July must not make the
-     banner say the firm paused sending in July. */
-  'set_sending_paused',
   'set_trust_opening_balance',
   /* signing_accept (S9): the moment the debtor accepted, a real-world stamp like signing_sign's. */
   'signing_accept', 'signing_document',

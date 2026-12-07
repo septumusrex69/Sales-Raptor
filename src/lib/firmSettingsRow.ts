@@ -35,7 +35,6 @@ export const COLUMNS = 'firm_name, registration_number, vat_number, council_numb
   + 'signatory_name, signatory_title, '
   + 'email_font, email_size_pt, vat_rate, time_zone, finance_cutover_at, parked_credit_months, '
   + 'payover_lag_months, payouts_statement_only, trust_opening_balance, trust_opening_date, '
-  + 'sending_paused_at, sending_paused_by, '
   + 'updated_at'
 
 export interface Row {
@@ -73,8 +72,6 @@ export interface Row {
   trust_opening_balance: number | string | null
   trust_opening_date: string | null
   finance_cutover_at: string | null
-  sending_paused_at: string | null
-  sending_paused_by: string | null
   updated_at: string
 }
 
@@ -185,13 +182,6 @@ export interface FirmSettings {
    * on it, not a field somebody edits between two other fields on a settings page.
    */
   financeCutoverAt: string | null
-  /**
-   * SENDING PAUSED SINCE, and by whom (Stephan, 4 Dec: "for now ... it doesn't send out any emails and
-   * messages as we are testing bringing the book over"). Null is sending. Read here; set only through
-   * `set_sending_paused` (Settings → Data Import), which a trigger enforces.
-   */
-  sendingPausedAt: string | null
-  sendingPausedBy: string | null
   updatedAt: string
 }
 
@@ -240,8 +230,6 @@ export const FIRM_UNSET: FirmSettings = {
   trustOpeningDate: null,
   /* Off. An engine that switched itself on across the whole book would not be undoable. */
   financeCutoverAt: null,
-  sendingPausedAt: null,
-  sendingPausedBy: null,
   updatedAt: '',
 }
 
@@ -289,8 +277,6 @@ export function toSettings(r: Row): FirmSettings {
     trustOpeningBalance: r.trust_opening_balance === null ? null : Number(r.trust_opening_balance),
     trustOpeningDate: r.trust_opening_date ?? null,
     financeCutoverAt: r.finance_cutover_at ?? null,
-    sendingPausedAt: r.sending_paused_at ?? null,
-    sendingPausedBy: r.sending_paused_by ?? null,
     updatedAt: r.updated_at,
   }
 }

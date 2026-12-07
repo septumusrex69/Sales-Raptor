@@ -1374,11 +1374,6 @@
    "md5": "5474ab6a712df827816b0a5d66ff1e6c"
   },
   {
-   "name": "protect_sending_paused",
-   "args": "",
-   "md5": "3f4a02ece891104b02443e9785ddd413"
-  },
-  {
    "name": "protect_swordfish_import_run",
    "args": "",
    "md5": "d545bc1c85545cff5a1b7bf5344c72c7"
@@ -1762,11 +1757,6 @@
    "name": "set_payment_banking",
    "args": "p_kind text, p_id uuid, p_holder text, p_bank text, p_branch text, p_account text",
    "md5": "626b862bca729d2dda640205c6518169"
-  },
-  {
-   "name": "set_sending_paused",
-   "args": "p_paused boolean",
-   "md5": "49bab6d481a73a5f655b9dbcf85f77f3"
   },
   {
    "name": "set_swordfish_holding",

@@ -21,7 +21,12 @@ only the data i pulled in". Run 1179e228 (7 178 accounts and everything under th
 its record reads discarded. Then, on his word ("remove the clients as well except Lord..."), the five other clients
 (Prime Medical and its two branches, Bernard Tjallinks, Growthpoint) with their 8 tasks and 4 activities. **Staging
 holds one client (Lord Farquad Test) and one account (LFT0001).** The Rinda Test 5 section's clients are gone.
-**Sending is NOT paused on staging any more** (`sending_paused_at` null). Deleting took ~26 ms an account (fee
+**THE SENDING PAUSE IS GONE ALTOGETHER (Stephan, 7 Dec: "Please remove it").** Not switched off -- removed: the bar, the
+card on Settings → Data Import, `sendingPaused.ts` on both sides, the guards in sendAsUser / connectMobile / workflow
+step / marketing, check-sending-paused, and on staging the columns, `set_sending_paused` and its trigger (migration
+`remove_sending_pause`, mirrored). Everything below that describes the pause is history. **There is now no switch to
+stop messages during a test import** -- workflows on imported accounts will send; say so before the next one.
+check-firm-settings and check-staging-clock now skip a column / function the log later drops. Deleting took ~26 ms an account (fee
 triggers), so the app's own discard at 200 a part runs near its 8 s and relies on halving -- worth a look before
 the big import. The two questions below were never answered; they will come up again on the next import.
 
@@ -38,11 +43,10 @@ the big import. The two questions below were never answered; they will come up a
   did not finish in five minutes; these two clients were ~470 000. Offered to Stephan and NOT yet asked for:
   **automatic grouping** -- pick the files once, Raptor works through the clients in groups, each group its own run
   (own `import_batch_id`, own discard), stoppable and resumable. Build it only on his word.
-- **PRODUCTION HAS NONE OF TODAY'S DATABASE CHANGES.** Before any import there: migrations `sending_paused` and
-  `import_at_scale` (both in `schema.sql`). Without the second, the import times out at about 5 500 accounts.
-- **`supabase/current/` IS BEHIND**: `set_sending_paused`, `protect_sending_paused`, `discard_import_batch_part` have
-  no snapshot (the script got 403 from the Management API in this session). Run `scripts/db-snapshot/snapshot.sh`.
-- Sending was paused on staging 4-7 Dec and is on again (above). Pause it again before the next test import.
+- **PRODUCTION HAS NONE OF TODAY'S DATABASE CHANGES.** Before any import there: migration `import_at_scale` (in `schema.sql`; `sending_paused` is no longer needed -- removed). Without it, the import times out at about 5 500 accounts.
+- **`supabase/current/` MAY BE BEHIND** for `discard_import_batch_part` (the two pause functions were taken out of it
+  by hand on 7 Dec) (the script got 403 from the Management API in this session). Run `scripts/db-snapshot/snapshot.sh`.
+- Sending was paused on staging 4-7 Dec; the pause no longer exists (above).
 - The retry paths in `importWrite.ts` are held by check-import-write with made-up failures; the real run needed none
   that we know of. A dropped connection mid-import has not been seen for real.
 - An `.xlsx` actions export keeps every column until the sheet is read (only the CSV path slims as it goes). Excel

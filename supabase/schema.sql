@@ -70537,3 +70537,16 @@ grant execute on function public.address_on_the_book(text[]) to service_role;
 -- of 4 Dec is as S24 built it.
 -- ---------------------------------------------------------------------------------------------
 drop function if exists public.address_on_the_book(text[]);
+
+-- ════════════════════════════════════════════════════════════════════════════════════════════════
+-- remove_sending_pause (S24 · Raptor H22, 7 Dec). Stephan, once the test import was taken back out:
+-- "Can we change the sending of emails and sms's back to how it was before we placed a pause on it",
+-- then, offered the switch itself gone: "Please remove it." The pause was switched off first, so
+-- nothing was waiting on it; the columns, the function that set them and the trigger that guarded
+-- them all go. Production never had any of it.
+-- ════════════════════════════════════════════════════════════════════════════════════════════════
+drop trigger if exists protect_sending_paused on public.firm_settings;
+drop function if exists public.set_sending_paused(boolean);
+drop function if exists public.protect_sending_paused();
+alter table public.firm_settings drop column if exists sending_paused_at;
+alter table public.firm_settings drop column if exists sending_paused_by;

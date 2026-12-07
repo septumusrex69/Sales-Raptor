@@ -249,7 +249,7 @@ function fakeAdmin(db) {
       in: (c, v) => { q.filters.push(['in', c, v]); return b },
       insert: (rows) => { if (table === 'activities') log.activities.push(...rows); return Promise.resolve({ error: null }) },
       update: () => b, upsert: () => Promise.resolve({ error: null }),
-      maybeSingle: () => Promise.resolve({ data: table === 'marketing_campaigns' ? db.campaign : table === 'firm_settings' ? { firm_name: 'Bredell Ferreira', sending_paused_at: db.pausedAt ?? null } : null }),
+      maybeSingle: () => Promise.resolve({ data: table === 'marketing_campaigns' ? db.campaign : table === 'firm_settings' ? { firm_name: 'Bredell Ferreira' } : null }),
       then: (res) => res(table === 'marketing_preferences'
         ? { data: db.prefs.filter((p) => (q.filters.find((f) => f[0] === 'in')?.[2] ?? []).includes(p.email)) }
         : table === 'marketing_sends' ? { count: db.queue.length }
@@ -319,18 +319,6 @@ const campaign = { id: 'c', name: 'n', subject: 'October', preheader: '', body: 
   } })
   check('a refused batch is retried one by one', admin.log.records.map((r) => [r.id, r.state]), [['s1', 'sent'], ['s2', 'failed']])
   check('...and nothing is stopped for it', report.stoppedFor, null)
-}
-{
-  /* SENDING PAUSED (Stephan, 4 Dec, while the book is brought over): nothing is claimed, nothing goes,
-     every row stays queued for when sending resumes, and the report says why. */
-  const db = { campaign, queue: [row(1, 'a@x.co'), row(2, 'b@x.co')], prefs: [], pausedAt: '2026-12-04T08:00:00Z' }
-  const admin = fakeAdmin(db)
-  let called = false
-  const report = await S.drainMarketing(admin, { budgetMs: 3000, host: 'raptor.test', fetchImpl: async () => { called = true; return { ok: true, status: 200, json: async () => ({}) } } })
-  check('paused: Resend is never called', called, false)
-  check('...no row is claimed, so both are still queued', db.queue.length, 2)
-  check('...nothing recorded as sent or failed', admin.log.records.length, 0)
-  ok('...and the report says sending is paused', /paused/.test(report.stoppedFor ?? ''))
 }
 {
   /* Rate-limited: nothing is lost, it goes back in the queue and the drain stops. */

@@ -71,6 +71,15 @@ for (const [, col] of schema.matchAll(
   /alter table public\.firm_settings\s+add column if not exists ([a-z_]+)/g)) {
   columns.add(col)
 }
+/* ...and a THIRD: a column a later migration dropped (the sending pause, 7 Dec). The log still carries its
+   `add column`, so without this the five lists would be held to a column the table no longer has. Only a
+   drop AFTER the last add counts -- a column dropped and added back is a column. */
+for (const [whole, col] of schema.matchAll(
+  /alter table public\.firm_settings\s+drop column if exists ([a-z_]+)/g)) {
+  const dropAt = schema.lastIndexOf(whole)
+  const addAt = schema.lastIndexOf(`add column if not exists ${col} `)
+  if (dropAt > addAt) columns.delete(col)
+}
 ok(`the table's columns were found (${columns.size})`, columns.size >= 20)
 
 /*
