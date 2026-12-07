@@ -37,6 +37,11 @@ against a large book (staging has one run); production has none of it. Staging's
 Also: an old `--` comment in schema.sql contained `/api/workflow/*`, which made every comment-stripping check swallow
 whatever followed up to the next `*/`; reworded.
 
+**CLIENTS RECREATED ON STAGING, EMPTY (Stephan, 7 Dec, for a second test import):** Prime Medical Casualty Group (no
+code, parent), its branches Pretoria East (PMC) and Springs (PMS), and Bernard Tjallinks (NO CODE -- it had none before
+and took no accounts; it needs one before an account can open on it). Name, code and parent only, owner Stephan;
+commission, bank, contacts and mandate were not recorded before the delete and are blank.
+
 **THE SENDING PAUSE IS GONE ALTOGETHER (Stephan, 7 Dec: "Please remove it").** Not switched off -- removed: the bar, the
 card on Settings → Data Import, `sendingPaused.ts` on both sides, the guards in sendAsUser / connectMobile / workflow
 step / marketing, check-sending-paused, and on staging the columns, `set_sending_paused` and its trigger (migration
