@@ -166,6 +166,65 @@ export async function redateResumedRuns(
   return out
 }
 
+/**
+ * THE SAME RE-DATING, FOR THE RUNS A FIRM-WIDE PAUSE HELD, A PAGE AT A TIME (firmPause.ts).
+ *
+ * redateResumedRuns reads two hundred runs and stops, which is right for a morning and wrong for the day
+ * every run in the book resumes at once. This walks them all in id order behind a cursor, and writes one
+ * UPDATE per new date rather than one per step -- a book is a hundred and sixty thousand steps.
+ * THE SAME ARITHMETIC, deliberately: movedOn(landsOn(start, day), heldDays(every hold)). So the morning's
+ * pass, reaching one of these runs later, finds every date already where it would put it.
+ */
+export async function redateRunsPage(
+  admin: SupabaseClient, pauseId: string, after: string | null, limit: number,
+): Promise<{ runs: number; moved: number; lastId: string | null }> {
+  let query = admin
+    .from('workflow_run_holds')
+    .select(`run_id, workflow_runs!inner(id, started_on, state,
+      workflow_versions!inner(day_unit),
+      workflow_run_holds(started_on, ended_on),
+      workflow_run_steps(id, due_on, state, workflow_nodes!inner(day, anchor)))`)
+    .eq('cause_id', pauseId)
+    .order('run_id', { ascending: true })
+    .limit(limit)
+  if (after) query = query.gt('run_id', after)
+  const { data, error } = await query
+  if (error) throw new Error(error.message)
+
+  const byDate = new Map<string, string[]>()
+  /* eslint-disable @typescript-eslint/no-explicit-any -- rows arrive as untyped JSON. */
+  const rows = (data ?? []) as any[]
+  for (const row of rows) {
+    const run = row.workflow_runs
+    /* A run something else is still holding moves when THAT lets go: the morning's pass does it then. */
+    if (run.state !== 'running') continue
+    const unit = (run.workflow_versions?.day_unit ?? 'calendar') as DayUnit
+    const lost = heldDays((run.workflow_run_holds ?? [])
+      .map((h: any) => ({ startedOn: h.started_on, endedOn: h.ended_on ?? null })), unit)
+    if (lost <= 0) continue
+    for (const step of (run.workflow_run_steps ?? []) as any[]) {
+      if (step.state !== 'pending' && step.state !== 'held') continue
+      if (step.workflow_nodes?.anchor === 'instalment') continue
+      const should = movedOn(landsOnFor(run.started_on, step.workflow_nodes?.day ?? 0, unit), lost, unit)
+      if (should === step.due_on) continue
+      const list = byDate.get(should)
+      if (list) list.push(step.id)
+      else byDate.set(should, [step.id])
+    }
+  }
+  /* eslint-enable @typescript-eslint/no-explicit-any */
+  let moved = 0
+  for (const [dueOn, ids] of byDate) {
+    for (let i = 0; i < ids.length; i += 150) {
+      const part = ids.slice(i, i + 150)
+      const { error: bad } = await admin.from('workflow_run_steps').update({ due_on: dueOn }).in('id', part)
+      if (bad) throw new Error(bad.message)
+      moved += part.length
+    }
+  }
+  return { runs: rows.length, moved, lastId: rows.length ? rows[rows.length - 1].run_id as string : null }
+}
+
 /* Named apart so the import stays honest about which module owns the day-number calendar. */
 function landsOnFor(from: string, day: number, unit: DayUnit): string {
   return landsOn(from, day, unit)

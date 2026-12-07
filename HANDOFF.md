@@ -21,11 +21,26 @@ only the data i pulled in". Run 1179e228 (7 178 accounts and everything under th
 its record reads discarded. Then, on his word ("remove the clients as well except Lord..."), the five other clients
 (Prime Medical and its two branches, Bernard Tjallinks, Growthpoint) with their 8 tasks and 4 activities. **Staging
 holds one client (Lord Farquad Test) and one account (LFT0001).** The Rinda Test 5 section's clients are gone.
+**EVERY WORKFLOW CAN BE PAUSED FOR THE WHOLE FIRM, AND ON STAGING IT IS (Stephan, 7 Dec: "Can you pause the workflows
+for me", asked which: "All workflows, everywhere").** This replaces the sending pause below and is narrower on purpose:
+only WORKFLOWS stop (the sweep picks no step; Send it now, Start and the test clock answer 423); what a person sends --
+email box, SMS box, own mail, campaigns, login codes -- never asks. Table `workflow_pauses` (a row with `resumed_at`
+null is the pause), `set_workflows_paused(boolean)` (Administrator), migration `workflows_firm_pause`. Switch: Library →
+Workflows (Administrators); amber bar on every page. **Resume is two halves**: the function closes the pause, writes each
+live run a CLOSED hold (cause `firm_pause`) and skips instalment reminders whose date passed; then the browser calls
+`/api/workflow/resume` (`firmPause.ts`, `redateRunsPage`) page by page to move the remaining steps on by the days lost,
+and only the last page stamps `resumed_at` -- until then still paused, so a closed tab is safe (press Resume again).
+`heldDays` now counts overlapping holds ONCE (it summed them; a promise hold inside a firm pause would have doubled).
+A missing table is NOT a pause (production has no table yet); any other read error is. Check: check-workflow-pause.
+NOT DONE: `supabase/current/` has no snapshot of `set_workflows_paused` (run snapshot.sh); the resume route was not run
+against a large book (staging has one run); production has none of it. Staging's clock read 2 Dec when this was built.
+Also: an old `--` comment in schema.sql contained `/api/workflow/*`, which made every comment-stripping check swallow
+whatever followed up to the next `*/`; reworded.
+
 **THE SENDING PAUSE IS GONE ALTOGETHER (Stephan, 7 Dec: "Please remove it").** Not switched off -- removed: the bar, the
 card on Settings → Data Import, `sendingPaused.ts` on both sides, the guards in sendAsUser / connectMobile / workflow
 step / marketing, check-sending-paused, and on staging the columns, `set_sending_paused` and its trigger (migration
-`remove_sending_pause`, mirrored). Everything below that describes the pause is history. **There is now no switch to
-stop messages during a test import** -- workflows on imported accounts will send; say so before the next one.
+`remove_sending_pause`, mirrored). Everything below that describes the pause is history. The workflow pause above is what stops automatic messages during a test import now.
 check-firm-settings and check-staging-clock now skip a column / function the log later drops. Deleting took ~26 ms an account (fee
 triggers), so the app's own discard at 200 a part runs near its 8 s and relies on halving -- worth a look before
 the big import. The two questions below were never answered; they will come up again on the next import.

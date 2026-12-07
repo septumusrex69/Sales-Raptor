@@ -70062,7 +70062,7 @@ create policy account_notes_delete_imported on public.account_notes for delete t
 --
 -- Code review, what goes out to a debtor. workflow_runs and workflow_run_steps each had an all-commands rule for
 -- Administrator, Pre-legal Team Leader and Pre-legal Agent. Nothing in the browser writes either table -- runs are
--- started, dated, sent, released and stopped by /api/workflow/* (the service role) and by the owner-rights functions
+-- started, dated, sent, released and stopped by the /api/workflow routes (the service role) and by the owner-rights functions
 -- -- so the rule bought nothing and cost every guard those routes hold: a login could insert a second run of a
 -- statutory sequence, pull a step's due_on forward so the morning sweep sends "your default has been listed" early,
 -- mark a notice sent that never went, or delete the record of one that did. CLAUDE.md, of the release guard: "a guard
@@ -70550,3 +70550,103 @@ drop function if exists public.set_sending_paused(boolean);
 drop function if exists public.protect_sending_paused();
 alter table public.firm_settings drop column if exists sending_paused_at;
 alter table public.firm_settings drop column if exists sending_paused_by;
+
+-- ════════════════════════════════════════════════════════════════════════════════════════════════
+-- workflows_firm_pause (S24 · Raptor H22, 7 Dec). Stephan, after the sending pause was removed and asked
+-- what should stop while a book is loaded: "Can you pause the workflows for me" -- and, asked which,
+-- "All workflows, everywhere". ONE SWITCH FOR EVERY WORKFLOW: while it is on nothing in a workflow sends
+-- (the morning sweep, Send it now, starting one by hand, the test clock). Everything a PERSON sends --
+-- the email box, the SMS box, Stephan's own mail -- is untouched, which is the difference from the pause
+-- it replaces.
+--
+-- NOTHING IS SKIPPED AND NOTHING GOES LATE IN A BUNCH. Resuming writes each live run the same hold row a
+-- promise or a freeze writes, already closed, so the days the pause lasted are added to every step still
+-- to come by the arithmetic already there (plan.ts). The app moves the dates (the working-day calendar
+-- lives there, not here), and the pause only counts as over -- `resumed_at` -- once it has: until then
+-- the sweep still treats the firm as paused, so a browser closed half way leaves it safe, not half sent.
+-- THE ONE THING DROPPED: an instalment reminder whose date passed during the pause. That date is the
+-- debtor's and does not move, and "your instalment is due on the 5th" sent on the 12th is wrong.
+-- ════════════════════════════════════════════════════════════════════════════════════════════════
+create table if not exists public.workflow_pauses (
+  id uuid primary key default gen_random_uuid(),
+  started_on date not null,
+  started_at timestamptz not null,
+  started_by uuid references public.profiles (id) on delete set null,
+  /* The day Resume was pressed. Dates, like every hold: a pause is counted in the firm's working days. */
+  ended_on date,
+  ended_by uuid references public.profiles (id) on delete set null,
+  /* When every remaining step had been moved on. NULL MEANS STILL PAUSED, whatever ended_on says. */
+  resumed_at timestamptz
+);
+create unique index if not exists workflow_pauses_one_open
+  on public.workflow_pauses ((true)) where resumed_at is null;
+alter table public.workflow_pauses enable row level security;
+drop policy if exists workflow_pauses_select on public.workflow_pauses;
+create policy workflow_pauses_select on public.workflow_pauses
+  for select to authenticated using (true);
+-- No write policy on purpose: set_workflows_paused is the only way in.
+comment on table public.workflow_pauses is
+  'Firm-wide workflow pauses. A row with resumed_at null means no workflow step is sent. Written only by set_workflows_paused and the resume route.';
+
+alter table public.workflow_run_holds drop constraint if exists workflow_run_holds_cause_check;
+alter table public.workflow_run_holds add constraint workflow_run_holds_cause_check
+  check (cause in ('promise', 'dispute', 'on_hold', 'settlement', 'frozen', 'firm_pause'));
+
+-- SECURITY DEFINER, STATED: the table has no write policy and the hold rows it writes belong to every
+-- collector's runs. The Administrator check below is the whole gate.
+create or replace function public.set_workflows_paused(p_paused boolean)
+returns uuid language plpgsql security definer set search_path to 'public'
+as $$
+declare
+  v public.workflow_pauses%rowtype;
+  v_today date := public.raptor_today();
+begin
+  if public.current_user_role() is distinct from 'Administrator' then
+    raise exception 'Only an Administrator may pause or resume the workflows.' using errcode = '42501';
+  end if;
+  select * into v from public.workflow_pauses where resumed_at is null for update;
+
+  if p_paused then
+    if found and v.ended_on is not null then
+      raise exception 'The workflows are still being resumed. Finish resuming them first.';
+    end if;
+    if found then return v.id; end if;
+    insert into public.workflow_pauses (started_on, started_at, started_by)
+    values (v_today, public.raptor_now(), auth.uid())
+    returning * into v;
+    return v.id;
+  end if;
+
+  if not found then return null; end if;
+  /* Pressed twice: the first press did all of this, and the dates are what is left. */
+  if v.ended_on is not null then return v.id; end if;
+
+  update public.workflow_pauses set ended_on = v_today, ended_by = auth.uid() where id = v.id;
+
+  /* The debtor's dates do not move, so the ones that passed are not sent late. */
+  update public.workflow_run_steps s
+     set state = 'skipped',
+         note = 'Skipped: this instalment date passed while the workflows were paused for the whole firm.'
+    from public.workflow_nodes n, public.workflow_runs r
+   where n.id = s.node_id and r.id = s.run_id
+     and n.anchor = 'instalment'
+     and s.state in ('pending', 'held')
+     and r.state in ('running', 'held')
+     and s.due_on >= v.started_on and s.due_on < v_today;
+
+  /* From the later of the pause and the run's own start: a run that began during the pause lost only
+     the days since it began. A pause that started and ended on one day lost nothing. */
+  insert into public.workflow_run_holds (run_id, cause, cause_id, reason, started_on, ended_on, ended_reason, started_by)
+  select r.id, 'firm_pause', v.id, 'Workflows were paused for the whole firm',
+         greatest(v.started_on, r.started_on), v_today, 'Workflows resumed', v.started_by
+    from public.workflow_runs r
+   where r.state in ('running', 'held')
+     and greatest(v.started_on, r.started_on) < v_today
+     and not exists (select 1 from public.workflow_run_holds h where h.run_id = r.id and h.cause_id = v.id);
+  return v.id;
+end;
+$$;
+revoke all on function public.set_workflows_paused(boolean) from public, anon;
+grant execute on function public.set_workflows_paused(boolean) to authenticated;
+comment on function public.set_workflows_paused(boolean) is
+  'Pauses (true) or begins resuming (false) every workflow. Administrator only. Resuming is finished by the app, which moves the dates and stamps resumed_at.';

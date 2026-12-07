@@ -3,6 +3,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { adminClient, requireCaller } from '../auth.js'
 import { firmClock } from './clock.js'
 import { planUnplannedRuns, redateResumedRuns } from './plan.js'
+import { workflowsPaused } from './firmPause.js'
 import { settleDuePromises, expireDefaultedPromises } from './promises.js'
 import { runOneStep, type DueStep } from './step.js'
 import { remindUnallocatedBatches } from './handoutReminder.js'
@@ -244,6 +245,13 @@ export async function sweep(admin: SupabaseClient, options: SweepOptions) {
    * `failed` IS NOT RE-ASKED. That is a provider refusal, not something the account is missing,
    * and quietly retrying a message the network rejected is how a debtor gets four copies.
    */
+  /*
+   * THE WHOLE FIRM'S WORKFLOWS PAUSED (firmPause.ts; Stephan, 7 Dec): NO STEP IS PICKED, so none is sent, held
+   * or told about. Everything above still ran -- promises are kept and broken by money and time, runs are
+   * dated -- because none of it is a message. The list is emptied rather than the pass ended early, so it reports in
+   * the one shape every caller already reads.
+   */
+  const paused = await workflowsPaused(admin)
   let query = admin
     .from('workflow_run_steps')
     .select('id, node_id, due_on, state, note, run_id, instalment_no, workflow_nodes!inner(ordinal), workflow_runs!inner(id, account_id, version_id, started_on, state)')
@@ -275,7 +283,7 @@ export async function sweep(admin: SupabaseClient, options: SweepOptions) {
    * `ordinal` IS THE NODE'S OWN COLUMN and has said email-then-SMS since the workflow was built --
    * the same key accountRun was missing, found in the same week, in the other half of the system.
    */
-  const steps = ((due ?? []) as unknown as (DueStep & { workflow_nodes?: { ordinal?: number } })[])
+  const steps = ((paused ? [] : due ?? []) as unknown as (DueStep & { workflow_nodes?: { ordinal?: number } })[])
     .sort((a, b) => (
       a.due_on.localeCompare(b.due_on)
       || (a.workflow_nodes?.ordinal ?? 0) - (b.workflow_nodes?.ordinal ?? 0)
@@ -361,6 +369,8 @@ export async function sweep(admin: SupabaseClient, options: SweepOptions) {
 
   return {
     today,
+    /* True when nothing was picked because the firm has paused every workflow. */
+    paused,
     /*
      * WHAT THIS PASS DID NOT REACH. Zero means finished; anything else is the caller's cue to
      * call again. The browser loops on it after a hand-out, and the timer simply picks the rest

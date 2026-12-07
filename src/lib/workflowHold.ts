@@ -47,13 +47,26 @@ export interface HoldPeriod {
 export function heldDays(
   holds: HoldPeriod[], unit: DayUnit, holidays: Record<string, string> = {},
 ): number {
+  /*
+   * A DAY HELD TWICE IS STILL ONE DAY. Two pauses can cover the same days -- a promise holding a run while
+   * the whole firm's workflows were paused (S24) -- and summed apart, a fortnight under both would move the
+   * rest of the sequence a month. So the periods are merged first and each lost day is counted once.
+   */
+  const periods = holds
+    .filter((h): h is { startedOn: string; endedOn: string } => Boolean(h.endedOn) && h.endedOn! > h.startedOn)
+    .map((h) => ({ from: h.startedOn, to: h.endedOn }))
+    .sort((a, b) => a.from.localeCompare(b.from))
+  const merged: { from: string; to: string }[] = []
+  for (const p of periods) {
+    const last = merged[merged.length - 1]
+    if (last && p.from <= last.to) { if (p.to > last.to) last.to = p.to }
+    else merged.push({ ...p })
+  }
   let total = 0
-  for (const hold of holds) {
-    if (!hold.endedOn) continue
-    if (hold.endedOn <= hold.startedOn) continue
+  for (const p of merged) {
     total += unit === 'business'
-      ? workingDaysBetween(hold.startedOn, hold.endedOn, holidays)
-      : calendarDaysBetween(hold.startedOn, hold.endedOn)
+      ? workingDaysBetween(p.from, p.to, holidays)
+      : calendarDaysBetween(p.from, p.to)
   }
   return total
 }

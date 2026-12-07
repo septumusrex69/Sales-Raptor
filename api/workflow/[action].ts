@@ -6,6 +6,7 @@ import clock from '../_lib/workflow/clock.js'
 import release from '../_lib/workflow/release.js'
 import run from '../_lib/workflow/run.js'
 import start from '../_lib/workflow/start.js'
+import resume from '../_lib/workflow/firmPause.js'
 
 /**
  * One serverless function for every /api/workflow/* route.
@@ -26,6 +27,8 @@ const ROUTES: Record<string, (req: VercelRequest, res: VercelResponse) => Promis
   /* `campaign` is a debtor campaign from the Accounts list (S10): preview, create, send, stop. A
      route here for the same reason as every other -- api/ is at twelve files. */
   campaign,
+  /* `resume` finishes resuming every workflow after a firm-wide pause: it moves the dates (firmPause.ts). */
+  resume,
 }
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {

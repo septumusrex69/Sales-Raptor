@@ -8,6 +8,7 @@ import { StepDrawer } from '../../components/workflows/StepDrawer'
 import { useAuth } from '../../store/AuthContext'
 import { canEditLibrary, canViewLibrary } from '../../lib/permissions'
 import { LibraryHeader } from './LibraryHeader'
+import { WorkflowPauseCard } from '../../components/workflows/WorkflowPauseCard'
 import {
   canSave, dayZeroLabel, triggerMeta, workflowFacts, workflowProblems, DAY_UNITS, NODE_KINDS,
   TRIGGERS, TRIGGER_ORDER, type DayUnit, type NodeKind, type TriggerKind, type Workflow,
@@ -77,6 +78,8 @@ export function LibraryWorkflows() {
   return (
     <div className="space-y-4">
       <LibraryHeader mayEdit={mayEdit} />
+      {/* The firm-wide switch: Administrators only, and the database refuses anybody else. */}
+      {currentUser?.role === 'Administrator' && <WorkflowPauseCard />}
       <Card>
       <CardHeader title="Workflows"
         subtitle="What happens to an account, and when. A published workflow is superseded rather than edited."

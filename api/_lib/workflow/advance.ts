@@ -1,3 +1,4 @@
+import { WORKFLOWS_PAUSED, workflowsPaused } from './firmPause.js'
 import type { VercelRequest, VercelResponse } from '@vercel/node'
 import { adminClient, requireCaller } from '../auth.js'
 import { firmClock } from './clock.js'
@@ -48,6 +49,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const caller = await requireCaller(req, admin)
   if (!caller) {
     res.status(401).json({ error: 'Unauthorized' })
+    return
+  }
+
+  /* THE WHOLE FIRM'S WORKFLOWS ARE PAUSED (firmPause.ts): refused by name, before anything is read or sent. */
+  if (await workflowsPaused(admin)) {
+    res.status(423).json({ error: WORKFLOWS_PAUSED })
     return
   }
 
