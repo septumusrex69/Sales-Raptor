@@ -37,10 +37,10 @@ against a large book (staging has one run); production has none of it. Staging's
 Also: an old `--` comment in schema.sql contained `/api/workflow/*`, which made every comment-stripping check swallow
 whatever followed up to the next `*/`; reworded.
 
-**CLIENTS RECREATED ON STAGING, EMPTY (Stephan, 7 Dec, for a second test import):** Prime Medical Casualty Group (no
-code, parent), its branches Pretoria East (PMC) and Springs (PMS), and Bernard Tjallinks (NO CODE -- it had none before
-and took no accounts; it needs one before an account can open on it). Name, code and parent only, owner Stephan;
-commission, bank, contacts and mandate were not recorded before the delete and are blank.
+**CLIENTS RECREATED ON STAGING (Stephan, 7 Dec, for a second test import):** Prime Medical Casualty Group (no code,
+parent), its branches Pretoria East (PMC) and Springs (PMS), and Bernard Tjallinks (BTI -- "Swordfish reference starts
+with BTI"). Commission 25%, mandate dates, bank and contacts filled from the two signed mandates he attached; Bernard
+Tjallinks' two email addresses are handwritten and were left blank until he confirms them. Owner Stephan. No accounts yet.
 
 **THE SENDING PAUSE IS GONE ALTOGETHER (Stephan, 7 Dec: "Please remove it").** Not switched off -- removed: the bar, the
 card on Settings → Data Import, `sendingPaused.ts` on both sides, the guards in sendAsUser / connectMobile / workflow
