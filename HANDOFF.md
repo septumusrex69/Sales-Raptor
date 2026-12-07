@@ -18,7 +18,9 @@ database agrees with the plan on every count. Stephan is checking it against Swo
 **7 DEC: STEPHAN HAD THAT IMPORT TAKEN OUT AGAIN AND SENDING SWITCHED BACK ON.** "remove the data again from the
 staging and please remove the block on the sending out emails and sms's ... only leave this Lord Farquad Test ... its
 only the data i pulled in". Run 1179e228 (7 178 accounts and everything under them, 181 batches) was removed by SQL and
-its record reads discarded; staging holds one account again (LFT0001) and the six hand-made clients, none removed.
+its record reads discarded. Then, on his word ("remove the clients as well except Lord..."), the five other clients
+(Prime Medical and its two branches, Bernard Tjallinks, Growthpoint) with their 8 tasks and 4 activities. **Staging
+holds one client (Lord Farquad Test) and one account (LFT0001).** The Rinda Test 5 section's clients are gone.
 **Sending is NOT paused on staging any more** (`sending_paused_at` null). Deleting took ~26 ms an account (fee
 triggers), so the app's own discard at 200 a part runs near its 8 s and relies on halving -- worth a look before
 the big import. The two questions below were never answered; they will come up again on the next import.
