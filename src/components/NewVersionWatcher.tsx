@@ -47,7 +47,9 @@ let typedOn: string | null = null
 function safeToReloadNow(): boolean {
   const el = document.activeElement
   return safeToReload({
-    modalOpen: !!document.querySelector('[data-modal-open]'),
+    /* data-hold-reload: a page doing work that cannot be picked up again -- an import reading or writing the
+       book (holdPage.ts; the firm, 4 Dec: "The web threw me out now everything is gone"). Held like a modal. */
+    modalOpen: !!document.querySelector('[data-modal-open], [data-hold-reload]'),
     editing: el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || !!(el as HTMLElement | null)?.isContentEditable,
     typedOn,
     pathname: window.location.pathname,

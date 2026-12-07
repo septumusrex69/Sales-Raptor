@@ -273,18 +273,25 @@ export function monthDays(month: string): string[] {
   return Array.from({ length: n }, (_, i) => `${month}-${String(i + 1).padStart(2, '0')}`)
 }
 
-export function draftMonthRows(emptyDays: string[], recent: Iterable<string>): DayLookRow[] {
+export function draftMonthRows(emptyDays: string[], recent: Iterable<string>, never: Iterable<string> = []): DayLookRow[] {
   const used = new Set(recent)
+  /* TURNED DOWN IS NEVER (S23, 2 Dec; Stephan: "if I don't agree with anything, it should go and look for other ones").
+     A rejected photograph is skipped even when every other one is spent -- a repeat is better than one he said no to. */
+  const no = new Set(never)
   const n = PORTAL_ROTATION.length
   return [...emptyDays].sort().map((day) => {
     const start = PORTAL_ROTATION.indexOf(photoOfTheDay(day))
-    let pick = PORTAL_ROTATION[start]
+    let pick: PortalPhoto | undefined
+    let fallback: PortalPhoto | undefined
     for (let i = 0; i < n; i += 1) {
       const p = PORTAL_ROTATION[(start + i) % n]
+      if (no.has(p.id)) continue
+      fallback ??= p
       if (!used.has(p.id)) { pick = p; break }
     }
-    used.add(pick.id)
-    return { ...draftRowFor(day), photo_id: pick.id }
+    const chosen = pick ?? fallback ?? PORTAL_ROTATION[start]
+    used.add(chosen.id)
+    return { ...draftRowFor(day), photo_id: chosen.id }
   })
 }
 

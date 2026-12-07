@@ -18,5 +18,10 @@
   "email-settlement-countered-individual": "letter-settlement-countered-individual",
   "email-settlement-countered-company": "letter-settlement-countered-company",
   "email-settlement-declined-individual": "letter-settlement-declined-individual",
-  "email-settlement-declined-company": "letter-settlement-declined-company"
+  "email-settlement-declined-company": "letter-settlement-declined-company",
+  "email-s129-cover-company": "letter-s129-company",
+  "email-ptp-default-individual": "letter-ptp-default-individual",
+  "email-ptp-default-company": "letter-ptp-default-company",
+  "email-dispute-undisputed-individual": "letter-dispute-undisputed-individual",
+  "email-dispute-undisputed-company": "letter-dispute-undisputed-company"
 }

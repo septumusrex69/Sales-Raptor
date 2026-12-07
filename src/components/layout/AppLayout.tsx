@@ -4,6 +4,7 @@ import { notePage } from '../../lib/backLink'
 import type { FirmClock } from '../../lib/clock.ts'
 import { loadClock } from '../../lib/clockLoad'
 import { StagingClockBar } from './StagingClockBar'
+import { SendingPausedBar } from './SendingPausedBar'
 import { Sidebar } from './Sidebar'
 import { Topbar } from './Topbar'
 import { TitleSlotProvider } from './TitleSlot'
@@ -124,6 +125,7 @@ export function AppLayout() {
         <Sidebar />
         <div className="app-content flex-1 flex flex-col min-w-0">
           <StagingClockBar clock={clock} />
+          <SendingPausedBar />
           <Topbar title={title} />
           <main ref={mainRef} className="app-main flex-1 overflow-y-auto p-6">
             <ErrorBoundary>{clockRead ? <Outlet /> : null}</ErrorBoundary>

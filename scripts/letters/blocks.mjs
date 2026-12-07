@@ -64,7 +64,7 @@ const signOff = (closing, delivery = 'Sent by email, with notification by SMS.')
   p([t('Yours faithfully')], { keepWithNext: true }),
   { kind: 'signature', spans: [
     t('{{signatory_name}}\n{{signatory_title}}\nfor and on behalf of {{firm_name}}\n'
-      + 'duly authorised agent of {{client_name}}'),
+      + 'representative of {{client_name}}'),
   ] },
   p([t(`Note on delivery. ${delivery} Proof of sending is retained on our file.`, { size: 8.5 })]),
 ])

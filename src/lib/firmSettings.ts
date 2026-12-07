@@ -149,6 +149,10 @@ export async function saveFirmSettings(next: Omit<FirmSettings, 'updatedAt'>): P
      * raises: somebody saving the firm's phone number was not asking about the allocation engine.
      */
     finance_cutover_at: next.financeCutoverAt,
+    /* Echoed as loaded; protect_sending_paused keeps the stored value on this write, so a page opened
+       before somebody paused sending cannot resume it by saving the firm's address. */
+    sending_paused_at: next.sendingPausedAt,
+    sending_paused_by: next.sendingPausedBy,
     updated_at: new Date().toISOString(),
     updated_by: me.user?.id ?? null,
   }).eq('id', true)

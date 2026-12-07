@@ -526,7 +526,9 @@ export async function advanceTestClock(accessToken: string, accountId: string): 
  * Sent copy all happen on the server. A run inserted from the browser would be a clock started
  * against a notice nobody sent.
  */
-export async function startWorkflow(accessToken: string, accountId: string, versionId: string): Promise<{
+export async function startWorkflow(accessToken: string, accountId: string, versionId: string,
+  /** The email addresses ticked on the press (Raptor H22); absent is the primary alone, as every start was before. */
+  emailTo?: string[]): Promise<{
   workflow: string
   startedOn: string
   sent: number
@@ -544,7 +546,7 @@ export async function startWorkflow(accessToken: string, accountId: string, vers
   const res = await fetch('/api/workflow/start', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}` },
-    body: JSON.stringify({ accountId, versionId }),
+    body: JSON.stringify({ accountId, versionId, ...(emailTo && emailTo.length > 0 ? { emailTo } : {}) }),
   })
   const body = (await res.json().catch(() => ({}))) as {
     ok?: boolean; error?: string; workflow?: string; startedOn?: string

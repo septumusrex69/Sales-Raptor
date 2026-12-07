@@ -66995,6 +66995,25 @@ end $$;
 revoke execute on function public.closed_account_after_reversal(uuid, boolean, text) from public, anon;
 grant execute on function public.closed_account_after_reversal(uuid, boolean, text) to authenticated, service_role;
 
+-- =====================================================================================
+-- Migration s23_portal_photo_rejections (staging and production, 2 Dec, Raptor · Handover 22; applied to both, policies and grants identical)
+-- ============================================================================================
+-- Stephan, 2 Dec, of the portal's photographs: "some of these pictures now, I don't want to agree with. So if I don't
+-- agree with anything, it should go and look for other ones and then bring it to me ... For approval." A photograph an
+-- Administrator turns down is never offered again -- not by "Prepare the month", not by the morning check's draft, not
+-- as a replacement. One row per photograph (Unsplash id); the day it was showing gets another, unapproved, to approve.
+create table if not exists public.portal_photo_rejections (
+  photo_id text primary key,
+  rejected_by uuid references public.profiles (id) on delete set null,
+  rejected_at timestamptz not null default now()
+);
+alter table public.portal_photo_rejections enable row level security;
+drop policy if exists portal_photo_rejections_read on public.portal_photo_rejections;
+create policy portal_photo_rejections_read on public.portal_photo_rejections for select to authenticated
+  using (auth.uid() is not null);
+drop policy if exists portal_photo_rejections_write on public.portal_photo_rejections;
+create policy portal_photo_rejections_write on public.portal_photo_rejections for all to authenticated
+  using (public.current_user_role() = 'Administrator') with check (public.current_user_role() = 'Administrator');
 
 -- ============================================================================================
 -- Raptor H22 (migration h22_money_is_held_while_it_is_written, staging 2 Dec) -- THE ROW IS HELD WHILE IT IS CHECKED.
@@ -68437,6 +68456,832 @@ begin
     'imported', v_imported, 'swordfish_after', v_sword, 'excess_disposed', v_disposed,
     'in_duplum', coalesce(v_acct.in_duplum, false));
 end $$;
+
+-- ============================================================================================
+-- Raptor H22 (Stephan, 3 Dec): QUOTES THAT BECOME INVOICES, ON THE CLIENT.
+--
+-- "a client wants to create a quote and turn the quote into an invoice ... you could just issue an
+-- invoice or a quotation for them to accept. If they paid, you turn it into an invoice." Asked what
+-- is best, he approved ONE DOCUMENT THAT CHANGES STATUS: quote -> accepted -> invoice -> paid.
+--
+-- THE INVOICE IS A CLIENT CHARGE, not a second ledger. client_charges already carries a charge the
+-- client pays by invoice (settlement = 'invoice', invoice_number, paid_at), client_owed_items already
+-- lists it as owed, record_client_payment already takes the money into the business account against
+-- it and business_income already counts it. So issuing an invoice here RAISES that charge, and
+-- everything after the issue is the existing road. What is new is only what comes before: the price
+-- list, the quote and its lines, and a number.
+--
+-- NOTHING HERE HAS A WRITE POLICY. Every change goes through a function that checks business.view,
+-- because once a quote is invoiced its lines are a tax invoice a client holds: there is no function
+-- that edits them, so there is no way to. A wrong invoice is cancelled with a reason and keeps its
+-- number; numbers are never reused.
+-- ============================================================================================
+
+-- The price list. FIXED PRICES ONLY, excluding VAT; the firm fills it in -- none are seeded, because
+-- a made-up price on a quote is a price somebody sends.
+create table if not exists public.service_prices (
+  id uuid primary key default gen_random_uuid(),
+  name text not null check (btrim(name) <> ''),
+  unit_price numeric(12,2) not null check (unit_price >= 0),
+  active boolean not null default true,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  updated_by uuid references public.profiles(id)
+);
+create unique index if not exists service_prices_name_unique on public.service_prices (lower(btrim(name)));
+alter table public.service_prices enable row level security;
+drop policy if exists service_prices_select on public.service_prices;
+create policy service_prices_select on public.service_prices for select to authenticated
+  using ((select public.has_capability('business.view')));
+drop policy if exists service_prices_insert on public.service_prices;
+create policy service_prices_insert on public.service_prices for insert to authenticated
+  with check ((select public.has_capability('business.view')));
+drop policy if exists service_prices_update on public.service_prices;
+create policy service_prices_update on public.service_prices for update to authenticated
+  using ((select public.has_capability('business.view')))
+  with check ((select public.has_capability('business.view')));
+grant select, insert, update on public.service_prices to authenticated;
+
+-- One row per series. Taken with UPDATE ... RETURNING, so two people issuing at once queue on the row
+-- and a number is only spent by a transaction that commits: no gaps, which a sequence cannot promise.
+create table if not exists public.document_numbers (
+  series text primary key,
+  last_number integer not null default 0 check (last_number >= 0)
+);
+alter table public.document_numbers enable row level security;
+insert into public.document_numbers (series) values ('QUO'), ('INV') on conflict do nothing;
+
+create or replace function public.next_document_number(p_series text)
+returns text language plpgsql security definer set search_path to 'public' as $$
+declare v_n integer;
+begin
+  update public.document_numbers set last_number = last_number + 1
+   where series = p_series returning last_number into v_n;
+  if v_n is null then raise exception 'No number series called %.', p_series using errcode = 'P0002'; end if;
+  return p_series || '-' || lpad(v_n::text, 4, '0');
+end $$;
+revoke all on function public.next_document_number(text) from public, anon, authenticated;
+
+create table if not exists public.client_quotes (
+  id uuid primary key default gen_random_uuid(),
+  company_id uuid not null references public.companies(id),
+  quote_number text not null unique,
+  status text not null default 'draft'
+    check (status in ('draft', 'sent', 'accepted', 'declined', 'invoiced', 'cancelled')),
+  quoted_on date not null default ((now() at time zone 'Africa/Johannesburg')::date),
+  valid_until date,
+  notes text,
+  /* The rate in force when it was last saved as a quote, and frozen from the invoice on. */
+  vat_rate numeric(5,4) not null default 0 check (vat_rate >= 0 and vat_rate < 1),
+  subtotal numeric(12,2) not null default 0,
+  vat numeric(12,2) not null default 0,
+  accepted_at timestamptz,
+  invoice_number text unique,
+  invoiced_on date,
+  /* The charge the invoice raised. Its paid_at is the invoice's paid mark -- read, never copied. */
+  charge_id uuid references public.client_charges(id),
+  cancelled_reason text,
+  created_by uuid references public.profiles(id),
+  created_at timestamptz not null default now(),
+  constraint client_quotes_invoice_shape check (
+    (invoice_number is null and invoiced_on is null and charge_id is null and status <> 'invoiced')
+    or (invoice_number is not null and invoiced_on is not null and status in ('invoiced', 'cancelled')))
+);
+create index if not exists client_quotes_company_idx on public.client_quotes (company_id, created_at desc);
+
+create table if not exists public.client_quote_lines (
+  id uuid primary key default gen_random_uuid(),
+  quote_id uuid not null references public.client_quotes(id) on delete cascade,
+  position integer not null,
+  service_price_id uuid references public.service_prices(id),
+  description text not null check (btrim(description) <> ''),
+  quantity numeric(10,2) not null check (quantity > 0),
+  unit_price numeric(12,2) not null check (unit_price >= 0),
+  line_total numeric(12,2) not null,
+  unique (quote_id, position)
+);
+
+alter table public.client_quotes enable row level security;
+alter table public.client_quote_lines enable row level security;
+drop policy if exists client_quotes_select on public.client_quotes;
+create policy client_quotes_select on public.client_quotes for select to authenticated
+  using ((select public.has_capability('business.view')));
+drop policy if exists client_quote_lines_select on public.client_quote_lines;
+create policy client_quote_lines_select on public.client_quote_lines for select to authenticated
+  using ((select public.has_capability('business.view')));
+grant select on public.client_quotes, public.client_quote_lines to authenticated;
+
+-- A charge for a service the client bought, apart from 'other' so the statement can say what it was.
+alter table public.client_charges drop constraint if exists client_charges_kind_check;
+alter table public.client_charges add constraint client_charges_kind_check
+  check (kind in ('withdrawal', 'listing', 'other', 'brought_forward', 'service'));
+
+-- SAVE A QUOTE: new, or the lines of one not yet invoiced replaced whole. Editing one that was sent or
+-- accepted puts it back to draft -- what the client agreed to is no longer what it says.
+create or replace function public.save_client_quote(
+  p_quote uuid, p_company uuid, p_valid_until date, p_notes text, p_lines jsonb)
+returns uuid language plpgsql security definer set search_path to 'public' as $$
+declare
+  v_q public.client_quotes%rowtype;
+  v_id uuid := p_quote;
+  v_rate numeric;
+  v_sub numeric := 0;
+  v_line jsonb;
+  v_pos integer := 0;
+  v_desc text;
+  v_qty numeric;
+  v_price numeric;
+begin
+  if not public.has_capability('business.view') then
+    raise exception 'Quotes and invoices need See the firm''s own accounts (business.view).' using errcode = '42501';
+  end if;
+  if p_lines is null or jsonb_typeof(p_lines) <> 'array' or jsonb_array_length(p_lines) = 0 then
+    raise exception 'A quote needs at least one line.' using errcode = '22023';
+  end if;
+  select coalesce(max(vat_rate), 0) into v_rate from public.firm_settings;
+
+  if v_id is null then
+    if not exists (select 1 from public.companies where id = p_company) then
+      raise exception 'No such client.' using errcode = 'P0002';
+    end if;
+    insert into public.client_quotes (company_id, quote_number, quoted_on, created_by)
+    values (p_company, public.next_document_number('QUO'), public.raptor_today(), auth.uid())
+    returning id into v_id;
+  else
+    select * into v_q from public.client_quotes where id = v_id for update;
+    if not found then raise exception 'That quote no longer exists.' using errcode = 'P0002'; end if;
+    if v_q.invoice_number is not null then
+      raise exception '% has been invoiced as %. An invoice is not edited; cancel it and raise a new one.',
+        v_q.quote_number, v_q.invoice_number using errcode = '22023';
+    end if;
+    delete from public.client_quote_lines where quote_id = v_id;
+  end if;
+
+  for v_line in select * from jsonb_array_elements(p_lines) loop
+    v_pos := v_pos + 1;
+    v_desc := nullif(btrim(coalesce(v_line->>'description', '')), '');
+    v_qty := round(coalesce((v_line->>'quantity')::numeric, 0), 2);
+    v_price := round(coalesce((v_line->>'unit_price')::numeric, -1), 2);
+    if v_desc is null then raise exception 'Line % says nothing. Say what it is for.', v_pos using errcode = '22023'; end if;
+    if v_qty <= 0 then raise exception 'Line % needs a quantity.', v_pos using errcode = '22023'; end if;
+    if v_price < 0 then raise exception 'Line % needs a price.', v_pos using errcode = '22023'; end if;
+    insert into public.client_quote_lines (quote_id, position, service_price_id, description, quantity, unit_price, line_total)
+    values (v_id, v_pos, nullif(v_line->>'service_price_id', '')::uuid, v_desc, v_qty, v_price, round(v_qty * v_price, 2));
+    v_sub := v_sub + round(v_qty * v_price, 2);
+  end loop;
+  if v_sub <= 0 then
+    raise exception 'A quote for nothing is not a quote. Put a price on a line.' using errcode = '22023';
+  end if;
+
+  update public.client_quotes
+     set valid_until = p_valid_until, notes = nullif(btrim(coalesce(p_notes, '')), ''),
+         vat_rate = v_rate, subtotal = v_sub, vat = round(v_sub * v_rate, 2),
+         status = 'draft', accepted_at = null, cancelled_reason = null
+   where id = v_id;
+  return v_id;
+end $$;
+
+-- WHERE A QUOTE STANDS, before it is an invoice. Nothing here touches money.
+create or replace function public.set_client_quote_status(p_quote uuid, p_status text)
+returns void language plpgsql security definer set search_path to 'public' as $$
+declare v_q public.client_quotes%rowtype;
+begin
+  if not public.has_capability('business.view') then
+    raise exception 'Quotes and invoices need See the firm''s own accounts (business.view).' using errcode = '42501';
+  end if;
+  if p_status not in ('draft', 'sent', 'accepted', 'declined', 'cancelled') then
+    raise exception 'A quote can be a draft, sent, accepted, declined or cancelled.' using errcode = '22023';
+  end if;
+  select * into v_q from public.client_quotes where id = p_quote for update;
+  if not found then raise exception 'That quote no longer exists.' using errcode = 'P0002'; end if;
+  if v_q.invoice_number is not null then
+    raise exception '% has been invoiced as %, so the quote is closed.', v_q.quote_number, v_q.invoice_number
+      using errcode = '22023';
+  end if;
+  update public.client_quotes
+     set status = p_status,
+         accepted_at = case when p_status = 'accepted' then coalesce(accepted_at, public.raptor_now()) else null end
+   where id = p_quote;
+end $$;
+
+-- THE QUOTE BECOMES A TAX INVOICE: it takes the next invoice number and raises the charge the client
+-- now owes the business account. From here its lines cannot change.
+create or replace function public.issue_client_invoice(p_quote uuid)
+returns text language plpgsql security definer set search_path to 'public' as $$
+declare
+  v_q public.client_quotes%rowtype;
+  v_number text;
+  v_charge uuid;
+  v_what text;
+begin
+  if not public.has_capability('business.view') then
+    raise exception 'Quotes and invoices need See the firm''s own accounts (business.view).' using errcode = '42501';
+  end if;
+  select * into v_q from public.client_quotes where id = p_quote for update;
+  if not found then raise exception 'That quote no longer exists.' using errcode = 'P0002'; end if;
+  if v_q.invoice_number is not null then
+    raise exception '% has already been invoiced as %.', v_q.quote_number, v_q.invoice_number using errcode = '22023';
+  end if;
+  if v_q.status in ('declined', 'cancelled') then
+    raise exception '% was %. Reopen it before invoicing it.', v_q.quote_number, v_q.status using errcode = '22023';
+  end if;
+  if v_q.subtotal <= 0 then
+    raise exception 'There is nothing on % to invoice.', v_q.quote_number using errcode = '22023';
+  end if;
+
+  select string_agg(description, '; ' order by position) into v_what
+    from public.client_quote_lines where quote_id = p_quote;
+  v_number := public.next_document_number('INV');
+  insert into public.client_charges (
+    company_id, kind, description, amount, vat, settlement, invoice_number, raised_by, raised_on)
+  values (v_q.company_id, 'service', left(v_what, 500), v_q.subtotal, v_q.vat, 'invoice', v_number,
+          auth.uid(), public.raptor_today())
+  returning id into v_charge;
+
+  update public.client_quotes
+     set status = 'invoiced', invoice_number = v_number, invoiced_on = public.raptor_today(),
+         charge_id = v_charge, accepted_at = coalesce(accepted_at, public.raptor_now())
+   where id = p_quote;
+  return v_number;
+end $$;
+
+-- A WRONG INVOICE IS CANCELLED, WITH A REASON, AND KEEPS ITS NUMBER. Not once money has come in on it:
+-- cancel_client_charge's own rule, "a refund is a credit, not a cancellation".
+create or replace function public.cancel_client_invoice(p_quote uuid, p_reason text)
+returns void language plpgsql security definer set search_path to 'public' as $$
+declare
+  v_q public.client_quotes%rowtype;
+  v_reason text := nullif(btrim(coalesce(p_reason, '')), '');
+begin
+  if not public.has_capability('business.view') then
+    raise exception 'Quotes and invoices need See the firm''s own accounts (business.view).' using errcode = '42501';
+  end if;
+  if v_reason is null then raise exception 'Say why it is being cancelled.' using errcode = '22023'; end if;
+  select * into v_q from public.client_quotes where id = p_quote for update;
+  if not found then raise exception 'That invoice no longer exists.' using errcode = 'P0002'; end if;
+  if v_q.status = 'cancelled' then return; end if;
+  if v_q.invoice_number is null or v_q.charge_id is null then
+    raise exception '% is not an invoice yet.', v_q.quote_number using errcode = '22023';
+  end if;
+  if exists (select 1 from public.client_charges c where c.id = v_q.charge_id and c.paid_at is not null)
+     or public.client_charge_paid(v_q.charge_id) > 0 then
+    raise exception '% has been paid, in whole or in part. A refund is a credit, not a cancellation.',
+      v_q.invoice_number using errcode = '22023';
+  end if;
+  update public.client_charges
+     set cancelled_at = public.raptor_now(), cancelled_reason = v_reason
+   where id = v_q.charge_id and cancelled_at is null;
+  update public.client_quotes set status = 'cancelled', cancelled_reason = v_reason where id = p_quote;
+end $$;
+
+-- What the client page reads: each document with its lines and, for an invoice, what has come in on it.
+create or replace function public.client_quotes_list(p_company uuid)
+returns table (
+  id uuid, quote_number text, status text, quoted_on date, valid_until date, notes text,
+  vat_rate numeric, subtotal numeric, vat numeric, invoice_number text, invoiced_on date,
+  cancelled_reason text, paid numeric, paid_at timestamptz, lines jsonb)
+language sql stable security definer set search_path to 'public' as $$
+  select q.id, q.quote_number, q.status, q.quoted_on, q.valid_until, q.notes,
+         q.vat_rate, q.subtotal, q.vat, q.invoice_number, q.invoiced_on, q.cancelled_reason,
+         case when q.charge_id is null then 0
+              when c.paid_at is not null then round(c.amount + c.vat, 2)
+              else public.client_charge_paid(q.charge_id) end,
+         c.paid_at,
+         coalesce((select jsonb_agg(jsonb_build_object(
+                     'service_price_id', l.service_price_id, 'description', l.description,
+                     'quantity', l.quantity, 'unit_price', l.unit_price, 'line_total', l.line_total)
+                     order by l.position)
+                     from public.client_quote_lines l where l.quote_id = q.id), '[]'::jsonb)
+    from public.client_quotes q
+    left join public.client_charges c on c.id = q.charge_id
+   where q.company_id = p_company and public.has_capability('business.view')
+   order by q.created_at desc
+$$;
+
+revoke all on function public.save_client_quote(uuid, uuid, date, text, jsonb) from public, anon;
+revoke all on function public.set_client_quote_status(uuid, text) from public, anon;
+revoke all on function public.issue_client_invoice(uuid) from public, anon;
+revoke all on function public.cancel_client_invoice(uuid, text) from public, anon;
+revoke all on function public.client_quotes_list(uuid) from public, anon;
+grant execute on function public.save_client_quote(uuid, uuid, date, text, jsonb) to authenticated;
+grant execute on function public.set_client_quote_status(uuid, text) to authenticated;
+grant execute on function public.issue_client_invoice(uuid) to authenticated;
+grant execute on function public.cancel_client_invoice(uuid, text) to authenticated;
+grant execute on function public.client_quotes_list(uuid) to authenticated;
+
+-- CLEAR STAGING EMPTIES client_charges, and a quote points at one: both new tables join its list, or the
+-- truncate is refused. The function is rewritten from its own live text with that one change.
+do $$
+declare v_def text;
+begin
+  select pg_get_functiondef(p.oid) into v_def from pg_proc p
+   where p.pronamespace = 'public'::regnamespace and p.proname = 'clear_staging';
+  if v_def is null then raise exception 'clear_staging is not there.'; end if;
+  if position('public.client_quotes' in v_def) = 0 then
+    if position('public.client_charges, ' in v_def) = 0 then
+      raise exception 'clear_staging no longer lists client_charges the way this expects.';
+    end if;
+    execute replace(v_def, 'public.client_charges, ',
+                    'public.client_quote_lines, public.client_quotes, public.client_charges, ');
+  end if;
+end $$;
+
+-- AND THE SAME FUNCTION WRITTEN OUT, as this file's last copy of it must read (check-clear-staging reads the last
+-- definition here to hold every table that points into the truncate). It is this file's previous copy with the two
+-- quote tables added -- exactly what the block above makes of it. Staging's live copy also lists the WhatsApp
+-- tables, from that branch; supabase/current/functions/clear_staging.sql is the live text.
+create or replace function public.clear_staging(p_start date, p_confirm text)
+returns jsonb
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  v_old date := public.raptor_today();
+  v_accounts integer;
+begin
+  perform public.staging_clock_guard();
+  if p_confirm is distinct from 'CLEAR STAGING' then
+    raise exception 'Type CLEAR STAGING to clear it.' using errcode = '22023';
+  end if;
+  if p_start is null then
+    raise exception 'Say which date the clock starts on.' using errcode = '22023';
+  end if;
+
+  select count(*) into v_accounts from public.debtor_accounts;
+
+  execute 'trunc' || 'ate table public.client_payment_applications, public.client_payment_arrangements, '
+    || 'public.client_business_receipts, public.payover_run_sends, public.payover_run_lines, public.payover_runs, '
+    || 'public.payment_restatement_events, public.payment_restatements, '
+    || 'public.payment_allocations, public.trust_creditor_entries, public.trust_payments_out, '
+    || 'public.bank_statement_lines, public.client_quote_lines, public.client_quotes, public.client_charges, public.account_payments, '
+    || 'public.account_documents, public.account_trace_items, public.account_traces, '
+    || 'public.diary_entries, public.promises_to_pay, '
+    || 'public.workflow_run_holds, public.workflow_run_steps, public.workflow_runs, '
+    || 'public.sms_messages, public.signing_requests, public.account_fees, public.account_interest_accruals, '
+    || 'public.account_settlements, public.account_reminders, public.account_calls, public.account_emails, '
+    || 'public.account_queries, public.account_judgments, public.account_notes, public.account_status_events, '
+    || 'public.account_desk_history, public.account_director_companies, public.account_directors, '
+    || 'public.account_authorised_contacts, public.account_contacts, public.account_balances, '
+    || 'public.notifications, public.activities, public.tasks, public.proposals, public.business_expenses, '
+    || 'public.handover_draft_rows, public.handover_drafts, public.client_documents, public.swordfish_holding, ' || 'public.marketing_workflow_steps, public.marketing_workflows, public.marketing_send_events, public.marketing_sends, public.marketing_campaigns, ' || 'public.campaign_messages, public.campaigns, ' || 'public.clerk_commission_carried, ' || 'public.leave_applications, public.leave_records';
+
+  execute 'de' || 'lete from public.debtor_accounts';
+  execute 'de' || 'lete from public.handovers';
+  execute 'de' || 'lete from public.deals';
+  execute 'de' || 'lete from public.contacts';
+  execute 'de' || 'lete from public.leads';
+  execute 'de' || 'lete from public.marketing_lists';
+  execute 'de' || 'lete from public.companies';
+
+  perform set_config('raptor.trust_opening', 'on', true);
+  update public.firm_settings
+     set trust_opening_balance = null, trust_opening_date = null
+   where id = true;
+  perform set_config('raptor.trust_opening', '', true);
+
+  update public.staging_clock set business_date = p_start, set_at = now(), set_by = auth.uid() where id;
+  if not found then
+    insert into public.staging_clock (id, business_date, set_at, set_by) values (true, p_start, now(), auth.uid());
+  end if;
+
+  insert into public.finance_setting_changes (setting, old_value, new_value, reason, changed_by)
+  values ('staging_clock', to_char(v_old, 'YYYY-MM-DD'), to_char(p_start, 'YYYY-MM-DD'),
+          'Staging cleared (' || v_accounts || ' accounts) and the clock started again', auth.uid());
+
+  return jsonb_build_object('accounts', v_accounts, 'clock', p_start);
+end $$;
+
+-- ============================================================================================
+-- Raptor H22, second pass (Stephan, 3 Dec, on the quotes): "Client liaison can make quotes, sales can make
+-- quotes, administrators can make quotes"; "invoice numbers ... should continue in existing series"; and
+-- "a letter of demand can only be sent once it's been paid".
+-- ============================================================================================
+
+-- WHO MAY QUOTE: a tick of its own, because business.view also opens the firm's expenses and drawings, which
+-- a liaison or a sales rep has no business seeing. Issuing the invoice is part of the same flow, so the same
+-- tick; CANCELLING an invoice stays with business.view (the Administrator), because it takes a debt away.
+create or replace function public.role_capabilities(p_role text)
+ RETURNS text[]
+ LANGUAGE sql
+ IMMUTABLE
+ SET search_path TO 'public'
+AS $function$
+  select case p_role
+    when 'Administrator' then array['quotes.raise',
+      'finance.view','business.view','people.leave','payment.record','payment.approve','payment.reverse','payment.move',
+      'payover.approve','payover.pay',
+      'book.hand_out','book.reassign','book.freeze','book.export','floor.lead','campaign.run','handover.upload','handover.discard',
+      'client.view','dispute.write_to_client','dispute.pool','mail.refile','settlement.approve',
+      'marketing.send','library.view','library.edit']
+    when 'Sales Manager' then array['quotes.raise','book.reassign','client.view','marketing.send','library.view']
+    when 'Sales Representative' then array['quotes.raise','client.view','library.view']
+    when 'Liaison Manager' then array['quotes.raise',
+      'payment.record','book.hand_out','book.reassign','book.freeze','book.export','campaign.run','handover.upload',
+      'client.view','dispute.write_to_client','settlement.approve','marketing.send','library.view']
+    when 'Liaison' then array['quotes.raise',
+      'payment.record','book.freeze','campaign.run','handover.upload','client.view','dispute.write_to_client','settlement.approve',
+      'library.view']
+    when 'Call Centre Manager' then array[
+      'payment.record','book.hand_out','book.export','floor.lead','campaign.run','client.view','library.view']
+    when 'Pre-legal Team Leader' then array[
+      'payment.record','book.hand_out','book.freeze','book.export','floor.lead','campaign.run','client.view','library.view']
+    -- NO client.view: a pre-legal agent works debtors, not the firm's relationships.
+    when 'Pre-legal Agent' then array['library.view']
+    when 'Read Only' then array['library.view']
+    else array[]::text[]
+  end
+$function$;;
+
+-- The quotes, the lines and the price list are read with the new tick; the price list is still changed only
+-- with business.view, on the Business workspace.
+drop policy if exists client_quotes_select on public.client_quotes;
+create policy client_quotes_select on public.client_quotes for select to authenticated
+  using ((select public.has_capability('quotes.raise')));
+drop policy if exists client_quote_lines_select on public.client_quote_lines;
+create policy client_quote_lines_select on public.client_quote_lines for select to authenticated
+  using ((select public.has_capability('quotes.raise')));
+drop policy if exists service_prices_select on public.service_prices;
+create policy service_prices_select on public.service_prices for select to authenticated
+  using ((select public.has_capability('quotes.raise') or public.has_capability('business.view')));
+
+-- A LINE THAT IS FOR LETTERS OF DEMAND. Each one on a PAID invoice lets one letter go out (below). Marked on
+-- the line rather than guessed from its words, because "Letter of demand and trace" is one line and two things.
+alter table public.client_quote_lines add column if not exists kind text not null default 'service';
+alter table public.client_quote_lines drop constraint if exists client_quote_lines_kind_check;
+alter table public.client_quote_lines add constraint client_quote_lines_kind_check
+  check (kind in ('service', 'letter_of_demand'));
+
+create or replace function public.save_client_quote(
+  p_quote uuid, p_company uuid, p_valid_until date, p_notes text, p_lines jsonb)
+returns uuid language plpgsql security definer set search_path to 'public' as $$
+declare
+  v_q public.client_quotes%rowtype;
+  v_id uuid := p_quote;
+  v_rate numeric;
+  v_sub numeric := 0;
+  v_line jsonb;
+  v_pos integer := 0;
+  v_desc text;
+  v_qty numeric;
+  v_price numeric;
+begin
+  if not public.has_capability('quotes.raise') then
+    raise exception 'Quotes and invoices need Quote a client (quotes.raise).' using errcode = '42501';
+  end if;
+  if p_lines is null or jsonb_typeof(p_lines) <> 'array' or jsonb_array_length(p_lines) = 0 then
+    raise exception 'A quote needs at least one line.' using errcode = '22023';
+  end if;
+  select coalesce(max(vat_rate), 0) into v_rate from public.firm_settings;
+
+  if v_id is null then
+    if not exists (select 1 from public.companies where id = p_company) then
+      raise exception 'No such client.' using errcode = 'P0002';
+    end if;
+    insert into public.client_quotes (company_id, quote_number, quoted_on, created_by)
+    values (p_company, public.next_document_number('QUO'), public.raptor_today(), auth.uid())
+    returning id into v_id;
+  else
+    select * into v_q from public.client_quotes where id = v_id for update;
+    if not found then raise exception 'That quote no longer exists.' using errcode = 'P0002'; end if;
+    if v_q.invoice_number is not null then
+      raise exception '% has been invoiced as %. An invoice is not edited; cancel it and raise a new one.',
+        v_q.quote_number, v_q.invoice_number using errcode = '22023';
+    end if;
+    delete from public.client_quote_lines where quote_id = v_id;
+  end if;
+
+  for v_line in select * from jsonb_array_elements(p_lines) loop
+    v_pos := v_pos + 1;
+    v_desc := nullif(btrim(coalesce(v_line->>'description', '')), '');
+    v_qty := round(coalesce((v_line->>'quantity')::numeric, 0), 2);
+    v_price := round(coalesce((v_line->>'unit_price')::numeric, -1), 2);
+    if v_desc is null then raise exception 'Line % says nothing. Say what it is for.', v_pos using errcode = '22023'; end if;
+    if v_qty <= 0 then raise exception 'Line % needs a quantity.', v_pos using errcode = '22023'; end if;
+    if v_price < 0 then raise exception 'Line % needs a price.', v_pos using errcode = '22023'; end if;
+    insert into public.client_quote_lines (quote_id, position, service_price_id, description, quantity, unit_price, line_total, kind)
+    values (v_id, v_pos, nullif(v_line->>'service_price_id', '')::uuid, v_desc, v_qty, v_price, round(v_qty * v_price, 2),
+            case when v_line->>'kind' = 'letter_of_demand' then 'letter_of_demand' else 'service' end);
+    if v_line->>'kind' = 'letter_of_demand' and v_qty <> trunc(v_qty) then
+      raise exception 'Line % is for letters of demand, so its quantity is a whole number of letters.', v_pos using errcode = '22023';
+    end if;
+    v_sub := v_sub + round(v_qty * v_price, 2);
+  end loop;
+  if v_sub <= 0 then
+    raise exception 'A quote for nothing is not a quote. Put a price on a line.' using errcode = '22023';
+  end if;
+
+  update public.client_quotes
+     set valid_until = p_valid_until, notes = nullif(btrim(coalesce(p_notes, '')), ''),
+         vat_rate = v_rate, subtotal = v_sub, vat = round(v_sub * v_rate, 2),
+         status = 'draft', accepted_at = null, cancelled_reason = null
+   where id = v_id;
+  return v_id;
+end $$;
+
+create or replace function public.set_client_quote_status(p_quote uuid, p_status text)
+returns void language plpgsql security definer set search_path to 'public' as $$
+declare v_q public.client_quotes%rowtype;
+begin
+  if not public.has_capability('quotes.raise') then
+    raise exception 'Quotes and invoices need Quote a client (quotes.raise).' using errcode = '42501';
+  end if;
+  if p_status not in ('draft', 'sent', 'accepted', 'declined', 'cancelled') then
+    raise exception 'A quote can be a draft, sent, accepted, declined or cancelled.' using errcode = '22023';
+  end if;
+  select * into v_q from public.client_quotes where id = p_quote for update;
+  if not found then raise exception 'That quote no longer exists.' using errcode = 'P0002'; end if;
+  if v_q.invoice_number is not null then
+    raise exception '% has been invoiced as %, so the quote is closed.', v_q.quote_number, v_q.invoice_number
+      using errcode = '22023';
+  end if;
+  update public.client_quotes
+     set status = p_status,
+         accepted_at = case when p_status = 'accepted' then coalesce(accepted_at, public.raptor_now()) else null end
+   where id = p_quote;
+end $$;
+
+create or replace function public.issue_client_invoice(p_quote uuid)
+returns text language plpgsql security definer set search_path to 'public' as $$
+declare
+  v_q public.client_quotes%rowtype;
+  v_number text;
+  v_charge uuid;
+  v_what text;
+begin
+  if not public.has_capability('quotes.raise') then
+    raise exception 'Quotes and invoices need Quote a client (quotes.raise).' using errcode = '42501';
+  end if;
+  select * into v_q from public.client_quotes where id = p_quote for update;
+  if not found then raise exception 'That quote no longer exists.' using errcode = 'P0002'; end if;
+  if v_q.invoice_number is not null then
+    raise exception '% has already been invoiced as %.', v_q.quote_number, v_q.invoice_number using errcode = '22023';
+  end if;
+  if v_q.status in ('declined', 'cancelled') then
+    raise exception '% was %. Reopen it before invoicing it.', v_q.quote_number, v_q.status using errcode = '22023';
+  end if;
+  if v_q.subtotal <= 0 then
+    raise exception 'There is nothing on % to invoice.', v_q.quote_number using errcode = '22023';
+  end if;
+
+  select string_agg(description, '; ' order by position) into v_what
+    from public.client_quote_lines where quote_id = p_quote;
+  v_number := public.next_document_number('INV');
+  insert into public.client_charges (
+    company_id, kind, description, amount, vat, settlement, invoice_number, raised_by, raised_on)
+  values (v_q.company_id, 'service', left(v_what, 500), v_q.subtotal, v_q.vat, 'invoice', v_number,
+          auth.uid(), public.raptor_today())
+  returning id into v_charge;
+
+  update public.client_quotes
+     set status = 'invoiced', invoice_number = v_number, invoiced_on = public.raptor_today(),
+         charge_id = v_charge, accepted_at = coalesce(accepted_at, public.raptor_now())
+   where id = p_quote;
+  return v_number;
+end $$;
+
+create or replace function public.client_quotes_list(p_company uuid)
+returns table (
+  id uuid, quote_number text, status text, quoted_on date, valid_until date, notes text,
+  vat_rate numeric, subtotal numeric, vat numeric, invoice_number text, invoiced_on date,
+  cancelled_reason text, paid numeric, paid_at timestamptz, lines jsonb)
+language sql stable security definer set search_path to 'public' as $$
+  select q.id, q.quote_number, q.status, q.quoted_on, q.valid_until, q.notes,
+         q.vat_rate, q.subtotal, q.vat, q.invoice_number, q.invoiced_on, q.cancelled_reason,
+         case when q.charge_id is null then 0
+              when c.paid_at is not null then round(c.amount + c.vat, 2)
+              else public.client_charge_paid(q.charge_id) end,
+         c.paid_at,
+         coalesce((select jsonb_agg(jsonb_build_object(
+                     'service_price_id', l.service_price_id, 'description', l.description,
+                     'quantity', l.quantity, 'unit_price', l.unit_price, 'line_total', l.line_total, 'kind', l.kind)
+                     order by l.position)
+                     from public.client_quote_lines l where l.quote_id = q.id), '[]'::jsonb)
+    from public.client_quotes q
+    left join public.client_charges c on c.id = q.charge_id
+   where q.company_id = p_company and public.has_capability('quotes.raise')
+   order by q.created_at desc
+$$;
+
+-- THE FIRM'S OWN SERIES, CONTINUED. "invoice numbers ... should continue in existing series ... with zeros":
+-- so the prefix, the next number and how many digits are the firm's to set, once, on the Business workspace.
+-- Never backwards past a number already issued here: a number is never used twice.
+alter table public.document_numbers add column if not exists prefix text;
+alter table public.document_numbers add column if not exists width integer not null default 4;
+alter table public.document_numbers drop constraint if exists document_numbers_width_check;
+alter table public.document_numbers add constraint document_numbers_width_check check (width between 1 and 10);
+update public.document_numbers set prefix = series || '-' where prefix is null;
+alter table public.document_numbers alter column prefix set not null;
+drop policy if exists document_numbers_select on public.document_numbers;
+create policy document_numbers_select on public.document_numbers for select to authenticated
+  using ((select public.has_capability('business.view')));
+grant select on public.document_numbers to authenticated;
+
+create or replace function public.next_document_number(p_series text)
+returns text language plpgsql security definer set search_path to 'public' as $$
+declare v_n integer; v_prefix text; v_width integer;
+begin
+  update public.document_numbers set last_number = last_number + 1
+   where series = p_series returning last_number, prefix, width into v_n, v_prefix, v_width;
+  if v_n is null then raise exception 'No number series called %.', p_series using errcode = 'P0002'; end if;
+  return v_prefix || lpad(v_n::text, greatest(v_width, length(v_n::text)), '0');
+end $$;
+revoke all on function public.next_document_number(text) from public, anon, authenticated;
+
+create or replace function public.set_document_series(p_series text, p_prefix text, p_next integer, p_width integer)
+returns void language plpgsql security definer set search_path to 'public' as $$
+declare
+  v_row public.document_numbers%rowtype;
+  v_prefix text := coalesce(p_prefix, '');
+  v_used boolean;
+begin
+  if not public.has_capability('business.view') then
+    raise exception 'Setting the numbering needs See the firm''s own accounts (business.view).' using errcode = '42501';
+  end if;
+  select * into v_row from public.document_numbers where series = p_series for update;
+  if not found then raise exception 'No number series called %.', p_series using errcode = 'P0002'; end if;
+  if v_prefix ~ '\s$' or v_prefix ~ '^\s' then
+    raise exception 'The prefix starts or ends with a space. Take it out.' using errcode = '22023';
+  end if;
+  if p_next is null or p_next < 1 then raise exception 'Say the next number, from 1.' using errcode = '22023'; end if;
+  if p_width is null or p_width not between 1 and 10 then raise exception 'Say how many digits, from 1 to 10.' using errcode = '22023'; end if;
+  -- NOT BACKWARDS INTO NUMBERS ALREADY ISSUED UNDER THE SAME PREFIX: those are on paper a client holds.
+  if v_prefix = v_row.prefix and p_next <= v_row.last_number then
+    raise exception '% has already been issued, so the next number cannot be lower than %.',
+      v_row.prefix || lpad(v_row.last_number::text, v_row.width, '0'), v_row.last_number + 1 using errcode = '22023';
+  end if;
+  -- AND NOT ONTO A NUMBER THAT EXISTS, whatever the prefix: the unique keys would refuse it later, mid-issue.
+  select exists (
+    select 1 from public.client_quotes q
+     where (p_series = 'INV' and q.invoice_number = v_prefix || lpad(p_next::text, p_width, '0'))
+        or (p_series = 'QUO' and q.quote_number = v_prefix || lpad(p_next::text, p_width, '0'))) into v_used;
+  if v_used then
+    raise exception '% has already been used.', v_prefix || lpad(p_next::text, p_width, '0') using errcode = '22023';
+  end if;
+  update public.document_numbers set prefix = v_prefix, last_number = p_next - 1, width = p_width where series = p_series;
+end $$;
+revoke all on function public.set_document_series(text, text, integer, integer) from public, anon;
+grant execute on function public.set_document_series(text, text, integer, integer) to authenticated;
+
+-- PAID LETTERS OF DEMAND. A letter written as a service goes out only against a letter-of-demand line on an
+-- invoice the client has PAID IN FULL; each letter claims one. Claiming the same letter twice (the same
+-- client, debtor and payment reference -- a re-send, a second download) uses no second one.
+create table if not exists public.demand_letter_claims (
+  id uuid primary key default gen_random_uuid(),
+  company_id uuid not null references public.companies(id),
+  debtor text not null,
+  reference text not null,
+  claimed_by uuid references public.profiles(id),
+  claimed_at timestamptz not null default now()
+);
+create unique index if not exists demand_letter_claims_one_per_letter
+  on public.demand_letter_claims (company_id, lower(btrim(debtor)), lower(btrim(reference)));
+alter table public.demand_letter_claims enable row level security;
+drop policy if exists demand_letter_claims_select on public.demand_letter_claims;
+create policy demand_letter_claims_select on public.demand_letter_claims for select to authenticated
+  using ((select public.has_capability('client.view')));
+grant select on public.demand_letter_claims to authenticated;
+
+create or replace function public.demand_letters_paid(p_company uuid)
+returns table (paid integer, used integer, available integer)
+language sql stable security definer set search_path to 'public' as $$
+  with p as (
+    select coalesce(sum(trunc(l.quantity)), 0)::integer as n
+      from public.client_quotes q
+      join public.client_charges c on c.id = q.charge_id
+      join public.client_quote_lines l on l.quote_id = q.id and l.kind = 'letter_of_demand'
+     where q.company_id = p_company and q.status = 'invoiced'
+       and c.cancelled_at is null and c.paid_at is not null
+  ), u as (
+    select count(*)::integer as n from public.demand_letter_claims where company_id = p_company
+  )
+  select p.n, u.n, greatest(p.n - u.n, 0) from p, u
+   where public.has_capability('client.view')
+$$;
+
+create or replace function public.claim_demand_letter(p_company uuid, p_debtor text, p_reference text)
+returns uuid language plpgsql security definer set search_path to 'public' as $$
+declare
+  v_debtor text := nullif(btrim(coalesce(p_debtor, '')), '');
+  v_ref text := nullif(btrim(coalesce(p_reference, '')), '');
+  v_id uuid;
+  v_left integer;
+  v_name text;
+begin
+  if not public.has_capability('client.view') then
+    raise exception 'Sending a letter of demand needs Look at a client (client.view).' using errcode = '42501';
+  end if;
+  if v_debtor is null or v_ref is null then
+    raise exception 'The letter needs the debtor and the payment reference before it goes out.' using errcode = '22023';
+  end if;
+  select name into v_name from public.companies where id = p_company for update;
+  if not found then raise exception 'No such client.' using errcode = 'P0002'; end if;
+  select id into v_id from public.demand_letter_claims
+   where company_id = p_company and lower(btrim(debtor)) = lower(v_debtor) and lower(btrim(reference)) = lower(v_ref);
+  if v_id is not null then return v_id; end if;
+  select available into v_left from public.demand_letters_paid(p_company);
+  if coalesce(v_left, 0) <= 0 then
+    raise exception '% has no paid letter of demand left. Invoice it on the client (a line marked as letters of demand), record the payment, and the letter can go out.', v_name
+      using errcode = '22023';
+  end if;
+  insert into public.demand_letter_claims (company_id, debtor, reference, claimed_by)
+  values (p_company, v_debtor, v_ref, auth.uid()) returning id into v_id;
+  return v_id;
+end $$;
+revoke all on function public.demand_letters_paid(uuid) from public, anon;
+revoke all on function public.claim_demand_letter(uuid, text, text) from public, anon;
+grant execute on function public.demand_letters_paid(uuid) to authenticated;
+grant execute on function public.claim_demand_letter(uuid, text, text) to authenticated;
+
+-- Clear staging empties the claims with everything else that points at a client.
+do $$
+declare v_def text;
+begin
+  select pg_get_functiondef(p.oid) into v_def from pg_proc p
+   where p.pronamespace = 'public'::regnamespace and p.proname = 'clear_staging';
+  if position('public.demand_letter_claims' in v_def) = 0 then
+    if position('public.client_quote_lines, ' in v_def) = 0 then
+      raise exception 'clear_staging no longer lists client_quote_lines the way this expects.';
+    end if;
+    execute replace(v_def, 'public.client_quote_lines, ', 'public.demand_letter_claims, public.client_quote_lines, ');
+  end if;
+end $$;
+
+-- clear_staging as this file's last copy must read: the previous one with demand_letter_claims added, which is what
+-- the block above makes of the live text (staging's also lists the WhatsApp tables -- see check-function-snapshot).
+create or replace function public.clear_staging(p_start date, p_confirm text)
+returns jsonb
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  v_old date := public.raptor_today();
+  v_accounts integer;
+begin
+  perform public.staging_clock_guard();
+  if p_confirm is distinct from 'CLEAR STAGING' then
+    raise exception 'Type CLEAR STAGING to clear it.' using errcode = '22023';
+  end if;
+  if p_start is null then
+    raise exception 'Say which date the clock starts on.' using errcode = '22023';
+  end if;
+
+  select count(*) into v_accounts from public.debtor_accounts;
+
+  execute 'trunc' || 'ate table public.client_payment_applications, public.client_payment_arrangements, '
+    || 'public.client_business_receipts, public.payover_run_sends, public.payover_run_lines, public.payover_runs, '
+    || 'public.payment_restatement_events, public.payment_restatements, '
+    || 'public.payment_allocations, public.trust_creditor_entries, public.trust_payments_out, '
+    || 'public.bank_statement_lines, public.demand_letter_claims, public.client_quote_lines, public.client_quotes, public.client_charges, public.account_payments, '
+    || 'public.account_documents, public.account_trace_items, public.account_traces, '
+    || 'public.diary_entries, public.promises_to_pay, '
+    || 'public.workflow_run_holds, public.workflow_run_steps, public.workflow_runs, '
+    || 'public.sms_messages, public.signing_requests, public.account_fees, public.account_interest_accruals, '
+    || 'public.account_settlements, public.account_reminders, public.account_calls, public.account_emails, '
+    || 'public.account_queries, public.account_judgments, public.account_notes, public.account_status_events, '
+    || 'public.account_desk_history, public.account_director_companies, public.account_directors, '
+    || 'public.account_authorised_contacts, public.account_contacts, public.account_balances, '
+    || 'public.notifications, public.activities, public.tasks, public.proposals, public.business_expenses, '
+    || 'public.handover_draft_rows, public.handover_drafts, public.client_documents, public.swordfish_holding, ' || 'public.marketing_workflow_steps, public.marketing_workflows, public.marketing_send_events, public.marketing_sends, public.marketing_campaigns, ' || 'public.campaign_messages, public.campaigns, ' || 'public.clerk_commission_carried, ' || 'public.leave_applications, public.leave_records';
+
+  execute 'de' || 'lete from public.debtor_accounts';
+  execute 'de' || 'lete from public.handovers';
+  execute 'de' || 'lete from public.deals';
+  execute 'de' || 'lete from public.contacts';
+  execute 'de' || 'lete from public.leads';
+  execute 'de' || 'lete from public.marketing_lists';
+  execute 'de' || 'lete from public.companies';
+
+  perform set_config('raptor.trust_opening', 'on', true);
+  update public.firm_settings
+     set trust_opening_balance = null, trust_opening_date = null
+   where id = true;
+  perform set_config('raptor.trust_opening', '', true);
+
+  update public.staging_clock set business_date = p_start, set_at = now(), set_by = auth.uid() where id;
+  if not found then
+    insert into public.staging_clock (id, business_date, set_at, set_by) values (true, p_start, now(), auth.uid());
+  end if;
+
+  insert into public.finance_setting_changes (setting, old_value, new_value, reason, changed_by)
+  values ('staging_clock', to_char(v_old, 'YYYY-MM-DD'), to_char(p_start, 'YYYY-MM-DD'),
+          'Staging cleared (' || v_accounts || ' accounts) and the clock started again', auth.uid());
+
+  return jsonb_build_object('accounts', v_accounts, 'clock', p_start);
+end $$;
+
+-- Raptor H22 (3 Dec): WHO A WORKFLOW'S EMAILS GO TO, CHOSEN WHEN IT IS STARTED.
+-- Stephan: "if you want to send a section 129 and there are multiple email addresses on the account ... ask you
+-- which email addresses you want to send this email." The runner sent every email step to the PRIMARY address
+-- alone. The addresses ticked on the start press are kept here and every email step of the run reads them, so the
+-- final notice, the listing notice and the summons go where the section 129 went. NULL is the primary alone --
+-- every run started before this, and every run that starts itself (allocation) with nobody there to choose.
+-- The runner keeps only addresses still live on the account (src/lib/sendTo.ts emailRecipients), so a retired
+-- address is never written to again on the strength of this list.
+alter table public.workflow_runs add column if not exists email_to text[];
+comment on column public.workflow_runs.email_to is
+  'The email addresses chosen when the run was started by hand (Raptor H22). Every email step goes to those still live on the account; NULL or none live = the primary address alone.';
 -- ============================================================================================
 -- Raptor H22 (migration h22_left_to_take_knows_the_opening, staging 3 Dec) -- "WHAT IS LEFT TO TAKE" COUNTS WHAT
 -- SWORDFISH TOOK. The engine has read the opening position since 2 Dec (engine_balances); this panel did not, so an
@@ -68960,6 +69805,30 @@ begin
 end
 $$;
 
+-- Raptor H22 (3 Dec): THE SUMMARY OF ACCOUNT GOES WITH THE SECTION 129. Stephan: "when you send out a section 129, that
+-- the statement should be accompanying that. Not necessarily a statement, but maybe the summary of account." The runner
+-- attaches a one-page summary (accountSummaryLetter.summaryOfAccount), built for the account on the day it sends,
+-- BESIDE the template's own letter -- unlike attaches_statement, which stands in for it.
+alter table public.message_templates
+  add column if not exists attaches_summary boolean not null default false;
+comment on column public.message_templates.attaches_summary is
+  'Raptor H22 (Stephan, 3 Dec: "when you send out a section 129 ... the summary of account" should accompany it). The workflow runner attaches a one-page summary of account, built for the account on the day it sends, BESIDE the template''s own letter. Email only.';
+alter table public.message_templates drop constraint if exists message_templates_summary_is_email;
+alter table public.message_templates add constraint message_templates_summary_is_email
+  check (attaches_summary = false or kind = 'email');
+update public.message_templates set attaches_summary = true
+ where seed_key in ('email-s129-cover-individual', 'email-s129-cover-company');
+
+-- Raptor H22 (Stephan, 3 Dec): "REPRESENTATIVE", NOT "DULY AUTHORISED AGENT". "Don't say verified agent on behalf of
+-- Lord Farquad, just say like representative." The letters are data carried from scripts/letters/letters.json (all
+-- twenty-three notices redrawn in the one format the same day, by seed_key); this is the same wording on the
+-- covering emails that sign off the same way. Staging 3 Dec. Idempotent.
+update public.message_templates
+   set body = replace(replace(body, 'Duly authorised agent of', 'Representative of'),
+                      'duly authorised agent of', 'representative of'),
+       updated_at = now()
+ where body ilike '%duly authorised agent of%';
+
 -- =====================================================================================
 -- Raptor H22 (migration h22_workflow_internals_not_callable, staging 3 Dec) -- THE WORKFLOW'S OWN LEVERS ARE NOT AN API.
 --
@@ -69414,6 +70283,188 @@ comment on function public.signing_request_guard() is
   'A login sends a document out unsigned and attaches its terms once; the signature is the signer''s (Raptor H22).';
 comment on function public.companies_money_guard() is
   'A client''s commission and bank details change only for somebody with finance.view (Raptor H22).';
+
+
+-- ============================================================================================
+-- SENDING PAUSED (Raptor H22, S24 -- Stephan, 4 Dec): NOTHING LEAVES THE BUILDING WHILE THE BOOK
+-- COMES OVER.
+--
+-- THE FIRM: "Can we make it for now that it doesn't send out any emails and messages as we are
+-- testing bringing the book over starting with 3 clients." Importing real clients puts real debtors'
+-- addresses and numbers into Raptor; a workflow step, a campaign, a portal reply or somebody testing
+-- the Send button would then reach a real person, and an SMS is charged to them under item 1(c).
+--
+-- ONE SWITCH, READ BY EVERY SENDER ON THE SERVER (api/_lib/sendingPaused.ts): the workflow runner
+-- records a due step 'skipped' (nothing sent, no fee); sendAsUser and sendSms refuse; the marketing
+-- sender refuses. Login codes and the firm's own error alerts are not messages to a client or a
+-- debtor and still go, or a pause would lock everybody out of the app it is protecting.
+--
+-- A TIME, NOT A BOOLEAN: null is sending, a time is "paused since", and the banner says since when
+-- and by whom. SET ONLY THROUGH set_sending_paused -- the firm's-details page writes every column
+-- back as it loaded it (the five lists), so a page opened before the pause and saved after it would
+-- otherwise quietly switch sending back on. The guard trigger keeps the old value on any other write.
+-- ============================================================================================
+alter table public.firm_settings
+  add column if not exists sending_paused_at timestamptz;
+alter table public.firm_settings
+  add column if not exists sending_paused_by uuid references public.profiles(id) on delete set null;
+comment on column public.firm_settings.sending_paused_at is
+  'Null: Raptor sends. A time: every email and SMS to a client or debtor is refused (workflow steps are recorded skipped) since then. Set only by set_sending_paused.';
+comment on column public.firm_settings.sending_paused_by is
+  'Who paused sending. Set only by set_sending_paused.';
+
+create or replace function public.protect_sending_paused()
+returns trigger language plpgsql set search_path to 'public'
+as $$
+begin
+  if (new.sending_paused_at, new.sending_paused_by) is distinct from (old.sending_paused_at, old.sending_paused_by)
+     and coalesce(current_setting('raptor.sending_paused', true), '') <> 'on' then
+    new.sending_paused_at := old.sending_paused_at;
+    new.sending_paused_by := old.sending_paused_by;
+  end if;
+  return new;
+end;
+$$;
+revoke all on function public.protect_sending_paused() from public, anon;
+
+create or replace trigger protect_sending_paused
+  before update on public.firm_settings
+  for each row execute function public.protect_sending_paused();
+
+-- Security INVOKER: firm_settings' own write policy (Administrator) still applies underneath the check.
+create or replace function public.set_sending_paused(p_paused boolean)
+returns timestamptz language plpgsql security invoker set search_path to 'public'
+as $$
+declare
+  v_at timestamptz;
+begin
+  if public.current_user_role() is distinct from 'Administrator' then
+    raise exception 'Only an Administrator may pause or resume sending.' using errcode = '42501';
+  end if;
+  perform set_config('raptor.sending_paused', 'on', true);
+  update public.firm_settings
+     set sending_paused_at = case when p_paused then coalesce(sending_paused_at, now()) end,
+         sending_paused_by = case when p_paused then coalesce(sending_paused_by, auth.uid()) end
+   where id = true
+  returning sending_paused_at into v_at;
+  perform set_config('raptor.sending_paused', 'off', true);
+  return v_at;
+end;
+$$;
+revoke all on function public.set_sending_paused(boolean) from public, anon;
+grant execute on function public.set_sending_paused(boolean) to authenticated;
+comment on function public.set_sending_paused(boolean) is
+  'Pauses (true) or resumes (false) every email and SMS to clients and debtors. Administrator only. Pausing twice keeps the first time.';
+
+-- PAUSED FROM THE MOMENT THIS LANDS: the firm asked for it "for now", before the first client is imported. Nobody
+-- pressed anything, so there is nobody to name; the banner says "paused" without a name.
+select set_config('raptor.sending_paused', 'on', true);
+update public.firm_settings set sending_paused_at = coalesce(sending_paused_at, now()) where id = true;
+select set_config('raptor.sending_paused', 'off', true);
+-- ============================================================================================================
+-- THE IMPORT AT THE SIZE OF THE REAL BOOK (S24 · Raptor H22, 4 Dec).
+--
+-- THE FIRM, importing two clients (7 178 accounts): "debtor accounts, row 5500: canceling statement due to
+-- statement timeout. Taking the partial import back out ALSO failed (canceling statement due to statement
+-- timeout). Half of this import is still in the database." A request from the app may run for 8 seconds
+-- (authenticated's statement_timeout). Two things grew with the table until they passed it, measured on staging:
+--
+--   1. EVERY ACCOUNT INSERTED READ EVERY ACCOUNT. next_case_number asks "does anybody have this number?" as
+--      upper(case_number) = ..., and the only index was on case_number itself, so each row scanned the table: the
+--      twelfth batch of 500 took over 8 s. Indexed on upper(case_number), the question is one lookup.
+--   2. EVERY ACCOUNT DELETED READ EVERY EMAIL, TWICE. user_emails points at an account by linked_account_id and
+--      moved_from_account_id, neither indexed; 100 accounts took 1.46 s there and 0.17 s in the other 39 links
+--      together. So did every other link below with no index under it: fine on an empty table, and a scan per
+--      deleted row on a full one. Indexes only -- no rule, policy or figure changes.
+--
+-- AND TAKING AN IMPORT BACK OUT IS DONE IN PARTS. Even indexed, one statement deleting a book (7 000 accounts, 400 000
+-- fees and everything else that goes with an account) cannot be promised inside 8 seconds, and over 2 000 clients
+-- are still to come. discard_import_batch_part takes out at most p_limit accounts and says how many remain; the app
+-- calls it until none do, and only then do the batches, the clients and the run's own record follow. The same
+-- guards as discard_import_batch, which stays as it is for a run small enough to go in one.
+-- ============================================================================================================
+create index if not exists debtor_accounts_case_number_upper_idx on public.debtor_accounts (upper(case_number));
+
+create index if not exists user_emails_linked_account_idx on public.user_emails (linked_account_id) where linked_account_id is not null;
+create index if not exists user_emails_moved_from_account_idx on public.user_emails (moved_from_account_id) where moved_from_account_id is not null;
+create index if not exists user_emails_linked_company_idx on public.user_emails (linked_company_id) where linked_company_id is not null;
+create index if not exists client_charges_account_idx on public.client_charges (account_id) where account_id is not null;
+create index if not exists trust_payments_out_account_idx on public.trust_payments_out (account_id) where account_id is not null;
+create index if not exists payment_allocations_excess_moved_to_idx on public.payment_allocations (excess_moved_to) where excess_moved_to is not null;
+create index if not exists account_trace_items_promoted_contact_idx on public.account_trace_items (promoted_contact_id) where promoted_contact_id is not null;
+create index if not exists sms_messages_fee_idx on public.sms_messages (fee_id) where fee_id is not null;
+create index if not exists account_payments_corrects_idx on public.account_payments (corrects_payment_id) where corrects_payment_id is not null;
+create index if not exists bank_statement_lines_returned_payment_idx on public.bank_statement_lines (returned_payment_id) where returned_payment_id is not null;
+create index if not exists promises_to_pay_payment_idx on public.promises_to_pay (payment_id) where payment_id is not null;
+create index if not exists trust_creditor_entries_payment_idx on public.trust_creditor_entries (payment_id) where payment_id is not null;
+create index if not exists diary_entries_moved_to_idx on public.diary_entries (moved_to) where moved_to is not null;
+create index if not exists signing_requests_promise_idx on public.signing_requests (promise_id) where promise_id is not null;
+create index if not exists client_handover_submissions_handover_idx on public.client_handover_submissions (handover_id) where handover_id is not null;
+create index if not exists handover_drafts_handover_idx on public.handover_drafts (handover_id) where handover_id is not null;
+create index if not exists companies_parent_idx on public.companies (parent_company_id) where parent_company_id is not null;
+create index if not exists activities_company_idx on public.activities (company_id) where company_id is not null;
+create index if not exists contacts_company_idx on public.contacts (company_id) where company_id is not null;
+create index if not exists deals_company_idx on public.deals (company_id) where company_id is not null;
+create index if not exists leads_company_idx on public.leads (company_id) where company_id is not null;
+create index if not exists tasks_company_idx on public.tasks (company_id) where company_id is not null;
+create index if not exists proposals_company_idx on public.proposals (company_id) where company_id is not null;
+create index if not exists mail_folders_company_idx on public.mail_folders (company_id) where company_id is not null;
+create index if not exists marketing_sends_company_idx on public.marketing_sends (company_id) where company_id is not null;
+create index if not exists finance_setting_changes_company_idx on public.finance_setting_changes (company_id) where company_id is not null;
+create index if not exists clerk_commission_carried_company_idx on public.clerk_commission_carried (company_id) where company_id is not null;
+create index if not exists client_business_receipts_company_idx on public.client_business_receipts (company_id) where company_id is not null;
+
+create or replace function public.discard_import_batch_part(p_batch uuid, p_limit integer default 200)
+ returns jsonb
+ language plpgsql
+ security definer
+ set search_path to 'public'
+as $$
+declare
+  v_accounts int;
+  v_remaining int;
+  v_batches int := 0;
+  v_clients int := 0;
+begin
+  -- The same three guards as discard_import_batch, word for word: who may, which run, and never money already split.
+  if public.current_user_role() is distinct from 'Administrator' or not public.has_capability('finance.view') then
+    raise exception 'Only an Administrator with the trust account can take an import back out.' using errcode = '42501';
+  end if;
+  if p_batch is null then
+    raise exception 'Which import? No batch id was given.' using errcode = '22023';
+  end if;
+  if exists (select 1 from public.payment_allocations a
+               join public.debtor_accounts d on d.id = a.account_id
+              where d.import_batch_id = p_batch)
+     or exists (select 1 from public.trust_creditor_entries t
+                  join public.debtor_accounts d on d.id = t.account_id
+                 where d.import_batch_id = p_batch) then
+    raise exception 'Money on this import has already been split or put in trust, so it cannot simply be taken out. Ask an administrator.'
+      using errcode = '22023';
+  end if;
+
+  delete from public.debtor_accounts
+   where id in (select id from public.debtor_accounts where import_batch_id = p_batch
+                 limit greatest(1, least(coalesce(p_limit, 200), 1000)));
+  get diagnostics v_accounts = row_count;
+  select count(*) into v_remaining from public.debtor_accounts where import_batch_id = p_batch;
+
+  -- ONLY ONCE NO ACCOUNT IS LEFT: a batch or a client taken out from under accounts still standing would either
+  -- be refused or take them with it, and the run is not "taken back out" until it all is.
+  if v_remaining = 0 then
+    delete from public.handovers where import_batch_id = p_batch;
+    get diagnostics v_batches = row_count;
+    delete from public.companies where import_batch_id = p_batch;
+    get diagnostics v_clients = row_count;
+    update public.swordfish_import_runs set discarded_at = now()
+     where id = p_batch and discarded_at is null;
+  end if;
+
+  return jsonb_build_object('accounts', v_accounts, 'remaining', v_remaining, 'batches', v_batches, 'clients', v_clients);
+end $$;
+
+revoke execute on function public.discard_import_batch_part(uuid, integer) from public, anon;
+grant execute on function public.discard_import_batch_part(uuid, integer) to authenticated, service_role;
 
 
 -- ---------------------------------------------------------------------------------------------

@@ -1,89 +1,48 @@
 /**
- * THE LETTER OF DEMAND BUILDER (Raptor · Handover 16, S13 -- Ryno, 3 Nov).
+ * THE LETTER OF DEMAND BUILDER (Raptor · Handover 16, S13 -- Ryno, 3 Nov; simplified Raptor · Handover 22, 3 Dec).
  *
- * Ryno built this as a page of its own -- "Bredell Ferreira - Letter of Demand Builder" -- and asked for
- * it inside Raptor: "under clients ... a plus new letter ... and then we need to build in this letter of
- * demand builder thing that I made". What he asked for on top of his page:
+ * Ryno built this as a page of its own and asked for it inside Raptor: "under clients ... a plus new letter".
+ * It is for an outside client who wants a letter of demand as a service. What he asked for and what stays:
  *
  *  - the CLIENT found by typing, "like Google search", and the DEBTOR found on that client's book, or by
  *    the account's reference -- "and then it will fetch all the information";
  *  - "or you can manually enter all the information": nothing has to come from Raptor;
- *  - "the person should still be able to make micro edits or edit the document as they go" -- an invoice
- *    list filled from an account is a starting point, never the answer, and the wording is editable;
  *  - send it from Raptor to the debtor's email, "controlled from which email address", or download it and
  *    send it yourself.
  *
- * THIS FILE IS THE PURE HALF: the letter's state, its arithmetic, its wording and what is missing. No DOM,
- * no database, so check-letter-demand can break each rule and watch it fail. The page is
- * src/pages/letters/LetterOfDemandPage.tsx; drawing the PDF is letterPdf.ts.
+ * WHAT CHANGED ON 3 DEC (Stephan): this letter and the one the collections workflow attaches "should look
+ * exactly the same and have the same format and everything ... Let's simplify things." A first pass kept
+ * this letter's own wording, its invoice table and its acknowledgement-of-receipt page in the new format,
+ * and he sent it back: "The first one that you made was fine ... Now you're complicating things." Asked, he
+ * chose the IDENTICAL letter: same four sections, same words, no invoice table, no acknowledgement page,
+ * and a form that asks only for the debtor, the client, the balance, the deadline and the reference. So
+ * the letter is letterFormat.ts's demandLetter(), the very function the workflow's is built from, and the
+ * only difference is his second answer: the debtor pays THE CLIENT'S account, not the firm's trust account.
  *
- * THE LAYOUT AND THE WORDS ARE RYNO'S, carried over as he wrote them: the A4 sheet, the letterhead, the
- * three "what we need from you" options, the acknowledgement of receipt. What changed is where the
- * information comes from and that the wording can be edited.
+ * THIS FILE IS THE PURE HALF: the letter's state, what is missing, what an account fills in. No DOM, no
+ * database, so check-letter-demand can break each rule and watch it fail. The page is
+ * src/pages/letters/LetterOfDemandPage.tsx; drawing the PDF is letterPdf.ts.
  */
-
-export interface InvoiceRow {
-  inv: string
-  date: string
-  ref: string
-  desc: string
-  amt: string
-}
-
-/** The paragraphs a person may reword. {field} is filled in; **two asterisks** make bold. */
-export interface Wording {
-  intro: string
-  demand: string
-  pay: string
-  paid: string
-  dispute: string
-  reserve: string
-  closing: string
-}
+import type { LetterDocument, Span } from './letterDocument.js'
+import { demandLetter } from './letterFormat.js'
 
 export interface LetterState {
   date: string
   debtor: string
   client: string
-  services: string
-  stmt: string
-  days: string
-  ref: string
-  /** Typed only when the amount due is not the invoices' total. */
+  /** The outstanding balance, as typed: "R106,000.00", "106000". */
   amount: string
-  col3: string
-  rows: InvoiceRow[]
-  wording: Wording
+  /** The day payment is due, written out: "10 November 2026". Seven days from the letter unless changed. */
+  deadline: string
+  /** What the debtor quotes when paying: Raptor's account number where the letter came from an account. */
+  ref: string
   /** Where it was filled from, when it was: the client, and the debtor's account on that client's book. */
   clientId: string | null
   accountId: string | null
 }
 
-/**
- * THE STANDARD WORDING, Ryno's own, word for word. A field in braces is filled from the form; a field
- * nobody has filled prints in [brackets], as his page did, so a missing statement date is seen rather than
- * sent as a blank.
- */
-export const STANDARD_WORDING: Wording = {
-  intro: 'We act on behalf of {client} (“our client”), who rendered {services} to your company. Those services were delivered and invoiced, yet according to our client’s statement dated **{stmt}**, the invoices listed below remain unpaid.',
-  demand: 'Our client has delivered on its side; it now expects the same from you. **We hereby demand payment of the full outstanding amount of {total} within {days} ({daysWord}) calendar days of receipt of this letter.**',
-  pay: 'Pay {total} into our client’s account as reflected on the invoices, using the reference **{ref}**, and send us proof of payment.',
-  paid: 'Send us proof of payment immediately so that the account can be reconciled.',
-  dispute: 'Notify us in writing within the same {days}-day period, setting out the basis of the dispute with supporting documentation.',
-  reserve: 'Should payment not be received within the period specified, our client reserves the right to consider further lawful recovery steps, subject to the applicable agreements and law. No legal proceedings will be instituted without the necessary authority.',
-  closing: 'We would much rather settle this matter promptly and amicably. To discuss the account, call us on **012 348 2156** or email **info@bredellferreira.co.za**. We trust this will receive your urgent attention.',
-}
-
-/** What each paragraph is called on the form, in the order it reads on the letter. */
-export const WORDING_LABELS: [keyof Wording, string][] = [
-  ['intro', 'Opening'], ['demand', 'The demand'], ['pay', 'Option 1 · Pay in full'], ['paid', 'Option 2 · Already paid?'],
-  ['dispute', 'Option 3 · Disputing an amount?'], ['reserve', 'If they do not pay'], ['closing', 'Closing'],
-]
-
-export const WORDING_FIELDS = ['client', 'debtor', 'services', 'stmt', 'total', 'days', 'daysWord', 'ref', 'date'] as const
-export type WordingField = typeof WORDING_FIELDS[number]
-
-export const blankRow = (): InvoiceRow => ({ inv: '', date: '', ref: '', desc: '', amt: '' })
+/** The days a new letter gives. The deadline is a date on the letter, and the form can change it. */
+export const STANDARD_DAYS = 7
 
 /** "3 November 2026": the date as the letter prints it. The caller passes the FIRM's day (clockNow), never the machine's. */
 export function letterDate(d: Date): string {
@@ -92,8 +51,8 @@ export function letterDate(d: Date): string {
 
 export function freshLetter(today: Date): LetterState {
   return {
-    date: letterDate(today), debtor: '', client: '', services: 'services', stmt: '', days: '7', ref: '', amount: '',
-    col3: 'REFERENCE', rows: [blankRow()], wording: { ...STANDARD_WORDING }, clientId: null, accountId: null,
+    date: letterDate(today), debtor: '', client: '', amount: '', ref: '',
+    deadline: letterDate(new Date(today.getTime() + STANDARD_DAYS * 86_400_000)), clientId: null, accountId: null,
   }
 }
 
@@ -112,115 +71,22 @@ export function formatAmount(n: number): string {
   return `R${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 }
 
-export function invoiceTotal(rows: InvoiceRow[]): number {
-  /* In cents, so thirty invoices of R0.10 add to R3.00 and not R2.9999999. */
-  return rows.reduce((a, r) => a + Math.round((parseAmount(r.amt) ?? 0) * 100), 0) / 100
-}
-
-const anyAmount = (rows: InvoiceRow[]) => rows.some((r) => parseAmount(r.amt) !== null)
-
-/** The amount the letter demands: a typed amount where there is one, otherwise what the invoices add up to. */
-export function amountDue(s: Pick<LetterState, 'amount' | 'rows'>): number | null {
-  const typed = parseAmount(s.amount)
-  if (typed !== null) return typed
-  return anyAmount(s.rows) ? invoiceTotal(s.rows) : null
-}
-
-/** Said beside the amount when a typed figure and the invoices disagree -- the one number a court reads first. */
-export function amountMismatch(s: Pick<LetterState, 'amount' | 'rows'>): string | null {
-  const typed = parseAmount(s.amount)
-  if (typed === null || !anyAmount(s.rows)) return null
-  const total = invoiceTotal(s.rows)
-  return Math.abs(typed - total) > 0.004
-    ? `This doesn’t match the invoice total of ${formatAmount(total)}. Clear this box to use the invoice total.`
-    : null
-}
-
-const ONES = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve',
-  'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen']
-const TENS = ['', '', 'twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety']
-
-/** "7 (seven) calendar days". Up to 99, which is as long as anybody gives. */
-export function numberWord(n: number): string | null {
-  if (!Number.isInteger(n) || n < 0 || n > 99) return null
-  if (n < 20) return ONES[n]
-  return TENS[Math.floor(n / 10)] + (n % 10 ? `-${ONES[n % 10]}` : '')
-}
-
-/* ------------------------------------------- wording ------------------------------------------- */
-
-/** Each field's value, or '' where nobody has filled it. */
-export function fieldValues(s: LetterState): Record<WordingField, string> {
-  const due = amountDue(s)
-  const d = parseInt(s.days, 10)
-  return {
-    client: s.client.trim(), debtor: s.debtor.trim(), services: s.services.trim(), stmt: s.stmt.trim(),
-    total: due === null ? '' : formatAmount(due), days: Number.isNaN(d) ? '' : String(d), daysWord: numberWord(d) ?? '',
-    ref: s.ref.trim(), date: s.date.trim(),
-  }
-}
-
-/** What a field prints as while it is empty -- Ryno's placeholders. */
-export const FIELD_PLACEHOLDERS: Record<WordingField, string> = {
-  client: '[Client]', debtor: '[Debtor]', services: '[services]', stmt: '[statement date]', total: '[Amount]',
-  days: '[7]', daysWord: '[seven]', ref: '[Reference]', date: '[Date]',
-}
-
-export interface Segment { text: string; bold: boolean; field: WordingField | null; empty: boolean }
-
-/**
- * A PARAGRAPH, READY TO DRAW: plain words, bold words, and fields filled in. Pure, so the page and the
- * check read the same thing. A brace that names no field is left as typed, so a mistake shows on the
- * letter instead of vanishing from it.
- */
-export function wordingSegments(text: string, values: Record<WordingField, string>): Segment[] {
-  const out: Segment[] = []
-  const parts = text.split(/(\*\*)/)
-  let bold = false
-  for (const part of parts) {
-    if (part === '**') { bold = !bold; continue }
-    for (const piece of part.split(/(\{[a-zA-Z]+\})/)) {
-      if (!piece) continue
-      const m = /^\{([a-zA-Z]+)\}$/.exec(piece)
-      const field = m && (WORDING_FIELDS as readonly string[]).includes(m[1]) ? (m[1] as WordingField) : null
-      if (field) {
-        const v = values[field]
-        out.push({ text: v || FIELD_PLACEHOLDERS[field], bold, field, empty: !v })
-      } else {
-        out.push({ text: piece, bold, field: null, empty: false })
-      }
-    }
-  }
-  return out
-}
-
-/** Braces the wording uses that are not fields, so the form can say so before anybody sends them. */
-export function unknownFields(w: Wording): string[] {
-  const found = new Set<string>()
-  for (const text of Object.values(w)) {
-    for (const m of text.matchAll(/\{([^}]*)\}/g)) if (!(WORDING_FIELDS as readonly string[]).includes(m[1])) found.add(m[1])
-  }
-  return [...found]
+/** The amount the letter demands, or null while nothing readable is typed. */
+export function amountDue(s: Pick<LetterState, 'amount'>): number | null {
+  return parseAmount(s.amount)
 }
 
 /* ------------------------------------------- what is missing ------------------------------------------- */
 
 /**
- * WHAT IS STILL TO FILL IN, in the form's own words -- Ryno's list, unchanged. Not a refusal: his page let
- * a person download anyway, with the gaps in [brackets], and so does this one. Sending is different (below).
+ * WHAT IS STILL TO FILL IN, in the form's own words. Not a refusal: a person may download anyway, with the
+ * gaps in [brackets]. Sending is different (below).
  */
-export function missingFor(which: 'letter' | 'ack', s: LetterState): string[] {
-  const m: string[] = []
-  const need: [keyof LetterState, string][] = which === 'ack'
-    ? [['debtor', 'Debtor'], ['client', 'Client'], ['date', 'Date of letter'], ['ref', 'Payment reference'], ['days', 'Days to pay']]
-    : [['debtor', 'Debtor'], ['client', 'Client'], ['date', 'Date of letter'], ['stmt', 'Statement date'],
-        ['services', 'Description of services'], ['ref', 'Payment reference'], ['days', 'Days to pay']]
-  for (const [k, label] of need) if (!String(s[k] ?? '').trim()) m.push(label)
-  if (amountDue(s) === null) m.push('Amount due')
-  if (which === 'letter') {
-    const blank = s.rows.filter((r) => !r.inv.trim() || parseAmount(r.amt) === null).length
-    if (blank) m.push(blank === 1 ? '1 invoice' : `${blank} invoices`)
-  }
+export function missingFor(s: LetterState): string[] {
+  const need: [keyof LetterState, string][] = [['debtor', 'Debtor'], ['client', 'Client'], ['date', 'Date of letter'],
+    ['deadline', 'Payment deadline'], ['ref', 'Payment reference']]
+  const m = need.filter(([k]) => !String(s[k] ?? '').trim()).map(([, label]) => label)
+  if (amountDue(s) === null) m.push('Outstanding balance')
   return m
 }
 
@@ -230,13 +96,12 @@ export function missingFor(which: 'letter' | 'ack', s: LetterState): string[] {
  * with no "send anyway".
  */
 export function sendBlockers(s: LetterState): string[] {
-  return missingFor('letter', s)
+  return missingFor(s)
 }
 
-export function fileName(which: 'letter' | 'ack', s: Pick<LetterState, 'debtor' | 'date'>): string {
+export function fileName(s: Pick<LetterState, 'debtor' | 'date'>): string {
   const safe = (t: string) => t.replace(/[\\/:*?"<>|]+/g, '').replace(/\s+/g, ' ').trim()
-  const doc = which === 'ack' ? 'Acknowledgement of Receipt' : 'Letter of Demand'
-  return `${doc} - ${safe(s.debtor) || 'Debtor'} - ${safe(s.date) || 'undated'}.pdf`
+  return `Letter of Demand - ${safe(s.debtor) || 'Debtor'} - ${safe(s.date) || 'undated'}.pdf`
 }
 
 /* ------------------------------------------- from Raptor ------------------------------------------- */
@@ -262,24 +127,16 @@ export function debtorDisplayName(d: Pick<DebtorChoice, 'debtorFirstName' | 'deb
 }
 
 /**
- * WHAT AN ACCOUNT FILLS IN, and what it does not.
- *
- * The debtor, the reference to pay with (Raptor's own account number: the client's reference is shared by
- * thousands of accounts, see CLAUDE.md's letters), and the amount -- the balance where Raptor has worked
- * one out, else the capital handed over. ONE invoice line, from the handover: Raptor keeps no invoice list
- * (Ryno: "not all the debtors ... the invoicing is going to be so clear"), so the line says where it came
- * from and the person replaces it with the client's statement. The wording, the date, the statement date
- * and the client are left as they are.
+ * WHAT AN ACCOUNT FILLS IN, and what it does not: the debtor, the reference to pay with (Raptor's own
+ * account number: the client's reference is shared by thousands of accounts, see CLAUDE.md's letters), and
+ * the balance -- what Raptor has worked out, else the capital handed over. The date, the deadline and the
+ * client are left as they are, and every one of them can still be changed by hand.
  */
 export function fillFromAccount(s: LetterState, d: DebtorChoice): LetterState {
   const amount = d.balance ?? d.capitalHandedOver
-  const row: InvoiceRow = {
-    inv: d.clientReference ?? '', date: '', ref: d.accountNumber ?? '',
-    desc: 'As handed over, check against the client’s statement', amt: amount === null ? '' : formatAmount(amount),
-  }
   return {
     ...s, accountId: d.id, debtor: debtorDisplayName(d), ref: d.accountNumber ?? s.ref,
-    rows: [row], amount: '',
+    amount: amount === null ? s.amount : formatAmount(amount),
   }
 }
 
@@ -325,18 +182,82 @@ export function maySendFromCentral(role: string | null | undefined): boolean {
 }
 
 /** The covering email the letter goes with. Plain, short, and the letter says the rest. */
-export function coveringEmail(s: LetterState, withAcknowledgement = true): { subject: string; body: string } {
-  const v = fieldValues(s)
+export function coveringEmail(s: LetterState): { subject: string; body: string } {
+  const due = amountDue(s)
+  const debtor = s.debtor.trim(); const client = s.client.trim(); const deadline = s.deadline.trim()
   return {
-    subject: `Letter of demand: ${v.debtor || 'your account'}${v.client ? ` (on behalf of ${v.client})` : ''}`,
+    subject: `Letter of demand: ${debtor || 'your account'}${client ? ` (on behalf of ${client})` : ''}`,
     body: [
-      'Dear Sir/Madam,',
-      `Please find attached our letter of demand on behalf of ${v.client || 'our client'}${v.total ? `, for ${v.total}` : ''}.`
-        + `${v.days ? ` Payment is due within ${v.days} calendar days of receipt.` : ''}`,
-      withAcknowledgement
-        ? 'Please complete and return the attached acknowledgement of receipt, or contact us if you have any questions about the account.'
-        : 'Please contact us if you have any questions about the account.',
+      'Dear Sirs / Madams,',
+      `Please find attached our letter of demand on behalf of ${client || 'our client'}${due === null ? '' : `, for ${formatAmount(due)}`}.`
+        + `${deadline ? ` Payment is due by ${deadline}.` : ''}`,
+      'Please contact us if you have any questions about the account.',
       'Kind regards',
     ].join('\n\n'),
   }
+}
+
+/* ------------------------------------------- the letter, as a document ------------------------------------------- */
+
+/** Who signs for the firm and how to reach it: Settings, as the collections notices print them. */
+export interface LetterFirm {
+  firmName?: string | null
+  signatoryName?: string | null
+  signatoryTitle?: string | null
+  phone?: string | null
+  email?: string | null
+}
+
+const FIRM_NAME = 'Bredell Ferreira'
+const FIRM_PHONE = '012 348 2156'
+const FIRM_EMAIL = 'info@bredellferreira.co.za'
+
+/** What a detail prints as while it is empty, so a gap is seen rather than sent as a blank. */
+export const PLACEHOLDERS = { date: '[Date]', debtor: '[Debtor]', client: '[Client]', amount: '[Amount]', deadline: '[Deadline]', ref: '[Reference]' } as const
+
+/**
+ * THE LETTER: demandLetter() with the form's values in it. FILLED HERE, NOT BY THE MERGE VOCABULARY --
+ * there is no account behind a letter typed by hand -- so the caller draws it unfilled.
+ *
+ * WHAT IT DOES NOT SAY, because nothing typed into the form can back it: the date the account was handed
+ * over and what has been paid since (an outside client's debtor has no history here), and the rate interest
+ * runs at -- 2% a month is the term of an agreement Raptor has read; for an outside client's nobody has.
+ *
+ * PAID TO THE CLIENT (Stephan, 3 Dec, asked where the debtor pays on this letter: "the client's account").
+ * The firm is not collecting this debt, only demanding it, so its trust account is not on the letter.
+ */
+export function demandDocument(s: LetterState, firm: LetterFirm = {}): LetterDocument {
+  const due = amountDue(s)
+  const show = (k: 'date' | 'debtor' | 'client' | 'deadline' | 'ref') => s[k].trim() || PLACEHOLDERS[k]
+  const firmName = firm.firmName?.trim() || FIRM_NAME
+  const email = firm.email?.trim() || FIRM_EMAIL
+  const signer = firm.signatoryName?.trim()
+  return demandLetter({
+    date: show('date'), reference: show('ref'), debtor: show('debtor'), client: show('client'),
+    balance: due === null ? PLACEHOLDERS.amount : formatAmount(due), deadline: show('deadline'),
+    payment: {
+      intro: 'Pay directly into the creditor’s bank account, as reflected on its invoices and statements.',
+      rows: [
+        { label: 'Pay to', value: show('client') },
+        { label: 'Payment reference', value: show('ref'), strong: true },
+        { label: 'Proof of payment', value: `${email} (on the day of payment)` },
+      ],
+    },
+    contact: `${firmName} | ${firm.phone?.trim() || FIRM_PHONE} | ${email}`,
+    signatory: signer
+      ? { name: signer, role: [firm.signatoryTitle?.trim(), firmName].filter(Boolean).join(' | ') }
+      : { name: firmName },
+  })
+}
+
+/** Every word on a document, in reading order: what a screen reader is given beside the drawn pages, and what a check reads. */
+export function documentText(doc: LetterDocument): string {
+  const out: string[] = []
+  const join = (spans: Span[]) => spans.map((x) => x.text).join('')
+  for (const blk of doc.blocks) {
+    if (blk.kind === 'heading' || blk.kind === 'paragraph' || blk.kind === 'signature') out.push(join(blk.spans))
+    else if (blk.kind === 'list') out.push(...blk.items.map(join))
+    else if (blk.kind === 'table') out.push(...blk.rows.map((r) => r.map((c) => join(c.spans)).filter((x) => x.trim()).join(' · ')))
+  }
+  return out.filter((x) => x.trim()).join('\n')
 }

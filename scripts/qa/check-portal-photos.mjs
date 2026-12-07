@@ -48,6 +48,17 @@ const all = PORTAL_PHOTOS.map((p) => p.id)
 const spent = draftMonthRows(['2027-01-05'], all)
 ok('with every photograph used, a day still gets the rotation\'s photograph', spent[0].photo_id === photoOfTheDay('2027-01-05').id)
 
+/* TURNED DOWN IS NEVER (Stephan, 2 Dec: "if I don't agree with anything, it should go and look for other ones"). */
+/* Three: with 64 photographs, three turned down still leaves a 31-day month after a 30-day one without a repeat (61). */
+const turnedDown = dec.slice(0, 3)
+const again = draftMonthRows(days(2026, 12), nov, turnedDown).map((r) => r.photo_id)
+ok('a rejected photograph is never drafted', again.every((id) => !turnedDown.includes(id)))
+ok('...not even when every other photograph has been used', draftMonthRows(['2027-01-05'], all, turnedDown)
+  .every((r) => !turnedDown.includes(r.photo_id)))
+ok('...and the rest of the month still repeats nothing', new Set(again).size === again.length)
+const swap = draftMonthRows(['2026-12-14'], dec, [dec[13]])[0].photo_id
+ok("a day's replacement is new to the month and not the one turned down", swap !== dec[13] && !dec.includes(swap))
+
 if (failures.length) {
   console.error(`check-portal-photos: ${failures.length} failed, ${pass} passed\n  ✗ ${failures.join('\n  ✗ ')}`)
   process.exit(1)

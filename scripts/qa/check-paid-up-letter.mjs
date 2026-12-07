@@ -72,9 +72,9 @@ ok('the paid-up emails attach the paid-up letters',
   attaches['email-paid-up-individual'] === 'letter-paid-up-individual' && attaches['email-paid-up-company'] === 'letter-paid-up-company')
 const letters = JSON.parse(read('scripts/letters/letters.json'))
 const text = (k) => JSON.stringify(letters[k] ?? '')
-ok('the letter says nothing is owing', /Amount still owing/.test(text('letter-paid-up-individual')) && /"Nothing"/.test(text('letter-paid-up-individual')))
+ok('the letter says nothing is owing', /AMOUNT STILL OWING/.test(text('letter-paid-up-individual')) && /"Nothing"/.test(text('letter-paid-up-individual')))
 ok('...quotes no balance, so a waived few rand are never mentioned', !/\{\{balance\}\}|\{\{paid_to_date\}\}/.test(text('letter-paid-up-individual') + text('letter-paid-up-company')))
-ok('...and says it went by email alone', /Sent by email\. Proof/.test(text('letter-paid-up-company')) && !/notification by SMS/.test(text('letter-paid-up-individual')))
+ok('...and says it went by email alone', /\\nBy email"/.test(text('letter-paid-up-company')) && !/notification by SMS/.test(text('letter-paid-up-individual')))
 
 if (failures.length) { console.error(`check-paid-up-letter: ${failures.length} failed, ${pass} passed\n  ✗ ${failures.join('\n  ✗ ')}`); process.exit(1) }
 console.log(`check-paid-up-letter: ${pass} passed, 0 failed`)

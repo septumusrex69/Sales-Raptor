@@ -103,6 +103,8 @@ check('only the named audit and real-world functions read the real clock', still
      or finished is an audit stamp about a person pressing a button, like updated_at -- not a business
      date. The run's cut-over is the business date, and it is stored as given. */
   'discard_import_batch',
+  /* ...and the same stamp when it is taken out in parts (S24 · Raptor H22). */
+  'discard_import_batch_part',
   /* login_code_waive and trusted_device_seen (S10): a sign-in waiver's thirty minutes and a
      device's last use are about a person at a door, not a business date -- staging's clock set to
      next month must not make a waiver last a month. */
@@ -125,7 +127,12 @@ check('only the named audit and real-world functions read the real clock', still
   /* purge_closed_request_files (S12): files are emptied 30 REAL days after a request closed -- storage
      housekeeping, like touch_mail_pictures; staging's clock moved on must not empty them early. */
   'purge_closed_request_files',
-  'raptor_clock', 'raptor_now', 'raptor_today', 'set_trust_opening_balance',
+  'raptor_clock', 'raptor_now', 'raptor_today',
+  /* set_sending_paused (S24 · Raptor H22): the moment somebody paused sending -- when a person pressed a switch,
+     shown on the banner beside the real time. Not a business date: a staging clock in July must not make the
+     banner say the firm paused sending in July. */
+  'set_sending_paused',
+  'set_trust_opening_balance',
   /* signing_accept (S9): the moment the debtor accepted, a real-world stamp like signing_sign's. */
   'signing_accept', 'signing_document',
   'signing_open', 'signing_sign',
@@ -268,6 +275,9 @@ const ALLOWED = new Set([
   /* S14, 27 Oct: a REAL-WORLD STAMP. A notification is stamped by the database on the real clock, so
      "Today 07:39" is told on the real clock too; aged against staging's day every one read "just now". */
   'src/components/layout/NotificationsMenu.tsx',
+  /* S24, 4 Dec (Raptor H22): a REAL-WORLD STAMP -- when an import's tab died, said to the firm in real time
+     (importBreadcrumb.ts). On staging's day a crash at 10:42 this morning would read as some other month. */
+  'src/lib/importBreadcrumb.ts',
 ])
 const walk = (dir) => readdirSync(new URL(dir, root)).flatMap((n) => {
   const p = join(dir, n)
@@ -287,10 +297,11 @@ check('no other file reads the machine\'s clock', offenders, [])
    read_at beside it is: mail arrives and is dealt with in real time, not on staging's day.
    58 since 8 Nov (S19): conversation mode's row for a message opened from the trail is marked read on the real
    clock while markMailRead is on its way -- the same stamp toggleTo gives any message it opens.
-   59 since 3 Dec (Raptor H22): staleChunk.ts's reloadUnderWay, the same real 30 seconds its reload guard measures. */
+   59 since 3 Dec (Raptor H22): staleChunk.ts's reloadUnderWay, the same real 30 seconds its reload guard measures.
+   60 since 4 Dec (Raptor H22): importBreadcrumb.ts, when the step a crashed import died in was recorded. */
 const realReads = [...ALLOWED].filter((f) => f !== 'src/lib/clock.ts')
   .reduce((n, f) => n + (stripTs(read(f)).match(/new Date\(\)|Date\.now\(\)/g) ?? []).length, 0)
-check('...and the allowed files keep exactly their real-world reads', realReads, 59)
+check('...and the allowed files keep exactly their real-world reads', realReads, 60)
 
 /* ---------- 7. the arithmetic ---------- */
 

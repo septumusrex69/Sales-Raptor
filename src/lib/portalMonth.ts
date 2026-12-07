@@ -1,6 +1,6 @@
 import { supabase } from './supabase'
 import { clockNow } from './clock'
-import { draftMonthRows, johannesburgToday, monthDays, type DayLookRow } from './portalPhotos'
+import { draftMonthRows, draftRowFor, johannesburgToday, monthDays, type DayLookRow } from './portalPhotos'
 
 /*
  * A MONTH OF PORTAL PHOTOGRAPHS, PREPARED AND APPROVED IN ONE PLACE (S23 · Raptor H21, 1 Dec). Stephan: "where do I
@@ -44,7 +44,7 @@ export async function prepareMonth(month: string, userId: string | null): Promis
   const rows = await fetchMonthRows(month)
   const taken = new Set(rows.map((r) => r.day))
   const recent = [...((before ?? []) as { photo_id: string }[]).map((r) => r.photo_id), ...rows.map((r) => r.photo_id)]
-  const drafts: MonthRow[] = draftMonthRows(days.filter((d) => !taken.has(d)), recent)
+  const drafts: MonthRow[] = draftMonthRows(days.filter((d) => !taken.has(d)), recent, await fetchRejected())
     .map((r) => ({ ...r, updated_at: clockNow().toISOString(), updated_by: userId }))
   if (drafts.length === 0) return []
   /* ignoreDuplicates: a day somebody saved since the read keeps what they saved. */
@@ -63,4 +63,41 @@ export async function approveMonth(month: string, userId: string | null): Promis
     .select('day')
   if (error) throw new Error(error.message)
   return (data ?? []).length
+}
+
+/** Every photograph an Administrator has turned down: never offered again. */
+export async function fetchRejected(): Promise<string[]> {
+  const { data, error } = await supabase.from('portal_photo_rejections').select('photo_id')
+  if (error) throw new Error(error.message)
+  return ((data ?? []) as { photo_id: string }[]).map((r) => r.photo_id)
+}
+
+/*
+ * NOT THIS ONE (S23 · Raptor H21, 2 Dec). Stephan: "if I don't agree with anything, it should go and look for other
+ * ones and then bring it to me ... For approval." The photograph is recorded as rejected -- never offered again -- and
+ * the day gets the next fresh one along the rotation: not rejected, not used this month, last month or next. It comes
+ * back UNAPPROVED with the framing reset (the old framing was for the old photograph), so it waits for him; until he
+ * approves it, clients see Llandudno that day. Returns the day's new row.
+ */
+export async function rejectAndReplace(day: string, userId: string | null): Promise<MonthRow> {
+  const { data: cur, error: e0 } = await supabase.from('portal_day_looks').select('*').eq('day', day).maybeSingle()
+  if (e0) throw new Error(e0.message)
+  if (!cur) throw new Error('That day has no photograph to turn down.')
+  const { error: e1 } = await supabase.from('portal_photo_rejections')
+    .upsert({ photo_id: (cur as MonthRow).photo_id, rejected_by: userId, rejected_at: clockNow().toISOString() }, { onConflict: 'photo_id' })
+  if (e1) throw new Error(e1.message)
+  /* Around the day: the month before, its own month and the month after, so the new one repeats none of them. */
+  const [y, m] = day.split('-').map(Number)
+  const from = new Date(Date.UTC(y, m - 2, 1)).toISOString().slice(0, 10)
+  const to = new Date(Date.UTC(y, m + 1, 0)).toISOString().slice(0, 10)
+  const { data: near, error: e2 } = await supabase.from('portal_day_looks').select('photo_id').gte('day', from).lte('day', to)
+  if (e2) throw new Error(e2.message)
+  const [pick] = draftMonthRows([day], ((near ?? []) as { photo_id: string }[]).map((r) => r.photo_id), await fetchRejected())
+  const next: MonthRow = {
+    ...draftRowFor(day), photo_id: pick.photo_id, text_side: (cur as MonthRow).text_side,
+    approved_at: null, approved_by: null, updated_at: clockNow().toISOString(), updated_by: userId,
+  }
+  const { error: e3 } = await supabase.from('portal_day_looks').upsert(next, { onConflict: 'day' })
+  if (e3) throw new Error(e3.message)
+  return next
 }

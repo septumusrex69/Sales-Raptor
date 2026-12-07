@@ -11,9 +11,9 @@ import { parseCsv, type CsvRow } from '../../lib/csv'
 import { readSingleCsvFromZip } from '../../lib/zip'
 import { readXlsx } from '../../lib/xlsx'
 import {
-  buildImportPlan, countWhatAWipeWouldDelete, importRunRecord, planRows, receiptSplitLine, runAsSplit,
+  countWhatAWipeWouldDelete, importRunRecord, planRows, receiptSplitLine, runAsSplit,
   tollIsUnknown, wipeTollLine,
-  IMPORT_TABLES, WIPE_TABLES, type ImportPlan, type WipeToll,
+  IMPORT_TABLES, WIPE_TABLES, type ExistingClient, type ImportPlan, type WipeToll,
 } from '../../lib/swordfishImport'
 import { SWORDFISH_CUTOVER, settledThroughDefault } from '../../lib/trustCycles'
 import {
@@ -21,11 +21,16 @@ import {
 } from '../../lib/accountEnrich'
 import { formatCurrency } from '../../data/mockData'
 import { HandoverImportCard } from './HandoverImportCard'
+import { SendingPauseCard } from './SendingPauseCard'
 import { LeadsImportCard } from './LeadsImportCard'
 import { NeedsLiaisonPanel } from '../companies/NeedsLiaisonPanel'
-import { clockNow, clockToday } from '../../lib/clock.ts'
+import { clockNow, clockToday, firmClockState } from '../../lib/clock.ts'
+import { planInBackground, readsOnPage } from '../../lib/importPlanClient'
+import { useHoldPageWhileBusy } from '../../lib/holdPage'
+import { discardInParts, writeInParts, WriteFailed, WriteStopped } from '../../lib/importWrite'
+import { beginBreadcrumb, endBreadcrumb, forgetUnfinished, lastUnfinished, recordStep, type ImportBreadcrumb } from '../../lib/importBreadcrumb'
 import {
-  missingHeadings, openingPayload, openingPreviewLine, openingResultLine, openingSums, openingsForImport, planOpenings,
+  openingPayload, openingPreviewLine, openingResultLine, planOpenings,
   type OpeningReport,
 } from '../../lib/swordfishOpening'
 import { applyOpenings, fetchOpeningCandidates } from '../../lib/swordfishOpeningApi'
@@ -76,6 +81,32 @@ async function readTable(file: File): Promise<CsvRow[]> {
     throw new Error(`${file.name} is in the old Excel format. Open it and save it as .xlsx or .csv.`)
   }
   return parseCsv(await file.text())
+}
+
+/**
+ * THE STEP A CRASHED TAB DIED IN (importBreadcrumb.ts), said plainly so the firm can read it out or screenshot it:
+ * after four "Aw, Snap"s nobody could say which file the import was reading, and that is the one fact a fix needs.
+ */
+function LastCrashCard({ crumb, onDismiss }: { crumb: ImportBreadcrumb; onDismiss: () => void }) {
+  const when = new Date(crumb.at).toLocaleString('en-ZA', { dateStyle: 'medium', timeStyle: 'short' })
+  return (
+    <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900" data-testid="import-last-crash">
+      <p className="font-semibold">The last import did not finish: the page closed or crashed while it was working.</p>
+      <p className="mt-1">It stopped while: <strong>{crumb.step}</strong> ({when}).</p>
+      <ul className="mt-2 text-xs space-y-0.5">
+        {crumb.files.map((f) => <li key={f.box}>{f.box}: {f.name} ({f.mb.toLocaleString('en-ZA')} MB)</li>)}
+        <li>Only these clients: {crumb.names.trim() || '(none: the whole book)'}</li>
+        {(crumb.deviceGb !== null || crumb.pageMb !== null) && (
+          <li>
+            {crumb.deviceGb !== null && <span>This computer: about {crumb.deviceGb} GB of memory. </span>}
+            {crumb.pageMb !== null && <span>The page was using {crumb.pageMb.toLocaleString('en-ZA')} MB.</span>}
+          </li>
+        )}
+      </ul>
+      <p className="mt-2 text-xs">Send a screenshot of this box to whoever is fixing the import. Nothing was saved by that attempt.</p>
+      <button type="button" onClick={onDismiss} className="mt-2 text-xs font-medium underline">Dismiss</button>
+    </div>
+  )
 }
 
 const DATABASE_HOST = (() => {
@@ -180,7 +211,13 @@ export function DataImportTab({ forCompanyId }: { forCompanyId?: string | null }
   /* The Payover Details Report, cut down to this import's accounts; null where the file was not chosen. */
   const [openings, setOpenings] = useState<{ report: OpeningReport; without: number } | null>(null)
   const [reading, setReading] = useState(false)
+  useEffect(() => { if (plan) endBreadcrumb() }, [plan])
   const [phase, setPhase] = useState<Phase>(null)
+  /* WHERE A PREVIOUS VISIT DIED (importBreadcrumb.ts): left behind only by a crashed tab. */
+  const [lastCrash, setLastCrash] = useState<ImportBreadcrumb | null>(() => lastUnfinished())
+  useEffect(() => {
+    if (phase) recordStep(phase.total > 0 ? `${phase.step} (${phase.done} of ${phase.total})` : phase.step)
+  }, [phase])
   const [error, setError] = useState<string | null>(null)
   const [done, setDone] = useState<string | null>(null)
   const [wipe, setWipe] = useState(false)
@@ -208,6 +245,8 @@ export function DataImportTab({ forCompanyId }: { forCompanyId?: string | null }
    */
   const abort = useRef(false)
   const [stoppable, setStoppable] = useState(false)
+  /* No reload and no closing the tab while the book is being read or written (holdPage.ts). */
+  useHoldPageWhileBusy(reading || phase !== null)
   const [stopping, setStopping] = useState(false)
 
   const isAdmin = currentUser?.role === 'Administrator'
@@ -242,54 +281,62 @@ export function DataImportTab({ forCompanyId }: { forCompanyId?: string | null }
   const clientsOnly = !haveAccounts && !!files.clients
   const ready = haveAccounts || clientsOnly
 
+  const breadcrumbFiles = useCallback(() => SOURCES.flatMap((src) => {
+    const f = files[src.key]
+    return f ? [{ box: src.label, name: f.name, mb: Math.round(f.size / 1e5) / 10 }] : []
+  }), [files])
+
   const readPlan = useCallback(async () => {
     setError(null); setDone(null); setPlan(null); setOpenings(null); setReading(true)
+    forgetUnfinished(); setLastCrash(null)
+    beginBreadcrumb(breadcrumbFiles(), only)
+    let gotPlan = false
     try {
+      /*
+       * OFF THE PAGE (S24 · Raptor H22; the firm, 4 Dec: "Why do i keep getting page unresponsive with import").
+       * Reading the big exports and building the plan run in a background worker, so the page keeps drawing
+       * and Chrome stops offering to kill it (importPlan.worker.ts). Workbooks go too, streamed without a DOM
+       * (xlsxStream.ts); only an old .xls is "read" here, to be refused with its message.
+       */
       const parsed: Record<string, CsvRow[]> = {}
+      const toWorker: { key: string; label: string; file: File }[] = []
       for (const s of SOURCES) {
         const file = files[s.key]
         if (!file) continue
+        if (!readsOnPage(file)) { toWorker.push({ key: s.key, label: s.label, file }); continue }
         setPhase({ step: `Reading ${s.label}`, done: 0, total: 0 })
-        // Yield to the browser between files: the actions export is tens of megabytes, and
-        // parsing it without letting the page breathe looks exactly like a crash.
         await new Promise((r) => setTimeout(r, 0))
         parsed[s.key] = await readTable(file)
       }
-      /* A DIFFERENT WORKBOOK IN THAT BOX IS REFUSED BEFORE ANYTHING IS PLANNED: read as the report, a sheet without
-         its columns would open nothing and say nothing. */
-      if (parsed.payover) {
-        const missing = missingHeadings(parsed.payover[0])
-        if (missing.length > 0) {
-          throw new Error(`The file chosen as the Payover Details Report is not that report: it has no "${missing.join('", "')}" column.`)
-        }
-      }
-      setPhase({ step: 'Working out what would change', done: 0, total: 0 })
-      await new Promise((r) => setTimeout(r, 0))
-      const built = buildImportPlan(
-        {
-          accounts: parsed.accounts,
-          payments: parsed.payments,
-          actions: parsed.actions,
-          interest: parsed.interest,
-          clients: parsed.clients,
-          debtors: parsed.debtors,
-        },
-        {
+      setPhase({ step: 'Reading the clients already in Raptor', done: 0, total: 0 })
+      /* THE CLIENTS ALREADY HERE (Raptor H22): "add the clients on raptor first and then import the accounts" --
+         a client set up by hand gets its accounts, rather than a second copy of itself. See existingClients. */
+      const { data: existing, error: existingError } = await supabase.from('companies')
+        .select('id, name, code, parent_company_id, commission_bands, commission_bands_source, commission_rate')
+      if (existingError) throw new Error(`Reading the clients already in Raptor failed: ${existingError.message}`)
+      const answer = await planInBackground({
+        clock: firmClockState(),
+        now: clockNow(),
+        files: toWorker,
+        parsed,
+        options: {
           ownerId, only: only.trim() || undefined, settledThrough, cleanBreak,
           /* Every user, active or not: an inactive match is flagged rather than treated as unknown. */
           clerks: users.map((u) => ({ id: u.id, name: u.name, active: u.status === 'Active', role: u.role })),
+          existingClients: (existing ?? []) as ExistingClient[],
         },
-      )
-      setPlan(built)
-      if (parsed.payover) {
-        setOpenings(openingsForImport(openingSums(parsed.payover), built.debtorAccounts.map((a) => a.swordfish_reference)))
-      }
+      }, (step) => setPhase({ step, done: 0, total: 0 }))
+      setPlan(answer.plan)
+      if (answer.openings) setOpenings(answer.openings)
+      gotPlan = true
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
     } finally {
       setReading(false); setPhase(null)
+      /* The review is drawn next, and a big plan is a big screen: it stays recorded until it has drawn (below). */
+      if (gotPlan) recordStep('Drawing the review of what would change'); else endBreadcrumb()
     }
-  }, [files, ownerId, only, settledThrough, cleanBreak, users])
+  }, [files, ownerId, only, settledThrough, cleanBreak, users, breadcrumbFiles])
 
   const runImport = useCallback(async () => {
     if (!plan) return
@@ -313,6 +360,8 @@ export function DataImportTab({ forCompanyId }: { forCompanyId?: string | null }
        * it is. The read is cheap and the alternative is unrecoverable by the person clicking.
        */
       setStoppable(true)
+      forgetUnfinished(); setLastCrash(null)
+      beginBreadcrumb(breadcrumbFiles(), only)
       setPhase({ step: 'Checking the database is ready', done: 0, total: 0 })
       for (const table of IMPORT_TABLES) {
         const { error: e } = await supabase.from(table).select('id').limit(1)
@@ -326,6 +375,13 @@ export function DataImportTab({ forCompanyId }: { forCompanyId?: string | null }
       }
 
       if (abort.current) throw new Error(`${STOPPED} Nothing was changed.`)
+      /* A START OVER DELETES EVERY CLIENT, the ones this import was going to put accounts on included -- so the two
+         cannot be asked for together. Said before anything is written. */
+      if (wipe && plan.joinedClients.length > 0) {
+        throw new Error(`This import puts accounts on ${plan.joinedClients.length} ${plan.joinedClients.length === 1 ? 'client' : 'clients'} `
+          + `already in Raptor (${plan.joinedClients.map((j) => j.name).join(', ')}), and starting over would delete `
+          + `${plan.joinedClients.length === 1 ? 'it' : 'them'} first. Untick "Start over", or clear Staging and set the clients up again. Nothing was changed.`)
+      }
       /*
        * THE RUN IS RECORDED BEFORE ANYTHING ELSE IS WRITTEN (swordfish_import_runs): the cut-over, the
        * choice, and the receipts each way, under the same id every client, batch and account is
@@ -360,6 +416,12 @@ export function DataImportTab({ forCompanyId }: { forCompanyId?: string | null }
        * carries its id, and on ANY failure -- an insert refused, a network that dropped -- the run is taken
        * back out by `discard_import_batch`, everything else going with its account by cascade.
        */
+      /* THE PREFIX ON A JOINED CLIENT THAT HAD NO CODE, before any account is written: the case number trigger
+         reads it to keep each account's Swordfish reference as ours. Only where the code is still empty. */
+      for (const c of plan.clientCodes) {
+        const { error: e } = await supabase.from('companies').update({ code: c.code }).eq('id', c.id).is('code', null)
+        if (e) throw new Error(`Giving a client its code (${c.code}) failed: ${e.message}. Nothing was written.`)
+      }
       const STAMPED = new Set<string>(['companies', 'handovers', 'debtor_accounts'])
       let written = 0
       try {
@@ -367,13 +429,22 @@ export function DataImportTab({ forCompanyId }: { forCompanyId?: string | null }
           const all = STAMPED.has(table)
             ? rows[table].map((r) => ({ ...r, import_batch_id: batch }))
             : rows[table]
-          for (let i = 0; i < all.length; i += 500) {
-            if (abort.current) throw new Error(STOPPED)
-            const chunk = all.slice(i, i + 500)
-            const { error: e } = await supabase.from(table).insert(chunk)
-            if (e) throw new Error(explain(table, i, e.message))
-            written += chunk.length
-            setPhase({ step: `Writing ${table.replace(/_/g, ' ')}`, done: written, total: totalRows })
+          /* IN PARTS THAT SURVIVE A SLOW OR DROPPED REQUEST (importWrite.ts). An account runs eleven triggers as it
+             is written, so its parts are smaller than a fee's. */
+          const before = written
+          try {
+            await writeInParts((part) => supabase.from(table).insert(part), all as Record<string, unknown>[], {
+              size: table === 'debtor_accounts' ? 200 : 500,
+              stopped: () => abort.current,
+              onProgress: (n) => {
+                written = before + n
+                setPhase({ step: `Writing ${table.replace(/_/g, ' ')}`, done: written, total: totalRows })
+              },
+            })
+          } catch (e) {
+            if (e instanceof WriteStopped) throw new Error(STOPPED)
+            if (e instanceof WriteFailed) throw new Error(explain(table, e.at, e.message))
+            throw e
           }
         }
       } catch (failure) {
@@ -383,7 +454,17 @@ export function DataImportTab({ forCompanyId }: { forCompanyId?: string | null }
         if (written === 0) throw new Error(`${why} Nothing was written.`)
         setStoppable(false)
         setPhase({ step: 'Taking this import back out', done: 0, total: 0 })
-        const { data: undone, error: undoError } = await supabase.rpc('discard_import_batch', { p_batch: batch })
+        /* IN PARTS (discard_import_batch_part): one statement taking a whole book out cannot be promised inside the
+           database's 8 seconds, and when it could not, half an import stayed behind (the firm, 4 Dec). */
+        let undone: { accounts: number; clients: number } | null = null
+        let undoError: { message: string } | null = null
+        try {
+          undone = await discardInParts(
+            (limit) => supabase.rpc('discard_import_batch_part', { p_batch: batch, p_limit: limit }),
+            (gone, remaining) => setPhase({ step: 'Taking this import back out', done: gone, total: gone + remaining }))
+        } catch (e) {
+          undoError = { message: e instanceof Error ? e.message : String(e) }
+        }
         if (undoError) {
           /* THE ONE CASE WORTH SHOUTING ABOUT: half a book is in the database. Say exactly how to
              finish the job, with the id that does it. */
@@ -391,7 +472,7 @@ export function DataImportTab({ forCompanyId }: { forCompanyId?: string | null }
             + `Half of this import is still in the database. An administrator can remove it with `
             + `discard_import_batch('${batch}').`)
         }
-        const n = undone as { accounts?: number; clients?: number } | null
+        const n = undone
         throw new Error(`${why} Everything this run had written has been taken back out `
           + `(${n?.accounts ?? 0} accounts, ${n?.clients ?? 0} clients), so the book is `
           + `${wipe ? 'empty, as the wipe left it' : 'as it was before you pressed Import'}.`)
@@ -443,9 +524,9 @@ export function DataImportTab({ forCompanyId }: { forCompanyId?: string | null }
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
     } finally {
-      setPhase(null); setStoppable(false); setStopping(false)
+      setPhase(null); setStoppable(false); setStopping(false); endBreadcrumb()
     }
-  }, [plan, wipe, refreshSyncedData, currentUser, openings, settledThrough])
+  }, [plan, wipe, refreshSyncedData, currentUser, openings, settledThrough, breadcrumbFiles, only])
 
   /*
    * TWO TABS, NOT TWO HEADINGS, at the firm's correction -- drawn on the screenshot as a pair of
@@ -483,6 +564,11 @@ export function DataImportTab({ forCompanyId }: { forCompanyId?: string | null }
         though they were steps in one procedure. They are not related at all: one brings a sales
         pipeline in, the other brings a quarter of a million debtor accounts across.
       */}
+      {/* ABOVE BOTH SIDES (Stephan, 4 Dec): whoever loads a book or a lead list meets the switch first. */}
+      <SendingPauseCard />
+
+      {lastCrash && <LastCrashCard crumb={lastCrash} onDismiss={() => { forgetUnfinished(); setLastCrash(null) }} />}
+
       <Sides side={side} onPick={setSide} />
 
       {side === 'sales' && <LeadsImportCard />}
@@ -615,11 +701,13 @@ export function DataImportTab({ forCompanyId }: { forCompanyId?: string | null }
             <input
               className={inputClass}
               value={only}
-              placeholder="e.g. Agri Saad"
+              placeholder="e.g. Agri Saad, Rinda Roo"
               onChange={(e) => { setOnly(e.target.value); setPlan(null) }}
             />
             <span className="block text-[11px] text-slate-400 mt-1">
-              A trial run on real data. Leave empty to import the whole book.
+              A trial run on real data. Several clients: separate them with commas. Only their lines are kept
+              from the big exports, so a few clients read quickly even from a very large file. Leave empty to import
+              the whole book.
             </span>
           </label>
         </div>
@@ -899,6 +987,7 @@ function DebtorDetailsCard() {
   const [plan, setPlan] = useState<EnrichPlan | null>(null)
   const [phase, setPhase] = useState<Phase>(null)
   const [reading, setReading] = useState(false)
+  useHoldPageWhileBusy(reading || phase !== null)
   const [error, setError] = useState<string | null>(null)
   const [done, setDone] = useState<string | null>(null)
 
@@ -1110,7 +1199,7 @@ function EarlierImports({ refreshKey }: { refreshKey: string | null }) {
 function PlanReview({ plan }: { plan: ImportPlan }) {
   const { stats } = plan
   const counts = useMemo(() => ([
-    { label: 'Clients', value: plan.companies.length.toLocaleString('en-ZA'), note: `${plan.companies.filter((c) => c.parent_company_id).length} as children` },
+    { label: 'Clients', value: plan.companies.length.toLocaleString('en-ZA'), note: `${plan.companies.filter((c) => c.parent_company_id).length} as children${plan.joinedClients.length ? ` · ${plan.joinedClients.length} already in Raptor` : ''}` },
     { label: 'Handover batches', value: plan.handovers.length.toLocaleString('en-ZA') },
     { label: 'Debtor accounts', value: plan.debtorAccounts.length.toLocaleString('en-ZA'), note: `${formatCurrency(stats.capital)} capital` },
     { label: 'Payments', value: plan.payments.length.toLocaleString('en-ZA'), note: `${formatCurrency(stats.paid)}${stats.paidToClient ? ` · ${stats.paidToClient} paid to client` : ''}` },

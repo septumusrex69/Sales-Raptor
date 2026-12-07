@@ -5,7 +5,7 @@ import { Card } from '../ui/Card'
 import { MANDATE_KIND, fetchClientDocuments, uploadClientDocument } from '../../lib/clientDocuments'
 import { fetchQueriesForClient } from '../../lib/accountQueries'
 import { clientSection } from '../../lib/disputeCategories'
-import { fromSwordfish } from '../../lib/mandateRule'
+import { fromSwordfish, collects } from '../../lib/mandateRule'
 import { ruleKind } from '../../lib/commissionRule'
 import { formatDate } from '../../data/mockData'
 import type { Company } from '../../types'
@@ -80,9 +80,15 @@ export function ClientAttentionCard({ company, canEdit, userId, userName, unallo
   type Item = { key: string; tone: 'red' | 'amber'; title: string; detail: string; action?: React.ReactNode }
   const items: Item[] = []
   const signed = company.mandateSignedAt
-  if (!signed && !fromSwordfish(company)) {
-    items.push({ key: 'no-mandate', tone: 'red', title: 'No mandate on record',
-      detail: 'No handover can be imported for this client until the date it was signed is recorded.' })
+  /* A client with no debt collection service signs no mandate (Raptor H22): nothing to attend to. */
+  if (!signed && !fromSwordfish(company) && collects(company)) {
+    /* Filed but undated is its own sentence (Raptor H22): "No mandate on record" beside a mandate somebody has
+       just uploaded reads as an upload that failed. */
+    items.push(hasMandateDoc
+      ? { key: 'no-mandate', tone: 'red', title: 'Mandate filed, date not recorded',
+        detail: 'No handover can be imported for this client until the date the mandate was signed is recorded on the mandate card.' }
+      : { key: 'no-mandate', tone: 'red', title: 'No mandate on record',
+        detail: 'No handover can be imported for this client until the date it was signed is recorded.' })
   } else if (signed && hasMandateDoc === false) {
     items.push({
       key: 'mandate-not-filed', tone: 'amber', title: 'Signed mandate not uploaded',

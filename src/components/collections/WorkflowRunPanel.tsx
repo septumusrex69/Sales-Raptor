@@ -18,6 +18,9 @@ import { GROUP_HEADINGS, groupRuns, lastActivityOn } from '../../lib/workflowRun
 import { todayIso } from '../../lib/reminderTime.ts'
 import { startSentence } from '../../lib/workflowStart.ts'
 import { followerOf } from '../../lib/stepPairs.ts'
+import { supabase } from '../../lib/supabase'
+import { SendToChecklist } from '../SendToChecklist'
+import { defaultSendTo, sendToOptions, type SendToOption } from '../../lib/sendTo.ts'
 
 /**
  * THE WORKFLOW TAB — WHAT IS RUNNING ON THIS DEBTOR, AND WHAT HAS ALREADY RUN.
@@ -492,15 +495,47 @@ export function StartWorkflowAsk({ accountId, offer, onStarted, onCancel, autoFo
   const { session } = useAuth()
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState<string | null>(null)
+  /*
+   * WHICH ADDRESSES ITS EMAILS GO TO (Raptor H22). Stephan: "if you want to send a section 129 and there are multiple
+   * email addresses on the account ... ask you which email addresses you want to send this email." Read here rather
+   * than passed in, because this ask opens from two frames and both would have to fetch the same rows. Asked only
+   * where there is a choice: with one address on the file there is nothing to tick.
+   */
+  const [sendTo, setSendTo] = useState<SendToOption[]>([])
+  const [chosen, setChosen] = useState<string[]>([])
+  useEffect(() => {
+    let gone = false
+    void Promise.all([
+      supabase.from('account_contacts').select('kind, value, is_primary, retired_at, label, person_name, person_role')
+        .eq('account_id', accountId),
+      supabase.from('debtor_accounts').select('debtor_kind').eq('id', accountId).maybeSingle(),
+    ]).then(([contacts, account]) => {
+      if (gone || contacts.error) return
+      const kind = (account.data as { debtor_kind?: string } | null)?.debtor_kind === 'company' ? 'company' : 'individual'
+      const options = sendToOptions((contacts.data ?? []).map((c) => ({
+        kind: c.kind as string, value: c.value as string | null, isPrimary: c.is_primary as boolean | null,
+        retiredAt: c.retired_at as string | null, label: c.label as string | null,
+        personName: c.person_name as string | null, personRole: c.person_role as string | null,
+      })), kind)
+      setSendTo(options)
+      setChosen(defaultSendTo(options))
+    })
+    return () => { gone = true }
+  }, [accountId])
+  const asking = sendTo.length > 1
 
   async function go() {
     if (!session?.access_token) {
       setFailed('Your session has expired. Sign in again.')
       return
     }
+    if (asking && chosen.length === 0) {
+      setFailed('Tick at least one address for its emails.')
+      return
+    }
     setBusy(true); setFailed(null)
     try {
-      await startWorkflow(session.access_token, accountId, offer.versionId)
+      await startWorkflow(session.access_token, accountId, offer.versionId, asking ? chosen : undefined)
       await onStarted()
       onCancel()
     } catch (e) {
@@ -526,6 +561,14 @@ export function StartWorkflowAsk({ accountId, offer, onStarted, onCancel, autoFo
       </p>
       {/* The firm's own sentence about when this should be started, where they wrote it. */}
       {offer.note && <p className="text-[11px] text-slate-500 mt-1 leading-snug">{offer.note}</p>}
+      {asking && (
+        /* Every email step of the run goes to what is ticked here -- the final notice and the summons included. */
+        <div className="mt-2">
+          <p className="text-[11px] font-medium text-slate-600 mb-1">Its emails go to</p>
+          <SendToChecklist options={sendTo} chosen={chosen} onChange={setChosen} compact />
+          <p className="mt-1 text-[10.5px] text-slate-400 leading-snug">Every notice in the sequence goes to the addresses ticked here, on one email each time.</p>
+        </div>
+      )}
       {failed && <p className="mt-1 text-[11px] text-negative-700 leading-snug">{failed}</p>}
       <div className="mt-2 flex flex-wrap items-center gap-2">
         <button type="button" onClick={() => { void go() }} disabled={busy} autoFocus={autoFocus}

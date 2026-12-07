@@ -1,3 +1,5 @@
+import { PAUSED_MESSAGE, sendingPaused } from '../sendingPaused.js'
+
 /**
  * Connect Mobile's HTTP SMS API.
  *
@@ -98,6 +100,14 @@ export async function sendSms(input: {
   reference: string
   token?: string
 }): Promise<SendResult> {
+  /*
+   * SENDING PAUSED (sendingPaused.ts). Here rather than in each caller, because every SMS Raptor sends --
+   * the SMS box, a workflow step, a campaign, a debtor portal code -- comes through this one function, and
+   * a guard in four places is a guard missing from the fifth. Every caller already treats a thrown
+   * SmsError as "not sent, nothing charged". 423 Locked: the request is fine, the resource is switched off.
+   */
+  if (await sendingPaused()) throw new SmsError(423, PAUSED_MESSAGE)
+
   const token = readToken(input.token ?? process.env.CONNECT_MOBILE_API_TOKEN)
   if (!token) {
     /*

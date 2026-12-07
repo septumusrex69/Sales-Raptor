@@ -395,6 +395,17 @@ export function planLetter(doc: LetterDocument, page: PageSetup, input: {
      */
     if (b.kind === 'table') {
       const rowFloor = oneLine + CELL_PAD_Y_MM * 2
+      /*
+       * A TABLE THAT ASKS TO BE KEPT TOGETHER HAS NO FIRST UNIT SHORT OF ITSELF (Raptor · Handover 22). The table
+       * case moves such a table whole, so the block before it has to reserve the whole of it too -- or a heading
+       * stays behind on the page the table just left. Found on "How to pay": the heading at the foot of page one
+       * and the bank details at the top of page two. Still a floor: a row is at least the lines its cells were
+       * WRITTEN with (the label over the value), and a wrapped cell makes it taller.
+       */
+      if (b.keepTogether) {
+        return before + b.rows.reduce((n, row) => n + CELL_PAD_Y_MM * 2 + oneLine * Math.max(1,
+          ...row.map((c) => c.spans.map((sp) => sp.text).join('').replace(/\n$/, '').split('\n').length)), 0)
+      }
       return before + rowFloor * (b.headerRow === true ? Math.min(3, b.rows.length) : 1)
     }
     if (b.kind === 'progress') {
@@ -441,14 +452,26 @@ export function planLetter(doc: LetterDocument, page: PageSetup, input: {
          * third of a page whenever a section opens with one. Taking the larger keeps the prose case
          * to the character and asks a structural block only for what it actually needs.
          */
-        const under = Math.max(ptToMm(doc.defaults.size) * lineHeight * 2, firstUnitOf(next))
+        let under = Math.max(ptToMm(doc.defaults.size) * lineHeight * 2, firstUnitOf(next))
+        /*
+         * THE CHAIN, ONE LINK FURTHER (Raptor · Handover 22). A paragraph that keeps with what follows it will move
+         * to take that block along -- and if this heading has already been drawn, it is left behind. So where the
+         * block under the heading is such a paragraph, the heading asks for all of it and the first unit of what IT
+         * keeps with: the three move together or not at all.
+         */
+        if (next?.kind === 'paragraph' && next.keepWithNext) {
+          const held = wrap(pieces(fill(next.spans), base, measure), textWidth, lineHeight)
+          under = Math.max(under, held.reduce((n, l) => n + l.heightMm, 0)
+            + (next.spacing?.after ?? PARA_AFTER_MM) + firstUnitOf(doc.blocks[at_ + 2]))
+        }
         room(lines.reduce((n, l) => n + l.heightMm, 0)
           + (spacing?.after ?? HEADING_SPACE[block.level].after) + under)
         if (number !== null && lines.length > 0) {
           room(lines[0].heightMm)
           at().ops.push({
             op: 'text', xMm: left, yMm: y + lines[0].heightMm * 0.78, text: number,
-            sizePt: size, bold: true, italic: false, colour: base.colour,
+            /* The size of the heading's first word, as the screen draws it (letterToHtml). */
+            sizePt: block.spans[0]?.size ?? size, bold: true, italic: false, colour: base.colour,
           })
         }
         drawLines(lines, left, textWidth - indent, block.align ?? 'left', indent)

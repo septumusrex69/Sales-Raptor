@@ -1,13 +1,129 @@
-# Raptor · Handover 22 — where Raptor stands
+# Raptor · Handover 23 — where Raptor stands
 
 > **Every session, commit, handover, brief and reply says "Raptor · Handover N"** (CLAUDE.md, top). This file is
-> **Raptor Handover 22**, written by **S23** (branch `claude/pensive-clarke-2pmrho`, 24-30 Nov), which started from
-> Handover 21 -- of which there were TWO, written side by side by two sessions both called S22: **S22a** ("Rinda Test"
-> sessions, branch `claude/affectionate-brahmagupta-bvhts3`, already on the preview branch) and **S22b** (branch
-> `claude/loving-rubin-rbyjsn`: settlements, mail like Outlook). S23 merged S22b, so everything is now in one line.
-> The next session is **S24**; it starts from Handover 22, writes Handover 23, and its commits start
-> **`Raptor H22: ...`**. **"Handover", not "handoff"** (Stephan, 28 Oct); the file keeps its name `HANDOFF.md`
-> because checks and Ryno's brief open it by that name.
+> **Raptor Handover 23**, written by **S24** ("Rinda Test 6", branch `claude/relaxed-bell-k1louz`, 4 Dec), which
+> started from Handover 22 (written by S23; its sections are below, unchanged). Other sessions also started from
+> Handover 22 and wrote their own sections further down; all of it is on the preview branch
+> `claude/sales-raptor-review-p1pzx2` (tip `afc0a79e` plus this note). The next session is **S25**; it starts from
+> Handover 23, writes Handover 24, and its commits start **`Raptor H23: ...`**. **"Handover", not "handoff"**
+> (Stephan, 28 Oct); the file keeps its name `HANDOFF.md` because checks and Ryno's brief open it by that name.
+
+## START HERE (S25) -- where the Swordfish import stands (Raptor · Handover 23, 4 Dec)
+
+**THE FIRST REAL BOOK IS IN, ON STAGING.** Run `swordfish_import_runs` started 4 Dec 12:44 UTC, finished 13:04:
+Prime Medical Casualty Group (and its two branches) and Bernard Tjallinks -- **7 178 accounts, 7 908 payments
+(R4 500 762.01, all Swordfish's under the clean break at 10 Dec 2026), 471 241 actions, 76 102 interest lines.** The
+database agrees with the plan on every count. Stephan is checking it against Swordfish now.
+
+**What Stephan is checking, and has not yet answered:**
+1. **103 payment lines share a "Payment Unique ID" with a different line** (short ids, e.g. 99073; other account, date
+   or amount). All were imported as payments, the later ones without the id. Probably one Swordfish payment split
+   across accounts -- NOT Excel rounding, which is what the problem message suggests. **Fix that sentence in
+   `swordfishImport.ts` once he says what they are.** No line was dropped as "written twice" (the count was 0).
+2. **14 accounts whose payment lines come to more than "Payments To Date"** (PMC4950 R461.40 against R230.70,
+   PMC5228 R281.00 against R0.00, ...). Imported as the lines say. Imported history is frozen: report, do not correct.
+
+**Open, in order of what bites first:**
+- **OVER 2 000 CLIENTS CANNOT GO IN ONE PRESS.** Measured: ~1.4 million action lines kept reads in 14 s; 3.7 million
+  did not finish in five minutes; these two clients were ~470 000. Offered to Stephan and NOT yet asked for:
+  **automatic grouping** -- pick the files once, Raptor works through the clients in groups, each group its own run
+  (own `import_batch_id`, own discard), stoppable and resumable. Build it only on his word.
+- **PRODUCTION HAS NONE OF TODAY'S DATABASE CHANGES.** Before any import there: migrations `sending_paused` and
+  `import_at_scale` (both in `schema.sql`). Without the second, the import times out at about 5 500 accounts.
+- **`supabase/current/` IS BEHIND**: `set_sending_paused`, `protect_sending_paused`, `discard_import_batch_part` have
+  no snapshot (the script got 403 from the Management API in this session). Run `scripts/db-snapshot/snapshot.sh`.
+- **SENDING IS STILL PAUSED ON STAGING** (since 4 Dec 08:38 UTC). Resume only on Stephan's word.
+- The retry paths in `importWrite.ts` are held by check-import-write with made-up failures; the real run needed none
+  that we know of. A dropped connection mid-import has not been seen for real.
+- An `.xlsx` actions export keeps every column until the sheet is read (only the CSV path slims as it goes). Excel
+  stops at 1 048 576 rows, so it cannot be the whole book, but a full sheet of long comments could still be too much.
+- Stephan asked whether I could read the exports off his computer: no folder is shared with the session (Claude
+  desktop app, Settings, Claude Code, Remote Control). If one is, inspect in place and bring back counts only --
+  **never copy an export into the repo; it is public.**
+
+**The day in one paragraph, so nobody repeats it.** Each fix held on every made-up file and the real one found the
+next fault: page frozen (worker) -> reloaded by a deploy (holdPage) -> 386 MB CSV read whole (stream + filter) ->
+Excel read whole (xlsxStream) -> one inch mark swallowing the file (quotes only open a field) -> the filter keeping
+93% because two clients own the export (keep only `ACTION_COLUMNS`) -> the write timing out at 5 500 accounts and the
+discard with it (indexes, parts) -> a repeated payment id refused by the database (settled in the plan). **What ended
+the guessing was the crash box** (`importBreadcrumb.ts`): ask for it first next time.
+
+## Raptor · Handover 23, the detail -- SENDING PAUSED, AND THE IMPORT SURVIVES THE REAL BOOK (4 Dec, S24 "Rinda Test 6", branch `claude/relaxed-bell-k1louz`, on the preview branch)
+
+Stephan is bringing the book across from Swordfish, three clients first, on staging.
+
+- **SENDING IS PAUSED ON STAGING since 4 Dec 08:38 UTC** ("make it for now that it doesnt send out any emails and
+  messages as we are testing bringing the book over"). `firm_settings.sending_paused_at/_by`, changed only by
+  `set_sending_paused()` (Administrators; trigger `protect_sending_paused` keeps it otherwise). While paused:
+  `sendAsUser` refuses anything not wholly to the firm's own domain, `sendSms` refuses (423), a workflow step due is
+  marked **skipped** (not held -- it does not send late when resumed), the marketing drain leaves its queue. The login
+  code is the one exemption. Fails CLOSED (no row, or an error reading it, counts as paused). Amber bar on every page;
+  the switch is at the top of Settings → Data Import. **Resume only on Stephan's word.** Production: column not there.
+  Check: check-sending-paused. **`supabase/current/` not yet re-snapshotted** for the two new functions (the snapshot
+  script got 403 from the Management API here) -- run `scripts/db-snapshot/snapshot.sh` from a session that can.
+- **THE IMPORT NO LONGER KILLS THE TAB.** Three faults, each seen by Stephan: "Page unresponsive" (reading and
+  planning ran on the page -- now `importPlan.worker.ts`); thrown out mid-read (a deploy reloaded an idle-looking page
+  -- `holdPage.ts`, which `NewVersionWatcher` respects); "Aw, Snap" (the 386 MB actions CSV read whole -- now streamed,
+  `CsvRowStream`, keeping only the accounts of the clients named; then the same for **Excel** exports, which were still
+  DOMParser'd whole on the page -- now `xlsxStream.ts` in the worker, three streamed passes, no DOM).
+  **The crash that remained was one character**: a comment with a lone inch mark (`pipe is 5" short`) in an
+  unquoted field made the CSV reader treat the rest of the 386 MB file as one quoted cell. Both CSV readers now open
+  a quoted field only at its first character (RFC 4180, as Excel reads it), and a quote that opens a field and never
+  closes stops the read after 1 000 000 characters, naming its line (`csv.ts`, QUOTES ONLY OPEN A FIELD). This
+  changes `parseCsv` for every import, only for files with a mid-field quote, which were mis-read before.
+  **Still "Aw, Snap" on the real files after that**, so the import now records each step (and how many lines it has
+  read) to localStorage and clears it when the work ends; a crashed tab leaves it behind and the next visit to
+  Data Import shows an amber box: the step, the files and sizes, the names typed, the machine's memory
+  (`importBreadcrumb.ts`; e2e import-last-crash). **Ask Stephan for a screenshot of that box** before guessing again.
+  **The box worked, first time:** "Reading Actions ... (only the 7178 accounts being imported): 400 000 lines read,
+  370 529 kept" (Bernard Tjailinks + Prime Medical own ~93% of the 386 MB export, ~1 KB a line). The filter could
+  not help; every kept line held every column, the long Comment above all, which the import never reads. The worker
+  now keeps only `ACTION_COLUMNS` (swordfishImport.ts, the 13 the fee loop reads; check-csv-stream holds the list
+  to the loop both ways). That file's shape (`KEEP_EVERY=1 LINE_KB=1 LARGE_MB=386` in import-large-export) crashed
+  the old code and reads in 9 s now. **Next risk if it recurs:** ~400 000 fee rows in the plan and its write.
+  "Only these clients" takes **several names, comma-separated** (`clientMatcher`, one rule for plan and worker).
+  Checks: check-csv-stream; e2e import-responsive, import-large-export (LARGE_MB=400 passes, old code crashed),
+  xlsx-stream (byte-for-byte equal to readXlsx on a tricky workbook; an 800 MB sheet imports in ~40 s).
+- **THE WRITE THEN TIMED OUT AT 5 500 ACCOUNTS, AND SO DID TAKING IT BACK OUT** ("Half of this import is still in the
+  database"). The app's requests get 8 s in the database. Causes, measured: `next_case_number` scanned every account
+  per account inserted (no index on `upper(case_number)`), and deleting an account scanned `user_emails` twice
+  (unindexed links). Migration `import_at_scale` (staging; mirrored): that index, 28 indexes under unindexed foreign
+  keys in the import's cascade, and `discard_import_batch_part(p_batch, p_limit)` -- the discard in parts, same guards.
+  The screen writes through `importWrite.ts` (accounts 200 a request, the rest 500; a timed-out part is halved, a
+  request that never answered is re-sent and a duplicate of its own ids on the re-send counts as landed) and discards
+  in parts. Check: check-import-write. The half import (run 58472cb4, 5 500 accounts, 181 batches) was taken out by
+  SQL on 4 Dec; its record reads discarded. **`supabase/current/` still needs a snapshot** (new function).
+  **Production has none of this**: apply `sending_paused` and `import_at_scale` there before the real import.
+- **Then the payments refused on row 0** (`account_payments_swordfish_id_idx`): the real file repeats a "Payment
+  Unique ID". The plan now imports the same payment (same id, account, date, amount) once, keeps lines that share an
+  id but differ (only the first keeps the id), and reports both with examples. Check: check-import-duplicate-payments.
+  **Stephan has not yet confirmed that rule against the file** -- ask him to read the two problem lines on the review.
+- **HOW BIG ONE RUN CAN BE (measured, headless Chromium):** ~1.4 million action lines kept reads in 14 s; 3.7 million
+  did not finish in five minutes. Two clients were ~400 000. So over 2 000 clients cannot go in one press.
+- **The whole book in one browser run is still too big** -- load client by client. A server-side import for go-live
+  was offered and not asked for. `swordfish_import_runs` was empty on 4 Dec: nothing half-imported.
+- Per-building clients (a client loaded per year in Swordfish, "name2024 - 1 GPS3/1"): advised one parent client
+  with a sub-client per BUILDING, not per year. Not built; nothing to build unless asked.
+
+## Raptor · Handover 22 -- clients first, then their Swordfish books (2 Dec, session "Rinda Test 5", branch `claude/wizardly-turing-d3kwf6`)
+
+Staging was cleared (Clear staging, run as Rinda Marais at her request; clock 2 Dec 2026). Stephan/Rinda are bringing
+two clients' full Swordfish books across (accounts, actions, payments) and asked: "add the clients on raptor first and
+then import the accounts". Created by hand on staging from the signed mandates (both 25% flat, 50/50 split, payouts
+collected-to-10th paid on the 15th): **Prime Medical Casualty Group** (parent; mandate 12 Oct 2023) with branches
+**Prime Medical Casualty Group — Pretoria East** and **— Springs** (each its own book), and **Bernard Tjallinks**
+(an individual; mandate 6 Feb 2024). Owner Rinda, liaison_needed true, no code yet.
+
+- `buildImportPlan` takes `existingClients`: a planned client whose name (`clientKey`) is already in Raptor is not
+  written; its accounts, batches and children go onto the existing id, the existing mandate commission is what each
+  account's expected rate is checked against, and a code-less client is given the Swordfish prefix before any account
+  is written. The screen refuses "Start over" under joined clients.
+- Fixed in passing: with no client register, every configured client in swordfishClients.ts was created even with no
+  accounts in the files (a two-client import brought seven empty clients). Now only the configured ones present.
+- Check: check-import-joins-existing-clients.
+- **Still to do:** the Swordfish client names for the two Prime Medical branches (and Bernard) must map to the Raptor
+  names -- add them to swordfishClients.ts once the exports show the exact strings, or the import creates its own.
+  Open questions to Stephan: one remittance for both branches or one each; Tswelopele's number (012 422 2392 vs 2446).
 
 ## WHERE THE CODE IS (30 Nov)
 
@@ -18,6 +134,201 @@
   31 distinct, none shared with Nov/Dec 2026, approval kept (only `photo_id` changed, and only on rows nobody had
   framed or worded). Code went first: the old code knows only the old 24 and would have shown Llandudno.
 - `Main` (the live site) and production's database: untouched. Staging: no schema change in S23.
+
+## THE LETTER OF DEMAND, SIMPLIFIED -- ONE LETTER, MADE IN TWO PLACES (Raptor · Handover 22, 3 Dec; branch `claude/busy-shannon-g5eo18`)
+
+Stephan sent a specimen ("Letter of Demand Refined", two pages) and: "they should look exactly the same and have the
+same format and everything ... currently it's just a little bit too busy. Let's simplify things. After we've simplified
+this, we're going to look at the rest of the letters."
+
+- **`src/lib/letterFormat.ts` (new)** is the format, by what each piece is on the page (reference line, title, two
+  shaded tiles, ruled fact rows, numbered sections at 12pt, bold-led options, a three-line sign-off with no rule, the
+  reference and page number at the foot; Arial/Helvetica 10pt) -- and **`demandLetter()`**, the letter itself. No
+  runtime imports, so `scripts/letters/build.mjs` (plain node) and the browser both import it as it stands.
+- **The workflow's letter** (`letter-demand-company`) is `F.demandLetter({...merge fields})`: two pages where there
+  were three, the specimen's wording, a hard page break before section 3. **Loaded on staging** (`message_templates`
+  c7a97979..., md5 `4f063c52...` = the build, compact JSON; the row was unedited before). **Production's copy is still
+  the old three-page letter** -- update it there on Stephan's word.
+- **The builder under Clients is the same function.** A first pass kept its invoice table, rewording and
+  acknowledgement page in the new format; Stephan: "The first one that you made was fine ... Now you're complicating
+  things", and asked, chose the IDENTICAL letter, **paid into the client's account** (not the trust account). So the
+  form asks six things (client, debtor, balance, date, deadline, reference), the preview is the PDF drawn with pdf.js,
+  and `demandLetterPdf.ts`, `letterOfDemand.css`, the Noto/Inter fonts, the invoice list, "Reword the letter" and the
+  acknowledgement of receipt are GONE (Ryno's; tell him). It leaves out what nobody typed: handover date, paid since
+  handover, the 2%-a-month interest sentence, the delivery note.
+- The section number now takes its heading's own size (`letterDocument.ts`, `letterLayout.ts`).
+- Open: the specimen has no registration-number line under the addressee, so neither has the letter
+  (`check-letters` exempts it via `SIMPLIFIED`); the letter is worded for a COMPANY ("The Directors /", liquidation) and
+  the builder now uses it for any debtor. The other notices followed the same day (next section but one).
+- Checks: `check-letter-demand` (44), `e2e/letter-demand` (43), `check-letters`; qa --fast green (24 447), build clean.
+
+## EVERY NOTICE IN THE ONE FORMAT; "REPRESENTATIVE"; ONE PLACE TO ADD SOMEBODY, AND IT IS Cc (Raptor · Handover 22, Stephan, 3 Dec, late)
+
+*"Let's go through all of the letters and then we try to simplify and unify all of them. Don't say verified agent on
+behalf of Lord Farquad, just say like representative ... there's already a CC function ... just keep one of them, just
+the CC is fine."*
+- **All 23 notices are drawn from `letterFormat.ts`** -- `scripts/letters/notices.mjs` (new) holds the final notice,
+  listing, summons, paid-up, settlement, the three answers to an offer, and the two that lived only in `schema.sql`
+  (default on arrangement, deemed undisputed); `build.mjs` only assembles. Same shape as the demand and the s129:
+  reference line, title + one line, tiles, ruled facts, the column table, options, `payBlock`, plain sign-off. Gone:
+  boxed grids, capital banners, the signature rule, "Note on delivery". The final notice's four "what this means"
+  bullets are one paragraph. **What each notice asserts is unchanged** (periods, steps, statutes, merge fields).
+  Demands draw on 2 pages, confirmations and answers on 1 -- `check-notice-pages` (42) renders all of them.
+- **AoD and affordability keep their layout** (they are signed documents, Charter); only the wording changed. Not yet
+  looked at: the letters built in code (`repaymentLetter`, `settlementProposalLetter`, `queryLetters`, the mandate).
+- **"Representative of {{client_name}}"** under every signatory (`signOff`), in the AoD ("its representative"), the
+  affordability form, the repayment schedule, and 16 covering emails on staging (mirrored). `check-letters` refuses
+  "authorised agent" on any notice.
+- **Layout engine (`letterLayout.ts`), two rules**: a kept-together table's first unit is all of it, and a heading asks
+  for a keep-with-next paragraph under it plus what that keeps with. Found on "How to pay" stranded at a page foot.
+- **Compose: the box under the Send-to ticks is gone.** Anybody not on the file goes on Cc. Opened to an address that
+  is not on the file (a reply to a stranger), there is no checklist: To is the plain box.
+- **Staging**: 24 letters updated by seed_key from `letters.json` (incl. `letter-demand-individual`, which is in the
+  database and in no script -- wording only). **Production: none of this** -- waits with the rebuild below.
+- qa --fast green (24 923), build clean.
+
+## PRODUCTION IS BEHIND STAGING AGAIN (3 Dec inventory) -- NEXT: THE REBUILD
+
+Stephan, 3 Dec: "we should start trying to get all of the other things like in line." Inventory that day: staging has 5
+tables (`client_quote_lines`, `client_quotes`, `demand_letter_claims`, `document_numbers`, `service_prices`) and 12
+functions production lacks; 69 functions differ (many money functions); templates 97 only on staging, 9 old only on
+production, 4 differ; workflows 18 only on staging, 13 only on production; `Main` 21+ commits behind preview. The way
+is `scripts/production-rebuild/README.md`. **Nothing started**: the rehearsal (backup + dry runs, which roll back) was
+refused by the session's permission guard, and Stephan has been asked (a) to allow the rehearsal, (b) whether to copy
+templates, workflows and letterhead from staging. The real run still needs his "go ahead with the production rebuild".
+
+## THE SECTION 129 ON TWO PAGES, WITH THE SUMMARY OF ACCOUNT (Raptor · Handover 22, Stephan, 3 Dec)
+
+*"Put that in a sentence rather than have like a little table thing ... let's try to put it in 2 pages"*, then, having
+seen it: *"what happens if you do not respond, put that in the column format and just do something else with the how
+to pay, like put it in a little block ... when you send out a section 129 ... the summary of account."*
+- **Rights**: one paragraph (the five bodies, their numbers, the 10 business days -- same words). **Consequences**: the
+  column table again. **How to pay**: one shaded block (`payBlock` in letterFormat: bank / branch / account number,
+  account name / reference) under the "only this account, email proof to ..." sentence. No forced page break; the
+  closing pleasantry and the delivery line (both said twice) are gone. **Both notices draw on 2 pages** in the real
+  PDF, at their longest (long name, ID/reg number, long client name) -- `check-s129-layout` renders them and counts.
+- **Summary of account with the notice**: `message_templates.attaches_summary` (email only; staging 3 Dec; mirrored),
+  set on `email-s129-cover-individual` and `-company`. The runner builds `summaryOfAccount` from the notice's own
+  position and attaches it **beside** the notice; if the account cannot fill it, it is left off (never the notice held)
+  and the account note says so. **Only the workflow send does this** -- a section 129 sent by hand from the compose box
+  with the template attaches the notice only.
+- The md5s recorded here earlier are superseded: both letters were rebuilt later on 3 Dec for "Representative of" (below).
+  **Production has the two-page letters, the `email_to` and `attaches_summary` columns and Calibri (3 Dec, on Stephan's
+  "send it to production")** -- but with the OLD sign-off wording, and it has no section 129 covering emails or
+  workflow, so the summary flag matched nothing there.
+
+## "SEND TO": EVERY ADDRESS ON THE FILE, TICKED AT THE PRESS (Raptor · Handover 22, Stephan, 3 Dec)
+
+*"If you want to send a section 129 and there are multiple email addresses on the account ... can it immediately ask
+you which email addresses you want to send this email, from all the stuff that's loaded on?"* Shown the design: *"Put
+it in like this."* Before: an account email had one To address; a workflow emailed the **primary** only, every step.
+
+- **The rule is `src/lib/sendTo.ts`**, imported by the browser and the runner: live email addresses only (retired never),
+  primary ticked and nobody else; on an **individual** a contact with a person's name is **not the debtor** (never
+  ticked unasked, POPIA warning when ticked); on a company named people are the company's own. **One email to all
+  ticked = one item 1(a) fee.**
+- **Account email** (`ComposeEmailModal` `sendTo`): the To line is `SendToChecklist` + a box for somebody not on the
+  file. **Not on a forward or the settlement proposal to the client** (`composeToClient`) -- an empty client address
+  would otherwise fall back to ticking the debtor. Opened to an address not on the file, nothing is ticked. The Cc box
+  no longer offers the file's addresses (they are ticked above). `account_emails.debtor_address` keeps the **first**
+  address (the history reads it as one); the note lists all. Filed with who it actually went to, not who it opened to.
+- **Starting a workflow by hand** (`StartWorkflowAsk`): the same list where the account has 2+ addresses. Stored on
+  **`workflow_runs.email_to`** (staging, 3 Dec; mirrored); `start` keeps only live addresses on THIS account and refuses
+  anything else. **Every email step** reads the run's own row (`step.ts` `runToRes`, deliberately not added to the five
+  DueStep selects) and sends to those still live, else the primary. NULL = primary, so allocation-started runs and every
+  older run are unchanged. A re-issue (`ReissueNoticeModal`) passes none -> primary.
+- **Not done:** SMS to several numbers (each is a separate item 1(c) charge -- not asked to build); the reissue modal
+  does not ask. Production has neither the column nor the code.
+- Checks: `check-send-to` (48), `e2e/send-to` (13). Four older checks re-pinned to the new shapes (compose-cc-signature,
+  recipient-suggest, reply-all, workflow-transport). **Trap seen:** a fake iOS keyboard copied into a desktop e2e made
+  Send "do nothing" -- the dialog moved on focusout and the click landed on the form.
+
+## A Cc TAPPED ON THE iPAD NOW LANDS (Raptor · Handover 22, Stephan, 3 Dec)
+
+*"If I want to send a section 129 and I want to CC someone ... it just doesn't put that email address in there if I
+click on it."* A mouse click on a suggested address always worked; a **tap did nothing**. On a touchscreen the click
+comes last -- after focus has left the box, the keyboard has gone down and the dialog has moved -- so it landed on
+whatever was then under the finger. `RecipientField`'s `press()` now takes on **pointer-up** for touch and cancels the
+ghost mouse events; a mouse keeps focus (mousedown preventDefault) and takes on click; Enter still works. The guard is
+the pointer type, **not a time window** -- the tests pin the clock, and a time guard there swallowed every mouse click.
+`e2e/cc-tap.mjs` taps it three ways with a played iOS keyboard (fails without the fix); the harness takes `hasTouch`.
+
+**Asked and unanswered:** the email font and signature. Every send (compose and workflow, via `sendAsUser`) already
+wraps the message in `firm_settings.email_font` and appends the sender's saved signature. On 3 Dec production's font
+was Georgia and Stephan had **no signature on production**; staging had the Charter stack and an image-only signature.
+He then chose **Calibri** ("Use Calibri as the email font"). `EMAIL_FONTS` offers it as
+`CALIBRI_EMAIL_STACK` (Calibri, Carlito, Arial, Helvetica, sans-serif), labelled "Arial where it is not installed"
+because Apple devices without Office do not have it; check-charter holds the label. **Set on staging 3 Dec. NOT yet on
+production** -- the write was refused by the session's permission guard; Stephan to set it in firm settings once this
+is deployed, or allow the write. He was also sent his signature, cropped and transparent, to upload himself under
+Settings → Email signature (never committed: the repo is public).
+
+## SECTION 129 IN THE NEW FORMAT; QUOTES FOR LIAISONS AND SALES; PAID LETTERS OF DEMAND (Raptor · Handover 22, 3 Dec)
+
+- **Section 129, individual and company, now in the simplified format** (`section129Letter` in `letterFormat.ts`,
+  built by `scripts/letters/build.mjs`; `s129.json` kept as the record). Stephan sent one to the test debtor Frikkie
+  Balsak (LFT0001) and it "came out as the old section 129". **Every statutory sentence is the old notice's word for
+  word**; only the layout moved. Three pages: page 3 opens on How to pay (hard break, bank table kept together).
+  Arial/Helvetica now, not Charter -- the format he chose for all letters. Staging templates updated and md5-verified
+  (individual 8ce9d095..., company 583729e0...). **Production: ADDED on Stephan's word, 3 Dec** -- it had neither
+  section 129 nor the letter of demand at all, so the three rows were copied from staging (same ids, md5 verified:
+  demand 4f063c52..., s129 company 583729e0..., individual 8ce9d095...). Production has NO section 129 or Handover
+  workflow (only Paid-up and the four settlement ones active; Pre-legal collections is a draft), so nothing sends
+  them automatically there yet; nor the covering emails/SMSs (templates: staging 190, production 102). The company version was made on staging by another session earlier on 3 Dec; it is now in the
+  build and `attachments.json`.
+- **Who may quote**: new tick `quotes.raise` -- Administrator, Sales Manager, Sales Representative, Liaison Manager,
+  Liaison (his words). In both role lists. Cancelling an invoice still needs business.view. People without a money
+  tick get a **Quotes** tab on the client, not the Account tab ("sales representatives never see the payment split").
+- **Invoice numbers continue the firm's series**: Business -> Invoicing (was "Price list") sets prefix, next number and
+  digits (`set_document_series`, never backwards over an issued number). **He has not given the series yet.** He said
+  there are no fixed prices, so the saved lines there are optional.
+- **A letter of demand goes out once paid**: a quote line can be marked "Letters of demand"; each one on an invoice
+  PAID IN FULL lets one letter go out from the builder (`demand_letters_paid`, `claim_demand_letter`, table
+  `demand_letter_claims`; the same client+debtor+reference claimed twice uses one). Send and a COMPLETE download claim
+  first; a draft with gaps downloads freely; a letter about an account on the book (accountId) is not held back.
+  **Enforced at the builder, not at /api/email/send** -- someone posting their own PDF to the send endpoint is not
+  stopped. Say so if it matters.
+
+## QUOTES THAT BECOME INVOICES, AND SERVICES DECIDE THE MANDATE WARNING (Raptor · Handover 22, Stephan, 3 Dec)
+
+**Built on staging, on his "Perfect. Proceed."** Not on the preview branch, not on production.
+
+- **One document that changes status**: quote -> sent -> accepted -> tax invoice -> paid. `client_quotes` +
+  `client_quote_lines`, numbers from `document_numbers` (QUO-0001 / INV-0001, row-locked, never reused).
+  **The invoice IS a client charge** (`client_charges`, new kind `service`, settlement `invoice`): so it is owed in
+  "What this client owes", paid through `record_client_payment` into the business account, and counted by
+  `business_income` -- nothing new after the issue. The panel has no "mark paid" on purpose.
+- **No write policy on the quote tables.** `save_client_quote`, `set_client_quote_status`, `issue_client_invoice`,
+  `cancel_client_invoice`, `client_quotes_list`, all behind `business.view` (Administrator only today). An issued
+  invoice refuses an edit; it is cancelled with a reason (not once money is in) and keeps its number.
+- **Screens**: `ClientQuotesPanel` on the client's Account tab (tab now shows for finance.view OR business.view);
+  `/business/prices` (`BusinessPrices`, `service_prices`) -- **no prices seeded, he must give them**. PDF in the
+  letter format on the letterhead (`quoteDocument` in `clientQuotes.ts`), business account, never trust.
+- **Clear staging** lists the two new tables. schema.sql's last `clear_staging` is this branch's copy plus them;
+  staging's live copy also has the WhatsApp tables, so it stays in check-function-snapshot's KNOWN.
+- **The snapshot was NOT taken whole**: staging has another session's money functions (allocate_payment,
+  place_bank_line, restatement_compute, swordfish openings ...) that this branch's schema.sql does not. Only this
+  session's six functions and clear_staging went into `supabase/current/`.
+- **Services**: `collects()` in `mandateRule.ts`. A client whose recorded services leave out Debt Collection gets no
+  mandate warning and an "Add debt collection" button on the mandate card; loading debtors still needs the mandate
+  for everybody (database unchanged). Services not on record = treated as a debt collection client.
+- Checks: `check-client-quotes` (69, break-tested four ways), e2e `client-quotes` (17).
+
+**NOT BUILT, AND WAITING ON HIM**: (1) the price list itself; (2) pay-before-issue for a letter of demand -- needs
+a price-list item to tie the letter to; (3) emailing the quote/invoice from Raptor (PDF download only today);
+(4) who besides Administrators may quote; (5) a starting invoice number if an existing series must continue;
+(6) a credit note for an invoice already paid.
+
+## A MANDATE FILED WITH NO DATE NOW SAYS SO (Raptor · Handover 22, Stephan, 3 Dec)
+
+Testers on staging filed a document as the mandate for "Lord Farquad Test" and the import still refused: the
+gate is `companies.mandate_signed_at`, never the document, and nothing said that. The gate is unchanged.
+What changed: filing a Mandate for a client with no date opens the date box with today's date to confirm
+(never saved for them); the mandate card and Attention required say "filed, date not recorded" rather than
+"No mandate on record"; the import's refusal adds that Raptor goes by the date. `check-client-mandate`
+holds all four. Stephan also wondered whether a client should be loadable at all without a mandate --
+NOT decided, nothing built; `HandoverImportCard` carries the firm's earlier reason it is refused at the
+import and not on the add-client form.
 
 ## START HERE (S24) -- what is open (Raptor · Handover 22, 30 Nov)
 
@@ -430,6 +741,15 @@ client_ledger (they report; they move nothing).
   days are untouched (December 2026 has 8). The images could not be loaded from this container (images.unsplash.com
   is blocked here) -- ids and paths are copied from Unsplash's own search results; an unreachable one shows Llandudno.
   Checks: new check-portal-photos (10; a no-skip break caught), e2e portal-looks +2 (seen failing on the old page).
+- **Portal photographs: approve under Settings -> Appearance, and turn any down (1-2 Dec).** Stephan: "Under settings,
+  under appearance. Build it there" and "if I don't agree with anything, it should go and look for other ones and then
+  bring it to me ... For approval." The Appearance card (Administrators) shows this month and next; tap a day for
+  **Not this one -- find another** (also on /portal-looks per day). `rejectAndReplace` records the photograph in
+  `portal_photo_rejections` (new table, migration `s23_portal_photo_rejections`, applied to staging AND production,
+  policies and grants identical, mirrored) and gives the day the next fresh photograph -- not rejected, not used the
+  month before, of, or after -- unapproved with the framing reset. `draftMonthRows` never picks a rejected one (Prepare,
+  Approve the month, the morning draft). **Each rejection shrinks the pool of 64**: past 3, a 31-day month after a
+  30-day one has to repeat one; add photographs (or give Raptor an Unsplash API key to fetch them) when it runs low.
 - **The Management API token is dead:** `api.supabase.com` answers 401 "Invalid access token" through the proxy, so
   `scripts/production-rebuild/q.sh` cannot run. The Supabase connector works (used for everything above). Before the
   rebuild, Stephan saves a fresh token as the network secret for `api.supabase.com` (environment settings -> Network

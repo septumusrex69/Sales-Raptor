@@ -431,7 +431,8 @@ for (const [what, re] of [
 ok('...and says who it went to', /sent\$\{toWhom \? ` to \$\{toWhom\}` : ''\}/.test(runner))
 /* The same fallback the SMS send uses, or the note names a number the message did not go to. */
 ok('...falling back the way the SMS send does',
-  /pickContact\(contacts, 'mobile'\) \?\? pickContact\(contacts, 'phone'\)[\s\S]{0,60}?: pickContact\(contacts, 'email'\)/.test(runner))
+  /* The email side names everybody the run's emails went to (Raptor H22, sendTo.emailRecipients). */
+  /pickContact\(contacts, 'mobile'\) \?\? pickContact\(contacts, 'phone'\)[\s\S]{0,60}?: \(emailTo\.length \? toLine\(emailTo\) : null\)/.test(runner))
 
 /*
  * AND THE ACCOUNT COUNTS AS WORKED. last_action_at is what the client-facing narrative reads to
@@ -499,7 +500,7 @@ ok('a release sends the SMS behind the notice as the same person',
  * the seed's own guard fell into, in a new place.
  */
 ok('the runner asks the library which wording carries a schedule',
-  /select\('id, kind, subject, body, audience, name, attachment_id, attaches_schedule(, attaches_statement)?(, seed_key)?'\)/.test(runner))
+  /select\('id, kind, subject, body, audience, name, attachment_id, attaches_schedule(, attaches_statement)?(, attaches_summary)?(, seed_key)?'\)/.test(runner))
 ok('...and branches on it when the attachment is chosen',
   /attachment: r\.attaches_schedule && scheduleDoc/.test(runner))
 ok('...and builds it from the live arrangement', /const scheduleDoc = \(\(\) => \{/.test(runner))

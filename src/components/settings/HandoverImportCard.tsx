@@ -42,6 +42,7 @@ import {
 import { formatCurrency } from '../../data/mockData'
 import { clientTermsLink, needsMandate, workBlock } from '../../lib/mandateRule'
 import { firmToday } from '../../lib/dateLabels'
+import { useHoldPageWhileBusy } from '../../lib/holdPage'
 
 /* THE FIRM'S DAY, IN SAST -- it becomes every new account's handover date (prompt 11), and the UTC
    day is yesterday until two in the morning. */
@@ -247,6 +248,8 @@ export function HandoverImportCard({ forCompanyId, submissionId }: {
    * itself.
    */
   const [busy, setBusy] = useState<{ job: BusyJob; message: string } | null>(null)
+  /* No reload and no closing the tab while a batch is being read or written (holdPage.ts). */
+  useHoldPageWhileBusy(busy !== null)
   /** For the places that only care THAT something is running -- disabling, mostly. */
   const busyMessage = busy?.message ?? null
   const labelFor = (job: BusyJob, idle: string) =>
@@ -812,6 +815,12 @@ export function HandoverImportCard({ forCompanyId, submissionId }: {
           <Link to={clientTermsLink(client!.id)} className="font-medium underline">
             Open {client?.name}'s commission and mandate
           </Link>, then come back.
+          {/* WHAT "ON RECORD" MEANS, said here (Raptor H22). The firm's testers filed a document as the
+              mandate and were still refused, and read this as the upload having failed. The gate is the
+              DATE, and this screen does not look at the documents at all. */}
+          {noMandate && (
+            <span data-testid="client-terms-date"> Raptor goes by the date the mandate was signed: filing the document alone does not record it.</span>
+          )}
         </p>
       )}
 
