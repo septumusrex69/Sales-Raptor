@@ -847,7 +847,16 @@ export function ComposeEmailModal({
 
         {/* Required on everything except a forward, where the original IS the message -- and the
             asterisk has to agree with the box, or it marks a field somebody can leave empty. */}
-        <FormField label="Message" required={!quotedHtml}>
+        {/*
+          A DIV, NOT FormField's <label> (Raptor H23). Stephan, 8 Dec: "I can't click on the email if it was below ... I
+          want to check something from there, or copy and paste something." Inside a <label>, a tap ANYWHERE sends focus
+          to the label's first control -- the reply textarea -- so tapping the original underneath jumped the cursor back
+          up to the top, and on an iPad text in it could not be selected. Same heading, drawn the same way.
+        */}
+        <div className="mb-3.5">
+          <span className="block text-xs font-medium text-slate-500 mb-1.5">
+            Message{!quotedHtml && <span className="text-red-500 ml-0.5">*</span>}
+          </span>
           {/*
             SPELL-CHECKED IN THE LANGUAGE IT IS WRITTEN IN, which is not the same as spell-checked.
             The browser does this for nothing and has always done it here -- but with the page
@@ -888,6 +897,14 @@ export function ComposeEmailModal({
               {quotedLoading && <p className="mb-1 text-xs text-slate-500">Fetching the original message…</p>}
               <div ref={quoteRef} contentEditable={!quotedLoading} suppressContentEditableWarning data-testid="forward-original"
                 onInput={() => { touch(); setQuoteTick((n) => n + 1) }}
+                /* A LINK IN THE ORIGINAL OPENS (Raptor H23: "I want to check something from there"). In an editable box a
+                   browser only puts the caret in a link; opened in a new tab so the reply stays as it was. */
+                onClick={(e) => {
+                  const a = (e.target as HTMLElement).closest('a[href]') as HTMLAnchorElement | null
+                  if (!a || !/^(https?:|mailto:)/i.test(a.href)) return
+                  e.preventDefault()
+                  window.open(a.href, '_blank', 'noopener,noreferrer')
+                }}
                 /* CELLS DRAWN, ON SCREEN ONLY (S22): a table that arrives without its own borders ran its cells
                    together here ("Your referenceFill this in"), and an empty cell to fill in was invisible. These are
                    classes on the box, not styles in the message -- what goes out is exactly the markup. */
@@ -903,7 +920,7 @@ export function ComposeEmailModal({
             </div>
           )}
           </div>
-        </FormField>
+        </div>
         {/* SAID FOR THE SAME REASON the quoted original is said: something is going out under
             what they typed, and nobody should have to send one to find out what. */}
         {appendHtml && appendNote && (

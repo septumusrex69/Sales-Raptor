@@ -17,6 +17,10 @@ own -- the dialog is the only scroll. **Attach a file and Dictate are one row ab
 there. **The Send row is pinned to the bottom of the dialog**, which replaces the old box's 12rem scroll as what keeps
 a long chain from pushing Send off screen (`check-mail-screen` updated to hold that; `e2e/mail-conversations` asserts
 inside / no nested scroll / Attach above, and was seen to fail on the old layout). On the preview branch since `aeb141e7`.
+**Then, same day: "I can't click on the email if it was below."** The Message field was a FormField, i.e. a `<label>`,
+and a label sends every tap inside it to its first control -- so a tap in the original jumped back to the reply box.
+Now a plain div with the same heading; and a link in the original opens in a new tab (an editable box will not follow
+one). `e2e/mail-conversations` asserts the tap lands in the original (seen to fail before).
 
 ## START HERE (S25) -- where the Swordfish import stands (Raptor · Handover 23, 4 Dec)
 

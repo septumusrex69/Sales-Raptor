@@ -156,6 +156,12 @@ try {
   t.ok('...inside the message box, not a second box under it', layout.inside)
   t.ok('...with no scroll of its own inside the dialog\u2019s', layout.inside && !layout.nested)
   t.ok('...and Attach a file is above the message, not under the chain', layout.attachAbove)
+  /* A TAP IN THE ORIGINAL STAYS THERE (Stephan, 8 Dec: "I can't click on the email if it was below ... copy and paste
+     something"). The box sat in a <label>, which sent every tap to the reply textarea. */
+  const ob = await original.boundingBox()
+  await page.mouse.click(ob.x + 40, ob.y + ob.height - 20)
+  t.check('...and a tap in the original puts the cursor there, not back in the reply',
+    await page.evaluate(() => document.activeElement?.getAttribute('data-testid') ?? document.activeElement?.tagName), 'forward-original')
   await t.shot(page, 'mail-reply-quoted')
   await page.keyboard.press('Escape')
   await page.waitForTimeout(300)
