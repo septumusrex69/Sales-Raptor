@@ -136,6 +136,26 @@ try {
   t.ok('...as its table, not its text', /<table[\s\S]*Fill this in[\s\S]*DCR2181/.test(quoted))
   t.check('...in a box that can be typed in', await original.getAttribute('contenteditable'), 'true')
   t.ok('...and the window says Reply, not Forward', !(await page.getByText('Forward', { exact: true }).count()))
+  /* ONE BOX, ONE SCROLL (Stephan, 8 Dec: "you go to a new box and then you scroll down again ... make it one"). The
+     original sits in the message box under the signature, and nothing in it scrolls on its own. */
+  const layout = await page.evaluate(() => {
+    const box = document.querySelector('[data-testid="message-box"]')
+    const orig = document.querySelector('[data-testid="forward-original"]')
+    const attach = [...document.querySelectorAll('button')].find((b) => /Attach a file/.test(b.textContent ?? ''))
+    let nested = false
+    for (let el = orig; el && el !== box; el = el.parentElement) {
+      const o = getComputedStyle(el).overflowY
+      if (o === 'auto' || o === 'scroll') nested = true
+    }
+    return {
+      inside: !!(box && orig && box.contains(orig)),
+      nested,
+      attachAbove: !!(box && attach && attach.getBoundingClientRect().bottom <= box.getBoundingClientRect().top),
+    }
+  })
+  t.ok('...inside the message box, not a second box under it', layout.inside)
+  t.ok('...with no scroll of its own inside the dialog\u2019s', layout.inside && !layout.nested)
+  t.ok('...and Attach a file is above the message, not under the chain', layout.attachAbove)
   await t.shot(page, 'mail-reply-quoted')
   await page.keyboard.press('Escape')
   await page.waitForTimeout(300)

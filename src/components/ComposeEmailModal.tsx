@@ -760,63 +760,12 @@ export function ComposeEmailModal({
           <input className={inputClass} value={subject} onChange={(e) => { touch(); setSubject(e.target.value) }} required
             autoFocus={!initialSubject && !!address} />
         </FormField>
-        {/* Required on everything except a forward, where the original IS the message -- and the
-            asterisk has to agree with the box, or it marks a field somebody can leave empty. */}
-        <FormField label="Message" required={!quotedHtml}>
-          {/*
-            SPELL-CHECKED IN THE LANGUAGE IT IS WRITTEN IN, which is not the same as spell-checked.
-            The browser does this for nothing and has always done it here -- but with the page
-            declaring lang="en" it checks an Afrikaans letter against an English dictionary and
-            underlines every word of it, which teaches people to ignore the underlines entirely.
-            Set to the language chosen for dictation, because somebody dictating in Afrikaans is
-            writing in Afrikaans.
-          */}
-          {/* THE SIGNATURE IS PART OF THE MESSAGE, IN THE SAME BOX (S21 · Raptor H19). Stephan: "just make it part of the
-              email. It's not necessary to have like a separate box for that." The box is drawn round both; the
-              textarea inside it has no frame of its own, and the signature sits under what is typed as it will in
-              the inbox. On a forward it goes under the original instead -- where composeBody puts it. */}
-          <div className={`${inputClass} !p-0 overflow-hidden cursor-text ${quotedHtml || quotedLoading ? 'min-h-[9rem]' : 'min-h-[18rem]'} focus-within:ring-2 focus-within:ring-brand-500/40 focus-within:border-brand-500`} data-testid="message-box"
-            onClick={(e) => { if (e.target === e.currentTarget) bodyRef.current?.focus() }}>
-          <textarea ref={bodyRef} className="block w-full resize-none overflow-hidden border-0 bg-transparent px-3 pt-2 text-sm outline-none" rows={2} value={body} lang={lang}
-            style={emailBodyCss(firm) as CSSProperties}
-            spellCheck={spellCheckEnabled()} onChange={(e) => { touch(); setBody(e.target.value) }} required={!quotedHtml}
-            placeholder={quotedHtml
-              ? (quoteKind === 'reply' ? 'Your reply — or just fill in the message below and send it' : 'Anything you want to say above the forwarded message — optional')
-              : undefined}
-            /* ONLY ONCE SOMEBODY IS ADDRESSED (the firm, 23 Oct: a forward "starts typing with
-               message. It doesn't say who do I want to send it to"). A forward has a subject and no
-               address; To and Message both asked for focus and the later one won, as Subject once
-               did above. */
-            autoFocus={!!initialSubject && !!address} />
-          {/* ABOVE THE ORIGINAL ON A REPLY OR A FORWARD TOO (S22), where composeBody now signs -- as Outlook does. */}
-          <SignatureInline user={currentUser} firm={firm} />
-          </div>
-        </FormField>
         {/*
-          SAID, NOT SHOWN. The original goes out underneath as it was written, tables and all --
-          but putting it in the box above would mean showing somebody raw markup, and rendering it
-          here would need a second sandboxed frame inside a dialog to say something one line
-          covers. What matters is that nobody wonders whether it is being included.
+          ONE ROW OF TOOLS, ABOVE THE MESSAGE (Raptor H23). Stephan, 8 Dec: "if you want to attach something, you
+          have to scroll all the way down to this other place and then attach something." With the original now
+          inside the box, the bottom of the composer is the bottom of a whole email chain -- so the paperclip and
+          the microphone sit where the cursor starts, and what is attached is listed right there.
         */}
-        {(quotedHtml || quotedLoading) && (
-          <div className="-mt-1 mb-3">
-            <p className="mb-1 text-xs text-slate-500">
-              {quotedLoading ? 'Fetching the original message…' : 'The original message, as it goes out underneath. You can edit it.'}
-            </p>
-            <div ref={quoteRef} contentEditable={!quotedLoading} suppressContentEditableWarning data-testid="forward-original"
-              onInput={() => { touch(); setQuoteTick((n) => n + 1) }}
-              /* CELLS DRAWN, ON SCREEN ONLY (S22): a table that arrives without its own borders ran its cells
-                 together here ("Your referenceFill this in"), and an empty cell to fill in was invisible. These are
-                 classes on the box, not styles in the message -- what goes out is exactly the markup. */
-              className="max-h-[28rem] overflow-auto rounded-lg border border-slate-200 bg-slate-50/50 p-3 text-sm text-slate-700 [overflow-wrap:anywhere] focus:outline-none focus:ring-2 focus:ring-brand-200 [&_table]:border-collapse [&_td]:border [&_td]:border-slate-300 [&_td]:px-2 [&_td]:py-1 [&_td]:min-w-[4rem] [&_th]:border [&_th]:border-slate-300 [&_th]:px-2 [&_th]:py-1 [&_th]:text-left" />
-          </div>
-        )}
-        {/* SAID FOR THE SAME REASON the quoted original is said: something is going out under
-            what they typed, and nobody should have to send one to find out what. */}
-        {appendHtml && appendNote && (
-          <p className="-mt-2 mb-3 text-xs text-slate-500">{appendNote}</p>
-        )}
-
         {/*
           THE SAME MICROPHONE AS THE REST OF RAPTOR. It has been on the diary and the account
           workspace since it was built and was never put on the one box people write most in.
@@ -825,14 +774,6 @@ export function ComposeEmailModal({
           recognising themselves, nothing of ours is uploaded, there is no key and no bill -- and a
           debtor's email never leaves the building to be transcribed by somebody else.
         */}
-        <div className="-mt-1 mb-3 flex flex-wrap items-center gap-2">
-          <DictateButton size="small" value={body} onChange={setBody} />
-          <span className="text-[11px] text-slate-400">
-            Dictate in {DICTATION_LANGUAGES.find((l) => l.code === lang)?.label ?? 'English'}.
-            Spelling is checked in the same language.
-          </span>
-        </div>
-
         {/*
           FILES, which the mailbox could not send at all. Forwarding a debtor's proof of payment to
           the client, or a mandate to the attorney, meant opening Outlook -- and mail managed in
@@ -845,6 +786,11 @@ export function ComposeEmailModal({
             className="inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1.5 rounded-lg border border-slate-200 text-slate-600 hover:border-[#c9a052] hover:bg-gold-50">
             <Paperclip size={13} /> Attach a file
           </button>
+          <DictateButton size="small" value={body} onChange={setBody} />
+          <span className="text-[11px] text-slate-400">
+            Dictate in {DICTATION_LANGUAGES.find((l) => l.code === lang)?.label ?? 'English'}.
+            Spelling is checked in the same language.
+          </span>
           {/*
             THE FIRM'S OWN LETTER, AS A PDF, MADE HERE AND KEPT NOWHERE. Only where the message is
             about an account: a letter is merged against a debtor, a balance and a date, and a
@@ -899,23 +845,71 @@ export function ComposeEmailModal({
           )}
         </div>
 
-        {/*
-          THE MESSAGE BEING ANSWERED, under the box. Readable without leaving the composer, which
-          is the thing a reply typed in a modal otherwise loses -- the original is behind it.
-
-          Rendered as TEXT and scrolled in its own box: this is mail from outside the building, and
-          a long chain must not push Send off the bottom of the screen.
-        */}
-        {quoted && quoted.trim() !== '' && (
-          <div className="mb-3">
-            <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-400 mb-1">
-              The message you are answering
-            </p>
-            <div className="max-h-48 overflow-y-auto rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5">
+        {/* Required on everything except a forward, where the original IS the message -- and the
+            asterisk has to agree with the box, or it marks a field somebody can leave empty. */}
+        <FormField label="Message" required={!quotedHtml}>
+          {/*
+            SPELL-CHECKED IN THE LANGUAGE IT IS WRITTEN IN, which is not the same as spell-checked.
+            The browser does this for nothing and has always done it here -- but with the page
+            declaring lang="en" it checks an Afrikaans letter against an English dictionary and
+            underlines every word of it, which teaches people to ignore the underlines entirely.
+            Set to the language chosen for dictation, because somebody dictating in Afrikaans is
+            writing in Afrikaans.
+          */}
+          {/* THE SIGNATURE IS PART OF THE MESSAGE, IN THE SAME BOX (S21 · Raptor H19). Stephan: "just make it part of the
+              email. It's not necessary to have like a separate box for that." The box is drawn round both; the
+              textarea inside it has no frame of its own, and the signature sits under what is typed as it will in
+              the inbox. On a forward it goes under the original instead -- where composeBody puts it. */}
+          <div className={`${inputClass} !p-0 overflow-hidden cursor-text ${quotedHtml || quotedLoading ? 'min-h-[9rem]' : 'min-h-[18rem]'} focus-within:ring-2 focus-within:ring-brand-500/40 focus-within:border-brand-500`} data-testid="message-box"
+            onClick={(e) => { if (e.target === e.currentTarget) bodyRef.current?.focus() }}>
+          <textarea ref={bodyRef} className="block w-full resize-none overflow-hidden border-0 bg-transparent px-3 pt-2 text-sm outline-none" rows={2} value={body} lang={lang}
+            style={emailBodyCss(firm) as CSSProperties}
+            spellCheck={spellCheckEnabled()} onChange={(e) => { touch(); setBody(e.target.value) }} required={!quotedHtml}
+            placeholder={quotedHtml
+              ? (quoteKind === 'reply' ? 'Your reply — or just fill in the message below and send it' : 'Anything you want to say above the forwarded message — optional')
+              : undefined}
+            /* ONLY ONCE SOMEBODY IS ADDRESSED (the firm, 23 Oct: a forward "starts typing with
+               message. It doesn't say who do I want to send it to"). A forward has a subject and no
+               address; To and Message both asked for focus and the later one won, as Subject once
+               did above. */
+            autoFocus={!!initialSubject && !!address} />
+          {/* ABOVE THE ORIGINAL ON A REPLY OR A FORWARD TOO (S22), where composeBody now signs -- as Outlook does. */}
+          <SignatureInline user={currentUser} firm={firm} />
+          {/*
+            THE ORIGINAL IS IN THE SAME BOX, UNDER THE SIGNATURE, AS OUTLOOK DRAWS IT (Raptor H23). Stephan, 8 Dec:
+            "if you scroll down, then you go to a new box and then you scroll down again. So you've separated it,
+            make it one." It was a second framed box with its own 28rem scroll inside a dialog that scrolls -- two
+            scrolls, one inside the other, which on an iPad means the finger moves the wrong one. Now it has no
+            height limit of its own: the dialog is the only thing that scrolls. Still editable (a reply sometimes
+            means filling in the client's own table) and still exactly the markup that goes out.
+          */}
+          {(quotedHtml || quotedLoading) && (
+            <div className="mx-3 mt-2 mb-3 border-t border-slate-200 pt-3">
+              {quotedLoading && <p className="mb-1 text-xs text-slate-500">Fetching the original message…</p>}
+              <div ref={quoteRef} contentEditable={!quotedLoading} suppressContentEditableWarning data-testid="forward-original"
+                onInput={() => { touch(); setQuoteTick((n) => n + 1) }}
+                /* CELLS DRAWN, ON SCREEN ONLY (S22): a table that arrives without its own borders ran its cells
+                   together here ("Your referenceFill this in"), and an empty cell to fill in was invisible. These are
+                   classes on the box, not styles in the message -- what goes out is exactly the markup. */
+                className="text-sm text-slate-700 [overflow-wrap:anywhere] focus:outline-none [&_table]:border-collapse [&_td]:border [&_td]:border-slate-300 [&_td]:px-2 [&_td]:py-1 [&_td]:min-w-[4rem] [&_th]:border [&_th]:border-slate-300 [&_th]:px-2 [&_th]:py-1 [&_th]:text-left" />
+            </div>
+          )}
+          {/* THE MESSAGE BEING ANSWERED, as text, where no markup came with it (a debtor's query). Shown, not sent --
+              their reply already carries its own chain -- and in the same box for the same reason as above. */}
+          {!quotedHtml && !quotedLoading && quoted && quoted.trim() !== '' && (
+            <div className="mx-3 mt-2 mb-3 border-t border-slate-200 pt-3" contentEditable={false}>
+              <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-slate-400">The message you are answering</p>
               <p className="text-xs text-slate-500 whitespace-pre-wrap break-words">{quoted.trim()}</p>
             </div>
+          )}
           </div>
+        </FormField>
+        {/* SAID FOR THE SAME REASON the quoted original is said: something is going out under
+            what they typed, and nobody should have to send one to find out what. */}
+        {appendHtml && appendNote && (
+          <p className="-mt-2 mb-3 text-xs text-slate-500">{appendNote}</p>
         )}
+
         {contextNote && <p className="text-[11.5px] text-slate-400 mb-3 -mt-1">{contextNote}</p>}
         {/*
           ONLY WHEN THERE IS SOMETHING THIS ACCOUNT COULD NOT ANSWER. renderTemplate leaves the
@@ -929,7 +923,10 @@ export function ComposeEmailModal({
         )}
         {spell.panel([{ value: subject, set: setSubject }, { value: body, set: setBody }])}
         {error && <p className="text-xs text-red-600 mb-3">{error}</p>}
-        <div className="flex justify-end gap-2">
+        {/* SEND STAYS ON SCREEN (Raptor H23). The original no longer scrolls in a box of its own -- the dialog is the
+            one scroll, as Stephan asked -- so a long chain would otherwise push Send off the bottom. Pinned to the
+            bottom of the dialog instead, like the header is pinned to the top. */}
+        <div className="sticky bottom-0 z-10 -mx-5 -mb-5 flex justify-end gap-2 rounded-b-2xl border-t border-slate-100 bg-white px-5 py-3" data-testid="compose-actions">
           <button type="button" onClick={onClose} className="text-sm font-medium px-4 py-2 rounded-lg text-slate-500 hover:bg-slate-100">
             Cancel
           </button>
