@@ -16,7 +16,7 @@ it one", and Attach meant scrolling "all the way down" past the chain. `ComposeE
 own -- the dialog is the only scroll. **Attach a file and Dictate are one row above the message**, attachments listed
 there. **The Send row is pinned to the bottom of the dialog**, which replaces the old box's 12rem scroll as what keeps
 a long chain from pushing Send off screen (`check-mail-screen` updated to hold that; `e2e/mail-conversations` asserts
-inside / no nested scroll / Attach above, and was seen to fail on the old layout). Not yet on the preview branch.
+inside / no nested scroll / Attach above, and was seen to fail on the old layout). On the preview branch since `aeb141e7`.
 
 ## START HERE (S25) -- where the Swordfish import stands (Raptor · Handover 23, 4 Dec)
 
