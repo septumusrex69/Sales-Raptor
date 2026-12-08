@@ -111,7 +111,7 @@
   {
    "name": "allocate_payment",
    "args": "p_payment_id uuid",
-   "md5": "cc5774eb8eb5666febe8974f3af728f2"
+   "md5": "6224a64425692bc9a86e46f1e01a9e15"
   },
   {
    "name": "allocate_payment_on_insert",
@@ -1271,7 +1271,7 @@
   {
    "name": "preview_allocation",
    "args": "p_account uuid, p_amount numeric, p_paid_to_client boolean, p_as_at date, p_exclude_payment uuid",
-   "md5": "7d9853d7db2dcbc80cef7a32257ca356"
+   "md5": "b207576af8a864d004873eb4aa8dcf4c"
   },
   {
    "name": "profile_has_finance",

@@ -34,7 +34,10 @@ ok('the view is in schema.sql', view.length > 1000)
 
 const pAt = sql.lastIndexOf('create or replace function public.preview_allocation(')
 const prev = squash(sql.slice(pAt, sql.indexOf('$$;', pAt)))
-const engineTest = /\(\(d\.ended_as is not null and v_day >= d\.ended_on\) or \(d\.ended_as is null and \(coalesce\(d\.write_off_reason, ''\) <> '' or d\.status ~\* '\^\(written\.off\|closed\)'\)\)\)/
+/* SINCE 8 DEC the engine lets a receipt that CAME WITH THE IMPORT through its Swordfish-closed branch
+   (check-imported-receipt-closed). The view asks about money arriving NOW, which never came with an import, so it
+   copies the test without that clause -- and this allows the clause, and only that clause, in between. */
+const engineTest = /\(\(d\.ended_as is not null and v_day >= d\.ended_on\) or \(d\.ended_as is null and (?:not exists \(select 1 from public\.account_payments x where x\.id = p_exclude_payment and x\.source = 'swordfish'\) and )?\(coalesce\(d\.write_off_reason, ''\) <> '' or d\.status ~\* '\^\(written\.off\|closed\)'\)\)\)/
 ok('preview_allocation still makes the closed test this view copies', engineTest.test(prev))
 
 const v = squash(view)

@@ -70650,3 +70650,352 @@ revoke all on function public.set_workflows_paused(boolean) from public, anon;
 grant execute on function public.set_workflows_paused(boolean) to authenticated;
 comment on function public.set_workflows_paused(boolean) is
   'Pauses (true) or begins resuming (false) every workflow. Administrator only. Resuming is finished by the app, which moves the dates and stamps resumed_at.';
+
+-- ════════════════════════════════════════════════════════════════════════════════════════════════
+-- imported_receipt_is_not_money_on_a_closed_account (S24 · Raptor H22, 8 Dec).
+-- Stephan, testing a remittance on a book imported with "Swordfish has paid up to 10 Sep": 189 of the 442 receipts
+-- that were Raptor's to split sat on accounts Swordfish had since closed (186 "Paid in Full"), and each was kept
+-- WHOLE as the debtor's credit -- R804 on an account that owed R803.10. "It cannot be a full credit, it overpaid by
+-- 90 cents ... can we load it as if the account was not closed yet ... if we bring over the whole book this way we
+-- are going to sit with a lot of payments like this."
+-- WHY IT HAPPENED: an imported account arrives in TODAY'S state and its receipts arrive with it, so the payment that
+-- paid the account off reads as money arriving after the close. Swordfish gives no closing date to compare against,
+-- and none is needed: a receipt that came WITH the import is part of the history that produced the imported state,
+-- never money on a closed account. So the Swordfish-closed branch (ended_as null, closed by status or write-off
+-- reason) no longer catches a receipt whose source is 'swordfish'; it is split like any other, and what it overpays
+-- is the credit (90 cents). A receipt captured in Raptor on such an account is still held whole, and an account
+-- closed IN Raptor (ended_as) is untouched. The preview reads the receipt by p_exclude_payment, so the queue shows
+-- what approval will do. Applied on staging as a replace of this one line in each live definition; these are the
+-- two functions in full, as the database now has them.
+-- ════════════════════════════════════════════════════════════════════════════════════════════════
+create or replace function public.allocate_payment(p_payment_id uuid)
+ RETURNS uuid
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+as $$
+declare
+  v_pay public.account_payments%rowtype;
+  v_acct public.debtor_accounts%rowtype;
+  v_cutover timestamptz;
+  v_vat numeric;
+  v_fee_rate numeric;
+  v_fee_cap numeric;
+  v_tariff_from date;
+  b record;
+  o record;
+  k record;
+  v_rate numeric;
+  v_bands jsonb;
+  v_cumulative numeric;
+  v_mandate timestamptz;
+  s record;
+  v_commission numeric;
+  v_commission_vat numeric;
+  v_status text := 'allocated';
+  v_to_client numeric;
+  v_due_to_bf numeric;
+  v_id uuid;
+  v_day date;
+  v_accrued numeric;
+  v_recoverable numeric;
+  v_interest_retained numeric;
+  v_costs_taken numeric;
+  v_replay_open boolean;
+begin
+  select * into v_pay from public.account_payments where id = p_payment_id;
+  if not found then return null; end if;
+  if v_pay.paid_over_in_swordfish then return null; end if;
+  if v_pay.is_demo or v_pay.reversed_at is not null then return null; end if;
+  if v_pay.approved_at is null then return null; end if;
+
+  select vat_rate, finance_cutover_at into v_vat, v_cutover from public.firm_settings limit 1;
+  if v_cutover is null or v_pay.created_at < v_cutover then return null; end if;
+
+  select * into v_acct from public.debtor_accounts where id = v_pay.account_id;
+  if not found then return null; end if;
+
+  /* A PAYMENT THAT WAS SPLIT WHILE THE ACCOUNT WAS OPEN IS SPLIT THE SAME WAY WHEN IT IS REPLAYED (finance review,
+     30 Nov). settle_account dates the close today, and "received on or after the close" is true of the very payment
+     that paid the account up -- so reversing any other payment (which replays the rest) turned it into the debtor's
+     credit: nothing to capital, nothing to the client. reallocate_account names the payments it is replaying that
+     were split as open; no clock is compared, because staging's clock is not the server's. */
+  v_replay_open := p_payment_id::text = any(string_to_array(
+    coalesce(current_setting('raptor.replay_open', true), ''), ','));
+  if not v_replay_open and ((v_acct.ended_as is not null
+        and ((v_pay.received_at at time zone 'Africa/Johannesburg')::date >= v_acct.ended_on or v_pay.hold_as_credit))
+     or (v_acct.ended_as is null and v_pay.source is distinct from 'swordfish' and (coalesce(v_acct.write_off_reason, '') <> ''
+                                      or v_acct.status ~* '^(written.off|closed)'))) then
+    select * into b from public.engine_balances(v_acct.id, p_payment_id);
+    insert into public.payment_allocations (
+      payment_id, account_id, payment_amount, half_a,
+      receipt_fee_excl, receipt_fee_vat,
+      to_interest, to_costs, to_capital, excess_credit,
+      to_receipt_fee, to_fees,
+      commission, commission_vat, to_client, due_to_bf,
+      capital_before, capital_after, commission_rate, vat_rate,
+      paid_to_client, status, engine_version, computed_at, excess_disposal,
+      interest_before, interest_after, costs_before, costs_after
+    ) values (
+      p_payment_id, v_acct.id, v_pay.amount, 0,
+      0, 0,
+      0, 0, 0, v_pay.amount,
+      0, 0,
+      0, 0, 0, 0,
+      b.capital, b.capital, null, v_vat,
+      v_pay.paid_to_client, 'allocated', 'v2-closed-credit', public.raptor_now(),
+      case when v_pay.paid_to_client then 'with_client' end,
+      b.interest, b.interest, b.costs, b.costs
+    ) returning id into v_id;
+    return v_id;
+  end if;
+
+  v_day := (v_pay.received_at at time zone 'Africa/Johannesburg')::date;
+
+  select rate, cap_excl_vat, effective_from into v_fee_rate, v_fee_cap, v_tariff_from
+    from public.annexure_b_tariffs
+   where item = '9'
+     /* THE FIRM'S DAY, NOT THE SERVER'S (finance review, 30 Nov). A payment captured by hand is stored at midnight
+        in Johannesburg, which is 22:00 the day before in UTC -- so `received_at::date` priced a payment dated on the
+        first day of a new tariff on the old one. */
+     and v_day >= effective_from
+     and (effective_to is null or v_day <= effective_to)
+   order by effective_from desc limit 1;
+  if v_fee_rate is null then
+    raise exception 'No Annexure B item 9 tariff covers %', v_day;
+  end if;
+  if v_pay.moved_from_allocation_id is not null then v_fee_rate := 0; end if;
+
+  perform public.accrue_interest_to(v_acct.id, v_day, p_payment_id);
+
+  select * into b from public.engine_balances(v_acct.id, p_payment_id);
+
+  select * into s from public.payment_split(v_acct.id, v_day, p_payment_id, 
+    v_pay.amount, b.interest, b.costs, b.capital, v_vat, v_fee_rate, v_fee_cap);
+
+  if v_fee_rate > 0 then
+  insert into public.account_fees (
+    account_id, annexure_item, tariff_effective_from, description,
+    amount_excl_vat, vat_rate, vat_amount, counts_toward_fee_cap,
+    incurred_at, source, payment_id, billed, action_code
+  ) values (
+    v_acct.id, '9', v_tariff_from, 'Receipt of instalment',
+    s.fee_full_excl, v_vat * 100, s.fee_full_vat, false,
+    v_pay.received_at, 'raptor', p_payment_id, true, 'receipt'
+  ) on conflict do nothing;
+  end if;
+
+  select * into o from public.open_interest(v_acct.id, v_day, p_payment_id);
+  select coalesce(sum(ia.amount_accrued), 0), coalesce(sum(ia.amount_recoverable), 0)
+    into v_accrued, v_recoverable
+    from public.account_interest_accruals ia where ia.account_id = v_acct.id;
+  v_accrued := v_accrued + coalesce(o.accrued, 0);
+  v_recoverable := v_recoverable + coalesce(o.recoverable, 0);
+
+  select coalesce(sum(a.to_interest), 0), coalesce(sum(a.to_costs), 0)
+    into v_interest_retained, v_costs_taken
+    from public.payment_allocations a
+   where a.account_id = v_acct.id and a.status <> 'reversed'
+     and a.payment_id is distinct from p_payment_id;
+  /* What Swordfish took before the cut-over counts as taken (Raptor H22): fee_split settles the oldest fees with it,
+     as it does with what earlier Raptor payments took. */
+  v_interest_retained := v_interest_retained + coalesce(v_acct.swordfish_interest_taken, 0);
+  /* ...less the receipt fees Swordfish charged, which are no row fee_split can settle: what is left is what its
+     collections paid off the fees that ARE rows. */
+  v_costs_taken := v_costs_taken
+    + greatest(coalesce(v_acct.swordfish_costs_taken, 0) - coalesce(v_acct.swordfish_receipt_fees, 0), 0);
+
+  select * into k from public.fee_split(
+    v_acct.id, p_payment_id, s.fee_full_excl + s.fee_full_vat, v_day, v_costs_taken, s.to_costs, 0);
+
+  v_rate := public.account_commission_rate(v_acct.id);
+  v_bands := null;
+
+  v_cumulative := 0;
+  if v_bands is not null then
+    select coalesce(sum(a.to_capital), 0) into v_cumulative
+      from public.payment_allocations a
+      join public.debtor_accounts d on d.id = a.account_id
+     where d.company_id = v_acct.company_id
+       and a.status <> 'reversed'
+       and a.payment_id <> p_payment_id
+       and (v_mandate is null or a.computed_at >= v_mandate);
+  end if;
+
+  v_commission := public.finance_commission(s.to_capital, v_rate, v_bands, v_cumulative);
+
+  if v_commission is null then
+    v_status := 'needs_rate';
+    v_commission := 0;
+  end if;
+  v_commission_vat := round(v_commission * v_vat, 2);
+
+  if v_pay.paid_to_client then
+    v_to_client := 0;
+    v_due_to_bf := s.to_interest + s.to_costs + v_commission;
+  else
+    v_to_client := s.to_capital - v_commission - v_commission_vat;
+    v_due_to_bf := 0;
+  end if;
+
+  insert into public.payment_allocations (
+    payment_id, account_id, payment_amount, half_a,
+    receipt_fee_excl, receipt_fee_vat,
+    to_interest, to_costs, to_capital, excess_credit,
+    to_receipt_fee, to_fees,
+    commission, commission_vat, to_client, due_to_bf,
+    capital_before, capital_after, commission_rate, vat_rate,
+    paid_to_client, status, engine_version, computed_at, excess_disposal,
+    interest_total, interest_cant, interest_retained, interest_before, interest_after,
+    rf_total, rf_cant, rf_retained,
+    fees_total, fees_cant, fees_retained,
+    costs_before, costs_after
+  ) values (
+    p_payment_id, v_acct.id, v_pay.amount, s.half_a,
+    s.fee_excl, s.fee_vat,
+    s.to_interest, s.to_costs, s.to_capital, s.excess,
+    k.to_receipt_fees, k.to_fees,
+    v_commission, v_commission_vat, v_to_client, v_due_to_bf,
+    b.capital, b.capital - s.to_capital, v_rate, v_vat,
+    v_pay.paid_to_client, v_status, case when s.settlement is not null then 'v2-settlement' else 'v2-5050-split' end, public.raptor_now(),
+    case when v_pay.paid_to_client and s.excess > 0 then 'with_client' end,
+    v_accrued, greatest(v_accrued - v_recoverable, 0), v_interest_retained,
+    b.interest, b.interest - s.to_interest,
+    k.rf_total, k.rf_cant, k.rf_retained,
+    k.fees_total, k.fees_cant, k.fees_retained,
+    b.costs, b.costs + s.fee_excl + s.fee_vat - s.to_costs
+  ) returning id into v_id;
+
+  update public.debtor_accounts
+     set capital_outstanding = greatest(b.capital - s.to_capital, 0),
+         last_payment_at = greatest(coalesce(last_payment_at, v_pay.received_at), v_pay.received_at)
+   where id = v_acct.id;
+
+  return v_id;
+end $$;;
+
+create or replace function public.preview_allocation(p_account uuid, p_amount numeric, p_paid_to_client boolean DEFAULT false, p_as_at date DEFAULT NULL::date, p_exclude_payment uuid DEFAULT NULL::uuid)
+ RETURNS TABLE(receipt_fee_excl numeric, receipt_fee_vat numeric, to_interest numeric, to_costs numeric, to_capital numeric, excess_credit numeric, commission numeric, commission_vat numeric, to_client numeric, due_to_bf numeric, bf_takes numeric, interest_before numeric, costs_before numeric, capital_before numeric, interest_after numeric, costs_after numeric, capital_after numeric, has_rate boolean, interest_open numeric, interest_open_from date, interest_total numeric, interest_cant numeric, interest_retained numeric, rf_total numeric, rf_cant numeric, rf_retained numeric, to_receipt_fees numeric, fees_total numeric, fees_cant numeric, fees_retained numeric, to_fees numeric)
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public'
+as $$
+declare
+  v_vat numeric; v_fee_rate numeric; v_fee_cap numeric;
+  b record; s record; o record; k record;
+  v_rate numeric; v_bands jsonb; v_mandate timestamptz; v_cumulative numeric := 0;
+  v_company uuid;
+  v_day date := coalesce(p_as_at, public.raptor_today());
+  v_interest numeric;
+  v_accrued numeric; v_recoverable numeric;
+  v_costs_taken numeric;
+begin
+  if not (public.has_capability('finance.view') or public.has_capability('settlement.approve')) then
+    raise exception 'Trust is for people with finance access.' using errcode = '42501';
+  end if;
+  select vat_rate into v_vat from public.firm_settings limit 1;
+  select rate, cap_excl_vat into v_fee_rate, v_fee_cap
+    from public.annexure_b_tariffs
+   where item = '9' and v_day >= effective_from
+     and (effective_to is null or v_day <= effective_to)
+   order by effective_from desc limit 1;
+  if v_fee_rate is null then return; end if;
+
+  if exists (select 1 from public.debtor_accounts d where d.id = p_account
+               and ((d.ended_as is not null and v_day >= d.ended_on)
+                    or (d.ended_as is null and not exists (select 1 from public.account_payments x where x.id = p_exclude_payment and x.source = 'swordfish') and (coalesce(d.write_off_reason, '') <> ''
+                                                or d.status ~* '^(written.off|closed)')))) then
+    select * into b from public.engine_balances(p_account, p_exclude_payment, 0);
+    receipt_fee_excl := 0; receipt_fee_vat := 0; to_interest := 0; to_costs := 0; to_capital := 0;
+    excess_credit := greatest(coalesce(p_amount, 0), 0);
+    commission := 0; commission_vat := 0; to_client := 0; due_to_bf := 0; bf_takes := 0;
+    interest_before := b.interest; costs_before := b.costs; capital_before := b.capital;
+    interest_after := b.interest; costs_after := b.costs; capital_after := b.capital;
+    has_rate := true; interest_open := 0; interest_open_from := null;
+    interest_total := 0; interest_cant := 0; interest_retained := 0;
+    rf_total := 0; rf_cant := 0; rf_retained := 0; to_receipt_fees := 0;
+    fees_total := 0; fees_cant := 0; fees_retained := 0; to_fees := 0;
+    return next;
+    return;
+  end if;
+
+  select * into o from public.open_interest(p_account, v_day, p_exclude_payment);
+  interest_open := coalesce(o.recoverable, 0);
+  interest_open_from := o.from_day;
+
+  select * into b from public.engine_balances(p_account, p_exclude_payment, interest_open);
+  v_interest := b.interest + interest_open;
+
+  select * into s from public.payment_split(p_account, v_day, p_exclude_payment, 
+    greatest(coalesce(p_amount, 0), 0), v_interest, b.costs, b.capital, v_vat, v_fee_rate, v_fee_cap, interest_open);
+
+  select coalesce(sum(ia.amount_accrued), 0), coalesce(sum(ia.amount_recoverable), 0)
+    into v_accrued, v_recoverable
+    from public.account_interest_accruals ia where ia.account_id = p_account;
+  v_accrued := v_accrued + coalesce(o.accrued, 0);
+  v_recoverable := v_recoverable + coalesce(o.recoverable, 0);
+  interest_total := v_accrued;
+  interest_cant := greatest(v_accrued - v_recoverable, 0);
+  select coalesce(sum(a.to_interest), 0) into interest_retained
+    from public.payment_allocations a
+   where a.account_id = p_account and a.status <> 'reversed'
+     and (p_exclude_payment is null or a.payment_id is distinct from p_exclude_payment);
+
+  select coalesce(sum(a.to_costs), 0) into v_costs_taken
+    from public.payment_allocations a
+   where a.account_id = p_account and a.status <> 'reversed'
+     and (p_exclude_payment is null or a.payment_id is distinct from p_exclude_payment);
+  /* What Swordfish took before the cut-over counts as taken, as in allocate_payment (Raptor H22). */
+  select interest_retained + coalesce(d.swordfish_interest_taken, 0),
+         v_costs_taken + greatest(coalesce(d.swordfish_costs_taken, 0) - coalesce(d.swordfish_receipt_fees, 0), 0)
+    into interest_retained, v_costs_taken
+    from public.debtor_accounts d where d.id = p_account;
+
+  select * into k from public.fee_split(
+    p_account, p_exclude_payment, s.fee_full_excl + s.fee_full_vat, v_day, v_costs_taken, s.to_costs,
+    interest_open);
+  rf_total := k.rf_total; rf_cant := k.rf_cant; rf_retained := k.rf_retained;
+  to_receipt_fees := k.to_receipt_fees;
+  fees_total := k.fees_total; fees_cant := k.fees_cant; fees_retained := k.fees_retained;
+  to_fees := k.to_fees;
+
+  select d.company_id into v_company from public.debtor_accounts d where d.id = p_account;
+  v_rate := public.account_commission_rate(p_account);
+  v_bands := null;
+
+  if v_bands is not null then
+    select coalesce(sum(a.to_capital), 0) into v_cumulative
+      from public.payment_allocations a
+      join public.debtor_accounts d on d.id = a.account_id
+     where d.company_id = v_company and a.status <> 'reversed'
+       and (v_mandate is null or a.computed_at >= v_mandate);
+  end if;
+
+  commission := public.finance_commission(s.to_capital, v_rate, v_bands, v_cumulative);
+  has_rate := commission is not null;
+  if commission is null then commission := 0; end if;
+  commission_vat := round(commission * v_vat, 2);
+
+  receipt_fee_excl := s.fee_excl;
+  receipt_fee_vat := s.fee_vat;
+  to_interest := s.to_interest;
+  to_costs := s.to_costs;
+  to_capital := s.to_capital;
+  excess_credit := s.excess;
+
+  if p_paid_to_client then
+    to_client := 0;
+    due_to_bf := s.to_interest + s.to_costs + commission;
+  else
+    to_client := s.to_capital - commission - commission_vat;
+    due_to_bf := 0;
+  end if;
+  bf_takes := s.to_interest + s.to_costs + commission;
+
+  interest_before := v_interest; costs_before := b.costs; capital_before := b.capital;
+  interest_after := v_interest - s.to_interest;
+  costs_after := b.costs + s.fee_excl + s.fee_vat - s.to_costs;
+  capital_after := b.capital - s.to_capital;
+  return next;
+end $$;;
+

@@ -43,8 +43,14 @@ Staging clock was moved to 11 Dec by a tester; Stephan chose to leave it. **189 
 accounts Swordfish has since closed (186 "Paid in Full")** -- the account arrives in today's state, the remittance line
 is drawn three months back, so Raptor reads the very payments that paid the account off as "money on a closed
 account": held out of Approve all, and on approval held WHOLE as debtor credit (engine `v2-closed-credit`), nothing to
-the client, no commission. Offered and NOT decided: split an imported receipt dated before its account closed
-normally. It is a money rule -- his word first. Does not arise in the real clean break (nothing before the cut-over is
+the client, no commission. **DECIDED AND BUILT 8 Dec** (Stephan: "can we load it as if
+the account was not closed yet"): migration `imported_receipt_is_not_money_on_a_closed_account` -- in `allocate_payment`
+and `preview_allocation` the Swordfish-closed branch (ended_as null) no longer catches a receipt whose `source` is
+'swordfish'; it is split normally and only what it overpays is credit (PMS1923: R803.10 to the account, R0.90 credit,
+commission R100.39, client R286.10). An account closed IN Raptor, and a receipt captured in Raptor on a
+Swordfish-closed account, are unchanged. Applied as a one-line replace on the live definitions; both functions are in
+schema.sql in full and `supabase/current/` was updated by hand to the same text (md5 verified against staging).
+Check: check-imported-receipt-closed. After it the queue previews 194 waiting, 1 still whole credit (not traced). Does not arise in the real clean break (nothing before the cut-over is
 Raptor's). Two he had approved (PMS1923 R804, PMS0398 R240) were put back in the queue by SQL at his request
 (allocation + trust creditor entry deleted, approval cleared). 3 held receipts on OPEN accounts are not traced.
 

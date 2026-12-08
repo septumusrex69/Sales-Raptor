@@ -32,7 +32,7 @@ begin
 
   if exists (select 1 from public.debtor_accounts d where d.id = p_account
                and ((d.ended_as is not null and v_day >= d.ended_on)
-                    or (d.ended_as is null and (coalesce(d.write_off_reason, '') <> ''
+                    or (d.ended_as is null and not exists (select 1 from public.account_payments x where x.id = p_exclude_payment and x.source = 'swordfish') and (coalesce(d.write_off_reason, '') <> ''
                                                 or d.status ~* '^(written.off|closed)')))) then
     select * into b from public.engine_balances(p_account, p_exclude_payment, 0);
     receipt_fee_excl := 0; receipt_fee_vat := 0; to_interest := 0; to_costs := 0; to_capital := 0;

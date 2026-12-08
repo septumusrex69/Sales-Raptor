@@ -59,7 +59,7 @@ begin
     coalesce(current_setting('raptor.replay_open', true), ''), ','));
   if not v_replay_open and ((v_acct.ended_as is not null
         and ((v_pay.received_at at time zone 'Africa/Johannesburg')::date >= v_acct.ended_on or v_pay.hold_as_credit))
-     or (v_acct.ended_as is null and (coalesce(v_acct.write_off_reason, '') <> ''
+     or (v_acct.ended_as is null and v_pay.source is distinct from 'swordfish' and (coalesce(v_acct.write_off_reason, '') <> ''
                                       or v_acct.status ~* '^(written.off|closed)'))) then
     select * into b from public.engine_balances(v_acct.id, p_payment_id);
     insert into public.payment_allocations (
