@@ -37,6 +37,17 @@ against a large book (staging has one run); production has none of it. Staging's
 Also: an old `--` comment in schema.sql contained `/api/workflow/*`, which made every comment-stripping check swallow
 whatever followed up to the next `*/`; reworded.
 
+**SECOND TEST IMPORT, AND WHAT THE REMITTANCE TEST FOUND (8 Dec).** Imported 7 Dec with "Swordfish has paid up to
+10 Sep 2026" (run b041fc20): 7 178 accounts, 442 receipts Raptor's (R228 170.68) across cycles 11 Sep, 11 Oct, 11 Nov.
+Staging clock was moved to 11 Dec by a tester; Stephan chose to leave it. **189 of the 442 (R154 275.01) are on
+accounts Swordfish has since closed (186 "Paid in Full")** -- the account arrives in today's state, the remittance line
+is drawn three months back, so Raptor reads the very payments that paid the account off as "money on a closed
+account": held out of Approve all, and on approval held WHOLE as debtor credit (engine `v2-closed-credit`), nothing to
+the client, no commission. Offered and NOT decided: split an imported receipt dated before its account closed
+normally. It is a money rule -- his word first. Does not arise in the real clean break (nothing before the cut-over is
+Raptor's). Two he had approved (PMS1923 R804, PMS0398 R240) were put back in the queue by SQL at his request
+(allocation + trust creditor entry deleted, approval cleared). 3 held receipts on OPEN accounts are not traced.
+
 **CLIENTS RECREATED ON STAGING (Stephan, 7 Dec, for a second test import):** Prime Medical Casualty Group (no code,
 parent), its branches Pretoria East (PMC) and Springs (PMS), and Bernard Tjallinks (BTI -- "Swordfish reference starts
 with BTI"). Commission 25%, mandate dates, bank and contacts filled from the two signed mandates he attached; Bernard
