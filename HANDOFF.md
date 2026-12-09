@@ -8,6 +8,20 @@
 > Handover 23, writes Handover 24, and its commits start **`Raptor H23: ...`**. **"Handover", not "handoff"**
 > (Stephan, 28 Oct); the file keeps its name `HANDOFF.md` because checks and Ryno's brief open it by that name.
 
+## Raptor · Handover 23 -- the email composer is one box (8 Dec, branch `claude/sleepy-maxwell-ssycx4`)
+
+Stephan, on a reply in Raptor Mail on the iPad: the original "goes to a new box and then you scroll down again ... make
+it one", and Attach meant scrolling "all the way down" past the chain. `ComposeEmailModal`: the original (and the plain
+"message you are answering" on a query) now sits **inside the message box, under the signature**, with no scroll of its
+own -- the dialog is the only scroll. **Attach a file and Dictate are one row above the message**, attachments listed
+there. **The Send row is pinned to the bottom of the dialog**, which replaces the old box's 12rem scroll as what keeps
+a long chain from pushing Send off screen (`check-mail-screen` updated to hold that; `e2e/mail-conversations` asserts
+inside / no nested scroll / Attach above, and was seen to fail on the old layout). On the preview branch since `aeb141e7`.
+**Then, same day: "I can't click on the email if it was below."** The Message field was a FormField, i.e. a `<label>`,
+and a label sends every tap inside it to its first control -- so a tap in the original jumped back to the reply box.
+Now a plain div with the same heading; and a link in the original opens in a new tab (an editable box will not follow
+one). `e2e/mail-conversations` asserts the tap lands in the original (seen to fail before).
+
 ## START HERE (S25) -- where the Swordfish import stands (Raptor · Handover 23, 4 Dec)
 
 **9 DEC: THE PRIME MEDICAL PAYOVER RUNS ARE ONE PER CYCLE (Stephan/Rinda: "Yes it will be best to check per month").**

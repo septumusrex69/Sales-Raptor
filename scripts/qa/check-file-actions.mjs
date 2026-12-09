@@ -124,8 +124,10 @@ const files = walk('src')
 const ownDownload = files.filter((f) => f !== 'src/lib/fileSave.ts' && /\.download\s*=|\bdownload=\{?["'`]/.test(strip(read(f))))
 check('no screen builds its own <a download> (fileSave.ts is the one place)', ownDownload, [])
 /* window.open is for files only in fileSave.ts; the rest are a telephone, an email, WhatsApp and a
-   tracing website, none of them a file. */
-const OPEN_ALLOWED = new Set(['src/lib/fileSave.ts', 'src/pages/leads/LeadsList.tsx', 'src/pages/accounts/TraceButton.tsx'])
+   tracing website, none of them a file -- and a link in the email being answered (Raptor H23), opened from the
+   composer because an editable box will not follow one. */
+const OPEN_ALLOWED = new Set(['src/lib/fileSave.ts', 'src/pages/leads/LeadsList.tsx', 'src/pages/accounts/TraceButton.tsx',
+  'src/components/ComposeEmailModal.tsx'])
 const ownWindow = files.filter((f) => !OPEN_ALLOWED.has(f) && /window\.open\(/.test(strip(read(f))))
 check('no screen opens its own window for a file', ownWindow, [])
 const navigates = files.filter((f) => /window\.location\.href\s*=\s*u\b|location\.href = data\.signedUrl/.test(strip(read(f))))

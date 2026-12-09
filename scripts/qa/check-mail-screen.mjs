@@ -436,8 +436,12 @@ ok('...below the box rather than inside it',
   !/setBody\(quoted/.test(composer) && !/initialBody=\{quoted/.test(composer))
 /* As text, because this is mail from outside the building. */
 ok('...as text, never as markup', /whitespace-pre-wrap break-words">\{quoted\.trim\(\)\}/.test(composer))
-/* In its own scroller, or a long chain pushes Send off the bottom of the screen. */
-ok('...and a long chain cannot push Send off the screen', /max-h-48 overflow-y-auto/.test(composer))
+/* A long chain must not push Send off the bottom of the screen. It used to scroll in a box of its own; since Raptor H23
+   (Stephan, 8 Dec: "you go to a new box and then you scroll down again ... make it one") the dialog is the only
+   scroll, and the Send row is pinned to its bottom instead. */
+ok('...and a long chain cannot push Send off the screen',
+  /className="sticky bottom-0[^"]*" data-testid="compose-actions"/.test(composer)
+  && composer.indexOf('data-testid="compose-actions"') > composer.indexOf('{quoted.trim()}'))
 /* S22: underneath, in the editable box, like Outlook -- see check-outlook-reply. */
 ok('the reply is given the message it is answering', /quoteKind="reply"/.test(page) && /quotedHtml=\{replyQuote\?\.id === replying\.id/.test(page))
 

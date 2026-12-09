@@ -99,7 +99,8 @@ ok('...while the fields still say they are required',
 /* AND THE ASTERISK AGREES WITH THE BOX. Marked required on a forward, where the original IS the
    message and the box may be left empty, it marks a field nothing enforces. */
 ok('...and the message is marked required only where it is',
-  /<FormField label="Message" required=\{!quotedHtml\}>/.test(src))
+  /* A div since Raptor H23 (a <label> sent every tap in the original to the reply), so the asterisk is drawn by hand. */
+  /Message\{!quotedHtml && <span className="text-red-500/.test(src))
 
 /* ---------------- too large is ours to refuse, not the platform's ---------------- */
 
