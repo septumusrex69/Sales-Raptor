@@ -24,6 +24,45 @@ one). `e2e/mail-conversations` asserts the tap lands in the original (seen to fa
 
 ## START HERE (S25) -- where the Swordfish import stands (Raptor · Handover 23, 4 Dec)
 
+### WHERE THIS CHAT STOPPED (S24 "Rinda Test 6", 9 Dec) -- read this first, the dated notes below are the detail
+
+Rinda is testing a REMITTANCE on staging against Swordfish's, on Prime Medical. Branch `claude/relaxed-bell-k1louz`,
+fast-forwarded onto the preview branch `claude/sales-raptor-review-p1pzx2`. Production has none of this session's
+database changes.
+
+**Staging as it stands**
+- Clients: Prime Medical Casualty Group (parent, no code), Pretoria East **PMC** (5 133 accounts), Springs **PMS**
+  (2 045), Bernard Tjallinks **BTI** (0 accounts -- never imported; his name is spelt several ways, likely why the
+  "Only these clients" box missed him; his bank number was read off handwriting and needs confirming; emails blank),
+  Lord Farquad Test LFT (1).
+- Import run `b041fc20`: "Swordfish has paid up to" 10 Sep 2026, so receipts from 11 Sep are Raptor's: 442
+  (R228 170.68). **194 are still unapproved.**
+- Clock: 11 Dec 2026 (forward only; Rinda chose to leave it).
+- **Every workflow is PAUSED firm-wide** (pause row 1eb0bb00, on purpose; Library -> Workflows to resume).
+- Payover runs: six, one per cycle per branch (PO-PMC-2610/2611/2612, PO-PMS-2610/2611/2612), all needs_review.
+
+**Asked and NOT finished**
+1. **PTCs are on the wrong month.** Rinda, 9 Dec: "The PTC payments is not showing on the remittances. Remember PTC's
+   are remitted depending on their import date." Raptor's rule already is capture day (`payment_cycle_day`), but an
+   IMPORTED PTC's `captured_on` is the day it was imported into RAPTOR (2 Dec on the clock), so all 16 approved ones
+   sit on the November run with the whole set-off (PMC R5 485.68), and 12 more are unapproved. The import reads only
+   "Payment Date". **She was asked which Swordfish column or report carries the day a PTC was captured and has not
+   answered.** With it: read it in `swordfishImport.ts` into `captured_on`, re-date the 28, rebuild the runs. Also 12
+   PTCs dated before 10 Sep are marked `paid_over_in_swordfish`; if Swordfish captured any after 10 Sep that is wrong.
+2. **Confirm Payments in now shows the 194** (fix below; not seen on her screen).
+3. A September/October receipt approved from now on does NOT join its run by itself: rebuild that cycle
+   (`build_payover_run(company, period_start)` or "Build another cycle").
+4. Offered, not asked for: a "Take back" button on an unpaid refund (there is none; PMC3943 was undone by SQL).
+5. Older, still open: 103 shared Payment Unique IDs; 14 accounts whose lines exceed Payments To Date; one payment
+   that still previews as whole credit and three held on open accounts (untraced); automatic client grouping for
+   the full book; `set_workflows_paused` has no file in `supabase/current/` and `/api/workflow/resume` is untested
+   on a large book; the snapshot script answered 403 all session, so snapshot files were written by hand with the
+   md5 checked against staging.
+
+**9 DEC: A REFUND DECISION ON PMC3943 WAS TAKEN BACK BY SQL (Rinda: "please remove the refund that was approve").**
+R168.82 overpayment, refund instructed and unpaid: the four `excess_*` columns on its allocation were cleared and the
+`trust_payments_out` row deleted; PO-PMC-2610 rebuilt, figures unchanged. It is an undecided overpayment again.
+
 **9 DEC: PAYMENTS IN WAS EMPTY BECAUSE THE QUEUE TIMED OUT; IT IS NOW READ IN PARTS.** Rinda: "I am not seeing the
 payments to be approved". 194 receipts were waiting; `payments_awaiting_approval` projects each row through the engine
 (about 30 ms a row) and the whole call took 6-12 s against the 8 s a signed-in request gets (edge log: POST 500, postgres
