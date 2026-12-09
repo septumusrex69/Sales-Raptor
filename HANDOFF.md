@@ -24,6 +24,17 @@ one). `e2e/mail-conversations` asserts the tap lands in the original (seen to fa
 
 ## START HERE (S25) -- where the Swordfish import stands (Raptor · Handover 23, 4 Dec)
 
+**9 DEC: PAYMENTS IN WAS EMPTY BECAUSE THE QUEUE TIMED OUT; IT IS NOW READ IN PARTS.** Rinda: "I am not seeing the
+payments to be approved". 194 receipts were waiting; `payments_awaiting_approval` projects each row through the engine
+(about 30 ms a row) and the whole call took 6-12 s against the 8 s a signed-in request gets (edge log: POST 500, postgres
+"canceling statement due to statement timeout"). Migration `approval_queue_read_in_parts` (staging, mirrored, snapshot
+file and md5 by hand): the function is now `(p_limit integer default null, p_offset integer default 0)`, chooses its rows
+in a subquery BEFORE projecting, and the no-argument one is dropped. `fetchAwaitingApproval` asks for `QUEUE_PART` (30)
+at a time, one after another. `check-queue-parts` (21, break-tested); check-reject-payment reads the queue's own revoke.
+**Not solved: the full book.** Thousands of waiting receipts will load, slowly, a part at a time; the screen has no
+paging of its own. **PTCs on imported payments carry Raptor's import day as their capture day**, so all sit on the
+November run; Swordfish's capture day is in no file the import reads -- Rinda was asked which column or report has it.
+
 **9 DEC: THE PRIME MEDICAL PAYOVER RUNS ARE ONE PER CYCLE (Stephan/Rinda: "Yes it will be best to check per month").**
 Import b041fc20 has Swordfish paid up to 10 Sep, so three cycles of Raptor receipts were open, and with the clock on
 11 Dec the screen's refresh (`refresh_payover_runs`, last and open cycles only) had swept September and October into

@@ -1100,8 +1100,8 @@
   },
   {
    "name": "payments_awaiting_approval",
-   "args": "",
-   "md5": "79e57f67ce7dd51a464ed28adddb385f"
+   "args": "p_limit integer, p_offset integer",
+   "md5": "ad094f03f225b4f89d47bc3267957244"
   },
   {
    "name": "payments_in_month",

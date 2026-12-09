@@ -1162,10 +1162,41 @@ export function awaitingAllocation(r: AwaitingPayment): Allocation {
   })
 }
 
+/**
+ * THE QUEUE IS READ IN PARTS (S24, 9 Dec). Each row's split is the engine's own projection, about 30 ms
+ * a row, and a signed-in request is cancelled at eight seconds. The first real import left 194 receipts
+ * waiting: the one call was cancelled and Payments in showed nothing to approve. So the database cuts
+ * the list (same conditions, same order) and this asks for a part at a time, one after the other --
+ * never side by side, because a projection approves the earlier payments on an account inside a block
+ * it rolls back, and two of those on one account would wait on each other.
+ *
+ * A SHORT PART IS THE END. `seen` is there for the one thing an offset cannot promise: somebody
+ * approving a row between two parts moves every later row up one, and the row that slid across the
+ * boundary must not be drawn twice. The page reloads after every approval of its own, so a row
+ * missed that way is on the next read.
+ */
+export const QUEUE_PART = 30
+
 export async function fetchAwaitingApproval(): Promise<AwaitingPayment[]> {
-  const { data, error } = await supabase.rpc('payments_awaiting_approval')
-  if (error) throw new Error(error.message)
-  return ((data ?? []) as Record<string, unknown>[]).map((r) => ({
+  const raw: Record<string, unknown>[] = []
+  const seen = new Set<string>()
+  for (let offset = 0; ; offset += QUEUE_PART) {
+    const { data, error } = await supabase.rpc('payments_awaiting_approval', { p_limit: QUEUE_PART, p_offset: offset })
+    if (error) throw new Error(error.message)
+    const part = (data ?? []) as Record<string, unknown>[]
+    let fresh = 0
+    for (const r of part) {
+      const id = String(r.payment_id)
+      if (seen.has(id)) continue
+      seen.add(id)
+      raw.push(r)
+      fresh++
+    }
+    /* `fresh === 0` as well as a short part: an answer that ignores the offset (a fixture, an older
+       database) hands back the same rows for ever, and this must stop rather than spin. */
+    if (part.length < QUEUE_PART || fresh === 0) break
+  }
+  return raw.map((r) => ({
     paymentId: String(r.payment_id),
     accountId: String(r.account_id),
     caseNumber: s(r.case_number),

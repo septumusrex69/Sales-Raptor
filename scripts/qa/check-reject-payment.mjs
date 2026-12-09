@@ -303,9 +303,19 @@ for (const fn of [
 /* AND THE RESTATEMENT REALLY IS WHOLE -- the two re-created above among them, because a
    create or replace keeps the old grants but a fresh database's first create does not. */
 for (const fn of [
-  'approve_payment(uuid)', 'payments_awaiting_approval()', 'place_bank_line(uuid, uuid)',
+  'approve_payment(uuid)', 'place_bank_line(uuid, uuid)',
   'payments_posted(date, date)', 'suspend_payment(uuid, text)',
 ]) ok(`...and ${fn} is still in the restated list`, list.includes(`'${fn}'`))
+/* THE QUEUE CHANGED ITS ARGUMENTS (S24, 9 Dec: read in parts), so the name in that list is a function
+   that no longer exists. Its own revoke follows its last definition instead -- presence, then order. */
+{
+  const def = sql.lastIndexOf('create or replace function public.payments_awaiting_approval(')
+  const rev = sql.lastIndexOf('revoke all on function public.payments_awaiting_approval(integer, integer) from public, anon;')
+  ok('...and the approval queue, as it now stands, is revoked from anon', def > 0 && rev > def)
+  ok('...with the old no-argument one dropped, so a bare call cannot be ambiguous',
+    sql.lastIndexOf('drop function if exists public.payments_awaiting_approval();') > 0
+    && sql.lastIndexOf('drop function if exists public.payments_awaiting_approval();') < def)
+}
 
 /* ---------------- the browser side ---------------- */
 
