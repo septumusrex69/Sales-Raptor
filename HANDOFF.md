@@ -10,6 +10,16 @@
 
 ## START HERE (S25) -- where the Swordfish import stands (Raptor · Handover 23, 4 Dec)
 
+**9 DEC: THE PRIME MEDICAL PAYOVER RUNS ARE ONE PER CYCLE (Stephan/Rinda: "Yes it will be best to check per month").**
+Import b041fc20 has Swordfish paid up to 10 Sep, so three cycles of Raptor receipts were open, and with the clock on
+11 Dec the screen's refresh (`refresh_payover_runs`, last and open cycles only) had swept September and October into
+the 11 Nov - 10 Dec run as LATE lines. `build_payover_run(company, period_start)` was called by SQL as Stephan for
+11 Sep, 11 Oct, 11 Nov on each branch: PO-PMC-2610/2611/2612 and PO-PMS-2610/2611/2612, all needs_review, no late
+lines, nothing unclaimed. No code or schema changed. Two things to know: **a September or October receipt approved
+AFTER this does not join its run by itself** (rebuild that cycle -- "Build another cycle" or the same call), and **every
+PTC line and the whole PTC set-off sit on the November run** (PMC R5 485.68, so its net is R100.81) -- not asked about
+yet. 194 of the 442 Raptor receipts were still unapproved when the runs were built.
+
 **THE FIRST REAL BOOK IS IN, ON STAGING.** Run `swordfish_import_runs` started 4 Dec 12:44 UTC, finished 13:04:
 Prime Medical Casualty Group (and its two branches) and Bernard Tjallinks -- **7 178 accounts, 7 908 payments
 (R4 500 762.01, all Swordfish's under the clean break at 10 Dec 2026), 471 241 actions, 76 102 interest lines.** The
