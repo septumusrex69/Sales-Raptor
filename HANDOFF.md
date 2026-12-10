@@ -54,6 +54,14 @@ comparing these with Swordfish's. A PTC captured on a cycle's first or last day 
 a re-import with the new code gives Swordfish's own. The few receipts the screen holds out of Approve all for a person's
 look were approved with the rest. The import code is still NOT on the preview branch.
 
+**THEN: THE THREE "BACKDATED PAYMENTS TO APPROVE" WERE REDONE IN DATE ORDER (Stephan saw them on Trust; "Yes please").**
+PMC4914, PMS1321, PMC5200: on each, later receipts were approved on 8-9 Dec and an earlier one only in today's batch --
+these are H23's "three held on open accounts (untraced)"; the Payments in screen holds such a receipt out of Approve all
+and the SQL approval did not. Their nine Raptor-side approvals were undone by SQL (capital put back, trust creditor
+entries, item 9 fees and allocations deleted, approval cleared), approved again oldest first, six runs rebuilt. Only
+PMC4914 moved (its 18 Sept receipt is now R150 interest / R0 fees, 20 Nov R94.40 / R55.60); capital, commission, client
+share and every run's net are unchanged. `backdated_payments()` returns 0.
+
 ## Raptor · Handover 23 -- the email composer is one box (8 Dec, branch `claude/sleepy-maxwell-ssycx4`)
 
 Stephan, on a reply in Raptor Mail on the iPad: the original "goes to a new box and then you scroll down again ... make
