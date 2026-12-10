@@ -125,6 +125,17 @@ rest, NOT TRACED FURTHER; (c) PMC5178 (R480 capital on a R380 handover) and PMS1
 R13 177.91 against Swordfish R13 453.74; -2611 R14 538.75; -2612 R14 561.55; PO-PMS-2610 R5 191.37; -2611 R7 919.42;
 -2612 R5 868.35.
 
+**THEN: THE FEE DIFFERENCE ON THE PAID-IN-FULL ACCOUNTS WAS TRACED (Stephan: "Can you check where the difference comes
+in"). Nothing changed; three causes, all the firm's to rule on.** (1) **FEES DATED AFTER THE PAYMENT ARE TAKEN FROM IT.**
+`engine_balances` gives every standing fee whatever its date, so a receipt banked in September and approved in December
+pays fees Swordfish raised in October and November (PMC5182: R36.80; PMC5151: R57.50; PMC5135: R101.20; PMC4893 and
+PMC4741: R57.50 each). In live running a payment is approved before those fees exist; on an import it is not.
+(2) **FEES RAISED ON THE PAYMENT DAY ITSELF** (the paid-up letter, email, call) are taken by Raptor and were not by
+Swordfish (PMC5195: R43.70; PMC5135: R90.28). (3) **THE RECEIPT FEE.** Where a payment settles the account Swordfish
+pays the capital in full and its receipt fee is whatever is left (PMC5195 R239.08, PMC5150 R144.30); Raptor charges
+item 9 on the payment first (R244.15, R152.27) and capital gets the rest. Swordfish's own formula was NOT pinned down,
+and `receipt_fee_legacy` (10% of the payment plus VAT) is higher than what Swordfish actually took on every one of these.
+
 ## Raptor · Handover 23 -- the email composer is one box (8 Dec, branch `claude/sleepy-maxwell-ssycx4`)
 
 Stephan, on a reply in Raptor Mail on the iPad: the original "goes to a new box and then you scroll down again ... make
