@@ -107,6 +107,24 @@ Three things to ask the firm, none corrected: **PMC4372 (Written-off) pays R95 a
 (20 Jul, 20 Aug, 21 Sep) -- Raptor puts it on a run; two zero-capital lines on Swordfish's (one account's receipt Raptor
 gives capital to, and one account Raptor holds no standing receipt for that day); and one paid-in-full split that differs.
 
+**THEN: OPENING POSITIONS WERE LOADED ON STAGING FOR THE ACCOUNTS ON THE TEST RUNS (Stephan sent the full Payover Details
+Report for both Prime Medical books; kept out of the repo).** No code and no migration. `set_swordfish_opening_taken`
+refuses an account Raptor has already split a payment on, which is every account on a run, so by SQL: all 441 Raptor-side
+approvals on PMC/PMS were undone (as for the three backdated accounts above), `set_swordfish_openings` run as at 10 Sep
+for the 125 of those accounts with Swordfish history (report rows paid on or before 10 Sep, payovers up to 19 Sep),
+all 441 re-approved oldest first, eight runs rebuilt. **118 opened, 7 held by the function's own checks and left**:
+PMC3539 (interest R1.28 apart), PMC3966 (R1 more to the client than was handed over), PMC3763, PMC4208, PMC4244,
+PMC4314, PMC4372 (report and Raptor hold different totals). **THE OTHER ~3 500 ACCOUNTS IN THE REPORT ARE NOT OPENED** --
+that is Trust -> Swordfish openings with the report cut at the paid-up-to date. Then every payment on Swordfish's
+20 Sep - 10 Oct payover was held against Raptor's split: **115 of 133 take the same capital**, 2 are receipts banked
+9 and 10 Sep that Swordfish imported late and Raptor holds as Swordfish's (PMS1933, PMS1944), and 16 differ:
+(a) Swordfish REFUNDED the debtor and Raptor pays the client capital (PMC3539, PMC3943; PMC3935 comes to the same total);
+(b) ten paid-in-full accounts where Raptor takes R8 to R259 more in FEES than Swordfish did (PMC4741, 4893, 5135, 5142,
+5150, 5151, 5182, 5195, 5060, 4659, and PMS1326) -- fees dated after the payment explain part of four and none of the
+rest, NOT TRACED FURTHER; (c) PMC5178 (R480 capital on a R380 handover) and PMS1804 (10c). Runs now: PO-PMC-2610
+R13 177.91 against Swordfish R13 453.74; -2611 R14 538.75; -2612 R14 561.55; PO-PMS-2610 R5 191.37; -2611 R7 919.42;
+-2612 R5 868.35.
+
 ## Raptor · Handover 23 -- the email composer is one box (8 Dec, branch `claude/sleepy-maxwell-ssycx4`)
 
 Stephan, on a reply in Raptor Mail on the iPad: the original "goes to a new box and then you scroll down again ... make
