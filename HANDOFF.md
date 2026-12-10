@@ -41,12 +41,18 @@ the day of the import as before AND the plan reports it. `check-ptc-import-date`
 check-swordfish-remitted follow the renamed line. No database change. **NOT on the preview branch yet** (this branch only),
 so staging's site does not have it.
 
-**Still open for the remittance test:** the 37 PTCs already on staging (28 dated from 11 Sep, 9 paid before 10 Sep and
-captured after -- R4 230.70, today marked paid over in Swordfish) still carry Raptor's import day; the import date is not
-stored anywhere, so they need either a re-import with the new code or re-dating. A stand-in was found and offered:
-Swordfish's Payment Unique ID rises in capture order, so the trust receipts numbered just before a PTC date its capture to
-within a day (by that reckoning: PMC Sep 7 / R5 481.46, Oct 17 / R10 953.70, Nov 8 / R4 011.20; PMS 2 / R1 562.00,
-2 / R430.00, 1 / R914.35). Stephan had not chosen between the two when this was written. The 194 are still unapproved.
+**THEN: STAGING WAS PUT RIGHT BY SQL (Stephan: "please fix what is loaded now"; the heading is "Import Date").** The
+import date is stored nowhere for the loaded data, so the 37 PTCs were re-dated from a stand-in he accepted as accurate
+to a day: Swordfish's Payment Unique ID rises in capture order, so `captured_on` = the payment date of the trust receipt
+numbered just before the PTC (never earlier than the PTC's own date). 9 of them (paid before 10 Sep, captured after) had
+`paid_over_in_swordfish` and their import-time approval cleared. Then `approve_payments` on all 203 waiting (194 + 9),
+0 skipped, as the finance user who had been opening the queue; then `build_payover_run` on the six runs, oldest first.
+**Staging now: nothing waiting, nothing unclaimed, no late lines.** PO-PMC-2610 net R17 087.28 (97 lines, 7 PTC
+R5 481.46), -2611 R12 755.03 (104, 17 PTC R10 953.70), -2612 R14 491.49 (81, 8 PTC R4 011.20); PO-PMS-2610 R6 598.14
+(59, 2 PTC R1 562.00), -2611 R9 228.87 (57, 2 PTC R430.00), -2612 R3 640.22 (43, 1 PTC R914.35). Stephan/Rinda are
+comparing these with Swordfish's. A PTC captured on a cycle's first or last day may be one run out (stand-in dates);
+a re-import with the new code gives Swordfish's own. The few receipts the screen holds out of Approve all for a person's
+look were approved with the rest. The import code is still NOT on the preview branch.
 
 ## Raptor · Handover 23 -- the email composer is one box (8 Dec, branch `claude/sleepy-maxwell-ssycx4`)
 
