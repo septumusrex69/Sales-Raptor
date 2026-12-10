@@ -162,6 +162,19 @@ because its opening is held on R1.28 of interest; PMC3943 Swordfish settled on R
 handover. PMC5178 ("the normal split", Rinda): Swordfish passed the R100 left over from the fee half to the client as
 capital, R480 on a R380 handover. PMC5142: a manual adjustment, Rinda confirms. None of the four was touched.
 
+**THEN, ON RINDA'S FOUR ANSWERS (staging, by SQL).** PMC3539 opened ("Yes"): `set_swordfish_openings` will not record
+more interest than Raptor has, so R577.43 went in where Swordfish took R578.71 -- nothing is left either way -- and its
+30 Sep R250 is now R248.72 credit to the debtor and R1.28 fees, where Swordfish refunded R250. PMC4372: the 20 Jul and
+20 Aug receipts were in suspense too ("Yes it was"), so they are no longer flagged paid over in Swordfish, carry
+`captured_on` 18 Nov and sit on PO-PMC-2612 with the 21 Sep one; the account then agreed with the report and was opened.
+PMC3943 and PMC5178 are SWORDFISH'S errors, Rinda's to correct by hand there (a refund read twice; R100 of fees paid to
+the client as capital) and Raptor is left as it is. **PO-PMC-2610: R13 474.83 against Swordfish's R13 453.74, 83 lines
+each; the R21.09 is those two and PMC5142's manual adjustment.** -2612 is now R14 663.07 (85 lines).
+**TO LOOK AT, NOT TOUCHED: PMC3943 has `in_duplum_ceiling` 380 and R451.18 of interest accrued as recoverable, all of it
+taken from its two payments (R250.00 + R201.18).** With Swordfish's double refund put right its interest comes to R380.
+Either the ceiling is not holding interest on this account or the ceiling is read against something else; nobody has
+checked which.
+
 ## Raptor · Handover 23 -- the email composer is one box (8 Dec, branch `claude/sleepy-maxwell-ssycx4`)
 
 Stephan, on a reply in Raptor Mail on the iPad: the original "goes to a new box and then you scroll down again ... make
