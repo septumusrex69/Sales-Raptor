@@ -136,6 +136,21 @@ pays the capital in full and its receipt fee is whatever is left (PMC5195 R239.0
 item 9 on the payment first (R244.15, R152.27) and capital gets the rest. Swordfish's own formula was NOT pinned down,
 and `receipt_fee_legacy` (10% of the payment plus VAT) is higher than what Swordfish actually took on every one of these.
 
+**THEN: RINDA EXPLAINED CAUSE 3, AND THE TEN ACCOUNTS WERE MATCHED ON STAGING BY CREDIT NOTE (10 Dec; the person typing
+from here on is Rinda, on Stephan's login).** Rinda: "on some instances we would manually make the fees less to get to a
+R0.00 balance". That reduction is not in the import. Asked "can we see if we can match on the remittances", so by SQL on
+staging only: on PMC4741, 4893, 5135, 5150, 5151, 5182, 5195, 5060, 4659 and PMS1326 the Raptor approvals were undone,
+the newest Swordfish fees credited with `credit_fee` until the engine gave Swordfish's capital to the cent (70 credit
+notes, reason "Remittance test 10 Dec: ..."; the amount per account was found by trial in a rolled-back transaction, so
+this is a FITTED match, not a rule), re-approved, runs rebuilt. PO-PMC-2610 is now R13 597.73 against Swordfish's
+R13 453.74, and every remaining rand is named: PMC4372 (on no Swordfish remittance), PMC3539 and PMC3943 (Swordfish
+refunded the debtor), PMC5142 (same account, capital split differently between its PTC and its trust payment), PMC5178
+(R480 capital on a R380 handover). **RULES DISCUSSED WITH RINDA, NOT BUILT, WAITING FOR STEPHAN:** (A) a section 129
+amount paid within the grace period closes the account at R0.00 and fees raised since the letter are credited;
+(B) a payment pays only fees dated up to the day it was banked, and if it settled the account the later fees are credited.
+Rinda wants A on section 129 accounts only; whether B is every account is the question for Stephan. Open: 10 working or
+calendar days for the letter's balance; paid late or short; whether the quoted amount includes the receipt fee.
+
 ## Raptor · Handover 23 -- the email composer is one box (8 Dec, branch `claude/sleepy-maxwell-ssycx4`)
 
 Stephan, on a reply in Raptor Mail on the iPad: the original "goes to a new box and then you scroll down again ... make
