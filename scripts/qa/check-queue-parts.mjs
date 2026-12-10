@@ -58,5 +58,16 @@ ok('a part is small enough to answer well inside eight seconds', part >= 10 && p
 ok('no other place asks for the whole queue in one call',
   (lib.match(/\.rpc\('payments_awaiting_approval'/g) ?? []).length === 1)
 
+/* EACH ROW IS CHEAP ONLY WHILE FEES CAN BE FOUND BY THEIR PAYMENT (Raptor H23, 10 Dec). account_movements asks,
+   for every payment on an account, whether a fee was raised on it. With no index on account_fees.payment_id each
+   payment scanned every fee line (~1 s on the Prime Medical book): five payments on PMC4862 made one row take 7 s
+   and its part of 30 failed whole -- Payments in empty again, with the parts above all in place. */
+const mvAt = sql.lastIndexOf('create or replace function public.account_movements(')
+const mv = mvAt < 0 ? '' : sql.slice(mvAt, sql.indexOf('$$;', mvAt))
+ok('account_movements still finds fees by their payment', /f\.payment_id = p\.id/.test(mv))
+ok('...and account_fees is indexed on payment_id for it',
+  /create index if not exists account_fees_payment_idx on public\.account_fees \(payment_id\)/.test(sql)
+  && !/drop index[^;]*account_fees_payment_idx/.test(sql))
+
 console.log(`check-queue-parts: ${n - failed} passed, ${failed} failed`)
 process.exit(failed ? 1 : 0)

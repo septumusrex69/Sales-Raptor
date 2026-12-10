@@ -1,12 +1,28 @@
-# Raptor · Handover 23 — where Raptor stands
+# Raptor · Handover 24 — where Raptor stands
 
 > **Every session, commit, handover, brief and reply says "Raptor · Handover N"** (CLAUDE.md, top). This file is
-> **Raptor Handover 23**, written by **S24** ("Rinda Test 6", branch `claude/relaxed-bell-k1louz`, 4 Dec), which
-> started from Handover 22 (written by S23; its sections are below, unchanged). Other sessions also started from
-> Handover 22 and wrote their own sections further down; all of it is on the preview branch
-> `claude/sales-raptor-review-p1pzx2` (tip `afc0a79e` plus this note). The next session is **S25**; it starts from
-> Handover 23, writes Handover 24, and its commits start **`Raptor H23: ...`**. **"Handover", not "handoff"**
-> (Stephan, 28 Oct); the file keeps its name `HANDOFF.md` because checks and Ryno's brief open it by that name.
+> **Raptor Handover 24**, written by **S25** ("Raptor · Handover 23 · Rinda Remittance Test", branch
+> `claude/sweet-feynman-hfxsk4`, 10 Dec), which started from Handover 23 (its sections are below, unchanged). The next
+> session is **S26**; it starts from Handover 24, writes Handover 25, and its commits start **`Raptor H24: ...`**.
+> **"Handover", not "handoff"** (Stephan, 28 Oct); the file keeps its name `HANDOFF.md`.
+
+## Raptor · Handover 24 -- Payments in was empty again; one index (10 Dec, S25, branch `claude/sweet-feynman-hfxsk4`)
+
+Stephan (for Rinda's remittance test on Prime Medical): "The remittance is way off. there is no payments showing for
+approval." The edge log had `payments_awaiting_approval` failing with 57014 (statement timeout) although it is read in
+parts of 30 since H23. Cause: **one row took 7 s** -- PMC4862, five payments. `account_movements` asks, per payment,
+whether a fee was raised on that payment (annexure item 9), and `account_fees` had **no index on `payment_id`**, so
+every payment scanned all 471 000 fee lines (~1 s each). Migration `account_fees_payment_idx` (staging, mirrored into
+`schema.sql`; an index, so nothing in `supabase/current/` changes): partial index on `account_fees(payment_id)`. After
+it: all 194 waiting receipts preview in 2.8 s together, slowest row 87 ms, slowest part 0.5 s; the whole queue in ONE
+call, as the signed-in user under the 8 s limit, returns 194 rows (R156 119.01), every one split. `check-queue-parts`
+holds the index (break-tested). **Production needs this index before its book is imported** -- the same scan sits under
+`open_interest`, the approval itself and every balance on an account with several payments.
+
+**Still open for the remittance test, unchanged from H23:** the PTC capture-day question to Rinda (all PTCs on the
+November run); the six runs PO-PMC/PMS-2610/2611/2612 were built with 194 receipts unapproved, so once Rinda approves
+them **each September and October cycle must be rebuilt** ("Build another cycle" or `build_payover_run`) before the
+runs can be compared with Swordfish's.
 
 ## Raptor · Handover 23 -- the email composer is one box (8 Dec, branch `claude/sleepy-maxwell-ssycx4`)
 

@@ -71089,3 +71089,16 @@ as $$
 $$;
 revoke all on function public.payments_awaiting_approval(integer, integer) from public, anon;
 grant execute on function public.payments_awaiting_approval(integer, integer) to authenticated, service_role;
+
+-- ============================================================================
+-- Raptor H23 (S25, 10 Dec): account_fees_payment_idx
+-- ============================================================================
+/* PAYMENTS IN WAS EMPTY AGAIN (Rinda, 10 Dec: "there is no payments showing for approval"). The queue is read
+   in parts of 30 (Raptor H22) and one part still timed out at 8 s: account_movements asks, for every payment on
+   an account, whether a fee was raised ON that payment (annexure item 9), and account_fees had no index on
+   payment_id -- so each payment scanned every fee line (471 000 after the Prime Medical import, ~1 s each).
+   PMC4862 has five payments: 7 s for one row, and the part it sat in failed whole. With the index the 194
+   waiting receipts preview in 2.8 s altogether, the slowest row 87 ms. Partial, because most fees are raised
+   on an action and carry no payment. Applied to staging; production needs it before its book is imported. */
+create index if not exists account_fees_payment_idx on public.account_fees (payment_id) where payment_id is not null;
+comment on index public.account_fees_payment_idx is 'Raptor H23: account_movements asks, per payment, whether a fee was raised on it; without this every payment scanned all fee lines (~1 s each on the Prime Medical book) and Payments in timed out.';
