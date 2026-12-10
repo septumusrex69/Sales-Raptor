@@ -465,6 +465,22 @@ holds all four. Stephan also wondered whether a client should be loadable at all
 NOT decided, nothing built; `HandoverImportCard` carries the firm's earlier reason it is refused at the
 import and not on the add-client form.
 
+## 10 Dec -- "your inbox is clear" over a full mailbox (Raptor · Handover 22, branch `claude/blissful-brahmagupta-e2orym`)
+
+- **What Stephan saw:** Raptor Mail on his iPad, 15:21, empty, over 1 323 waiting messages. Nothing was lost and the
+  sync was healthy (last run 15:23, no error).
+- **Cause (staging's API log):** from 15:21:35 to 15:22:29 every read of `user_emails` left the browser with the
+  PUBLIC key in place of his login; from 15:22:35 they carried his login and returned rows. supabase-js sends the
+  public key whenever the session cannot be had (a token renewal that has not landed after the tab wakes), and row
+  level security answers nobody with no rows and no error. Every table under RLS goes quiet the same way, not only mail.
+- **Fix:** `src/lib/signedInFetch.ts`, wired in `src/lib/supabase.ts` -- a signed-in person's request waits for the
+  login (about six seconds in all) and otherwise FAILS, so a screen says "could not be loaded" rather than "nothing".
+  `check-signed-in-fetch` (15), broken twice to see it fail. Build, lint, qa --fast and the three mail browser tests green.
+- **Not done:** not on the preview branch yet (waiting on Stephan's word); untried on the real iPad after a real sleep.
+  Why the renewal took a minute was not established -- the guard covers the gap whatever its cause.
+- Stephan also asked (again) to stop being prompted for every SQL query. Adding `mcp__Supabase__execute_sql` to
+  `.claude/settings.json` was refused to the session by the permission system; it has to be his own change.
+
 ## START HERE (S24) -- what is open (Raptor · Handover 22, 30 Nov)
 
 1. **PRODUCTION IS REBUILT AND THE CODE IS ON `Main` (30 Nov - 1 Dec, on Stephan's "go ahead with the production
