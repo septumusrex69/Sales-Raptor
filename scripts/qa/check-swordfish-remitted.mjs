@@ -118,8 +118,10 @@ ok('...and only the service role may ask it',
 
 const imp = strip(read('src/lib/swordfishImport.ts'))
 ok('the import marks a receipt on or before the cut-off as remitted',
-  /paid_over_in_swordfish: when <= settledThrough/.test(imp))
-ok('...and approves only those', /approved_at: when <= settledThrough \?/.test(imp))
+  /* cycleDay (Raptor H23): a PTC's import date, everything else its payment date -- check-ptc-import-date. */
+  /paid_over_in_swordfish: cycleDay <= settledThrough/.test(imp)
+  && /const cycleDay = isPtc && importedOn && importedOn > when \? importedOn : when/.test(imp))
+ok('...and approves only those', /approved_at: cycleDay <= settledThrough \?/.test(imp))
 
 /* ---------- 4b. an import is all or nothing ---------- */
 

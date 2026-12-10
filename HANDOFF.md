@@ -32,9 +32,21 @@ PO-PMS-2610 R7 603.68 (57), -2611 R9 505.69 (55), -2612 R3 030.16 (45, PTC R1 86
 this session** -- that is Rinda's/Stephan's press on Payments in; the queue then puts each on its run when the Payover
 queue is opened. Production has neither of today's two migrations.
 
-**Still open for the remittance test:** the PTC capture-day question (every PTC is on the November run because an
-imported PTC's `captured_on` is Raptor's import day; Stephan was asked on 10 Dec whether, for the test, the PTC's Payment
-Date may stand in for it).
+**THEN: AN IMPORTED PTC IS PLACED BY ITS IMPORT DATE** (Stephan: "The PTC needs to be on the correct remittance depending
+on their import date" ... "On the all payment including balances there is a colomn for import date"). `swordfishImport.ts`
+now reads that column into `captured_on` (heading matched loosely by `importDateHeading` -- **the exact heading was never
+seen by this session**, confirm it on the first import), and a PTC is Swordfish's or Raptor's by that date (never earlier
+than its payment date); a trust receipt is still judged on its payment date. No column, or an empty cell on a PTC: it keeps
+the day of the import as before AND the plan reports it. `check-ptc-import-date` (21, break-tested); check-payment-dates and
+check-swordfish-remitted follow the renamed line. No database change. **NOT on the preview branch yet** (this branch only),
+so staging's site does not have it.
+
+**Still open for the remittance test:** the 37 PTCs already on staging (28 dated from 11 Sep, 9 paid before 10 Sep and
+captured after -- R4 230.70, today marked paid over in Swordfish) still carry Raptor's import day; the import date is not
+stored anywhere, so they need either a re-import with the new code or re-dating. A stand-in was found and offered:
+Swordfish's Payment Unique ID rises in capture order, so the trust receipts numbered just before a PTC date its capture to
+within a day (by that reckoning: PMC Sep 7 / R5 481.46, Oct 17 / R10 953.70, Nov 8 / R4 011.20; PMS 2 / R1 562.00,
+2 / R430.00, 1 / R914.35). Stephan had not chosen between the two when this was written. The 194 are still unapproved.
 
 ## Raptor · Handover 23 -- the email composer is one box (8 Dec, branch `claude/sleepy-maxwell-ssycx4`)
 
