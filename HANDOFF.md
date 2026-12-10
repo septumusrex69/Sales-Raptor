@@ -97,6 +97,16 @@ R5 101.46; trust capital R23 220.64 to R23 471.94; commission R5 805.22 to R5 86
 VAT R970.57 to R976.74; total R13 336.29 to **R13 453.74 (Raptor R117.45 less)**. What is left is the split differences
 above. PO-PMS-2610 is now R5 193.44 (51 lines); the -2611 and -2612 runs did not move.
 
+**THEN: THE TWO EARLIER SWORDFISH REMITTANCES WERE MATCHED LINE BY LINE (Stephan: "Let me give you the previous ones as
+well"; Pretoria East, payments 11 Jul - 10 Aug and 11 Aug - 19 Sep; kept out of the repo).** Nothing changed on staging.
+Every line on both is a receipt Raptor holds, on the right side: all of the first and all of the second up to 10 Sep are
+flagged paid over in Swordfish, and the eight after 10 Sep are exactly the eight on PO-PMC-2609. In the other direction,
+every trust receipt Raptor holds banked 10 Jul - 17 Sep is on one of the two, **which confirms the next-working-day
+stand-in over two more cycles** (receipts banked Fri 7 Aug are in the run from 11 Aug: Mon 10 Aug was a public holiday).
+Three things to ask the firm, none corrected: **PMC4372 (Written-off) pays R95 a month and is on NO Swordfish remittance**
+(20 Jul, 20 Aug, 21 Sep) -- Raptor puts it on a run; two zero-capital lines on Swordfish's (one account's receipt Raptor
+gives capital to, and one account Raptor holds no standing receipt for that day); and one paid-in-full split that differs.
+
 ## Raptor · Handover 23 -- the email composer is one box (8 Dec, branch `claude/sleepy-maxwell-ssycx4`)
 
 Stephan, on a reply in Raptor Mail on the iPad: the original "goes to a new box and then you scroll down again ... make
