@@ -42,7 +42,8 @@ const plan = build('Import Date', [
   ['2026-07-08', 380, 'A', 'Client Direct', '2026-10-15'],   // paid before the cut-off, captured after it
   ['2026-09-22', 62, 'B', 'Client Direct', '2026-09-22'],
   ['2026-08-04', 693, 'C', 'Client Direct', '2026-09-01'],   // paid and captured before it: Swordfish's
-  ['2026-09-05', 100, 'D', 'EFT', '2026-09-14'],             // a TRUST receipt captured late is still its bank day's
+  ['2026-09-09', 100, 'D', 'EFT', '2026-09-11'],             // a TRUST receipt banked before the cut-off, captured after it
+  ['2026-09-08', 100, 'H', 'EFT', '2026-09-09'],
   ['2026-09-15', 100, 'E', 'EFT', '2026-09-15'],
   ['2026-10-02', 50, 'F', 'Client Direct', '2026-09-30'],    // captured "before" it was paid: the payment date stands
 ])
@@ -52,8 +53,10 @@ check('a PTC paid before the cut-off and captured after it is Raptor\'s to remit
 check('...and waits for approval', by(plan, 'A').approved_at, null)
 check('a PTC captured before the cut-off is Swordfish\'s', by(plan, 'C').paid_over_in_swordfish, true)
 check('a PTC captured after it is Raptor\'s', by(plan, 'B').paid_over_in_swordfish, false)
-check('a trust receipt is judged on its payment date, whenever it was captured', by(plan, 'D').paid_over_in_swordfish, true)
-check('...on both sides', by(plan, 'E').paid_over_in_swordfish, false)
+check('a trust receipt is judged on its import date too (Stephan, 10 Dec)', by(plan, 'D').paid_over_in_swordfish, false)
+check('...and carries it', by(plan, 'D').captured_on, '2026-09-11')
+check('...one captured before the cut-off is Swordfish\'s', by(plan, 'H').paid_over_in_swordfish, true)
+check('...one banked and captured after it is Raptor\'s', by(plan, 'E').paid_over_in_swordfish, false)
 check('a capture day before the payment does not pull a PTC back over the line', by(plan, 'F').paid_over_in_swordfish, false)
 check('nothing is reported when every PTC has its date', plan.problems.some((m) => /import date|captured/i.test(m)), false)
 
@@ -65,6 +68,17 @@ check('a PTC with the column empty is reported, by the column\'s own name',
   blank.problems.some((m) => /1 payments to the client have nothing in "Import Date"/.test(m)), true)
 const trustOnly = build(null, [['2026-09-23', 10, 'G', 'EFT']])
 check('a file with no PTC and no column is not a problem', trustOnly.problems.some((m) => /import date/.test(m)), false)
+check('...and its trust receipt keeps its own payment date as the cycle day', by(trustOnly, 'G').captured_on, '2026-09-23')
+
+/* THE DATABASE READS IT THE SAME WAY: an imported trust receipt that is Raptor's to remit runs on captured_on. */
+import { readFileSync } from 'node:fs'
+const sql = readFileSync(new URL('../../supabase/schema.sql', import.meta.url), 'utf8')
+const at = sql.lastIndexOf('create or replace function public.payment_cycle_day(')
+const day = at < 0 ? '' : sql.slice(at, sql.indexOf('$$;', at)).replace(/\/\*[\s\S]*?\*\//g, '').replace(/\s+/g, ' ')
+check('payment_cycle_day: an imported trust receipt Raptor remits runs on its import date',
+  /case when p\.source = 'swordfish' and not coalesce\(p\.paid_to_client, false\) and not coalesce\(p\.paid_over_in_swordfish, false\) and p\.captured_on is not null then greatest\(p\.captured_on, \(p\.received_at at time zone 'Africa\/Johannesburg'\)::date\) end/.test(day), true)
+check('...ahead of the bank-day rule, which still stands for a receipt captured in Raptor',
+  day.indexOf("p.source = 'swordfish'") > 0 && day.indexOf("p.source = 'swordfish'") < day.indexOf('public.ptc_cycle_on_capture()'), true)
 
 for (const f of failures) console.log(`  FAIL  ${f}`)
 console.log(`check-ptc-import-date: ${pass} passed, ${failures.length} failed`)

@@ -62,6 +62,28 @@ entries, item 9 fees and allocations deleted, approval cleared), approved again 
 PMC4914 moved (its 18 Sept receipt is now R150 interest / R0 fees, 20 Nov R94.40 / R55.60); capital, commission, client
 share and every run's net are unchanged. `backdated_payments()` returns 0.
 
+**THEN: SWORDFISH'S OWN REMITTANCE WAS COMPARED, AND IMPORTED TRUST RECEIPTS NOW RUN ON THE IMPORT DATE TOO.** Stephan
+attached Swordfish's Pretoria East payover report (payments 20 Sep - 10 Oct; kept out of the repo). Against PO-PMC-2610
+all 83 Swordfish lines were on Raptor's run and the capital gap reconciled to the cent: (1) PERIOD -- Swordfish's run has
+receipts banked Fri 18 Sep and none banked Fri 9 Oct, i.e. it remits trust receipts by capture day as well, and it had
+already paid up to about 19 Sep, not the 10 Sep the test import was told; (2) SPLITS on 19 lines, Swordfish R298.80 more
+capital: six because **NO OPENING POSITION WAS EVER LOADED for this import** (0 of 7 178 accounts have `swordfish_opening_on`,
+3 628 have Swordfish-era payments -- Trust -> Swordfish openings needs the Payover Details Report; Stephan was asked for
+it), eleven on accounts paid in full where Raptor takes more fees/interest (partly fees Swordfish raised AFTER the payment
+date, counted because three-month-old receipts are approved today; the rest NOT traced -- PMC5195, PMC5150 have no later
+fees; the item 9 receipt fee against `receipt_fee_legacy` is the next suspect), PMC5178 (Swordfish R480 capital on a R380
+handover) and PMC4987 (49c). Stephan then: "can you make the trust payments also work on the import date as well".
+Migration `imported_trust_receipt_cycles_on_import_date` (staging, mirrored, snapshot + manifest by hand, both md5s
+verified): `payment_cycle_day` gives an imported trust receipt that is Raptor's to remit `greatest(captured_on, bank day)`;
+a receipt Swordfish paid over and a receipt captured in Raptor are unchanged (bank day, Stephan 8 Nov). The import decides
+every payment's side of the cut-off by Import Date and writes it to `captured_on` (a trust receipt with none keeps its
+payment date). **On staging the 414 imported trust receipts were re-dated by a STAND-IN: the next working day after the
+bank date** (Fri/Sat -> Mon, 23 Sep -> 25 Sep), which is what Swordfish's remittance shows at both ends; a re-import with
+Import Date gives the real days. Receipts dated on or before 10 Sep were left as Swordfish's. Runs rebuilt: PO-PMC-2610
+net R14 952.91 (92 lines), -2611 R14 746.90 (108), -2612 R14 633.99 (82); PO-PMS-2610 R5 956.90 (57), -2611 R7 919.50
+(58), -2612 R5 590.83 (44). **Not asked and not changed: whether a receipt captured in RAPTOR should also run on its
+capture day.** `check-ptc-import-date` (26).
+
 ## Raptor · Handover 23 -- the email composer is one box (8 Dec, branch `claude/sleepy-maxwell-ssycx4`)
 
 Stephan, on a reply in Raptor Mail on the iPad: the original "goes to a new box and then you scroll down again ... make

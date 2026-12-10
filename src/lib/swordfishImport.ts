@@ -1101,16 +1101,18 @@ export function buildImportPlan(exports: SwordfishExports, options: BuildOptions
     const type = (p['Payment Type'] ?? '').trim()
     const reversed = isoDate(p['Reversal Date'])
     /*
-     * WHICH SIDE OF THE CUT-OFF A PTC FALLS ON IS DECIDED BY ITS IMPORT DATE, like its remittance (Raptor H23).
-     * A PTC paid in July and captured in October was remitted in October's cycle: judged on its payment date it
-     * was "already paid over in Swordfish" and on no Raptor run at all. A trust receipt is still judged on the
-     * day it reached the bank. Never earlier than the payment itself -- a capture day before the money moved is
-     * a typing slip in Swordfish, and the payment date is then the better witness.
+     * WHICH SIDE OF THE CUT-OFF A PAYMENT FALLS ON IS DECIDED BY ITS IMPORT DATE, like its remittance (Raptor H23).
+     * First for PTCs -- one paid in July and captured in October was remitted in October's cycle -- and then, with
+     * Swordfish's own remittance beside Raptor's, for trust receipts too (Stephan: "can you make the trust payments
+     * also work on the import date as well"): Swordfish's run for 20 Sep - 10 Oct carries receipts banked Friday
+     * 18 Sep and none banked Friday 9 Oct. Never earlier than the payment itself -- a capture day before the money
+     * moved is a typing slip in Swordfish, and the payment date is then the better witness. payment_cycle_day
+     * reads captured_on the same way for an imported receipt of either kind.
      */
     const importedOn = importDateCol ? isoDate(p[importDateCol]) ?? null : null
     const isPtc = type === 'Client Direct'
     if (isPtc && !importedOn) ptcWithoutImportDate += 1
-    const cycleDay = isPtc && importedOn && importedOn > when ? importedOn : when
+    const cycleDay = importedOn && importedOn > when ? importedOn : when
     /*
      * ONE SWORDFISH PAYMENT, ONCE (S24 · Raptor H22). THE FIRM, 4 Dec, the first real payments file: "account
      * payments, row 0: ... duplicate key value violates unique constraint account_payments_swordfish_id_idx". The
@@ -1179,9 +1181,10 @@ export function buildImportPlan(exports: SwordfishExports, options: BuildOptions
       /* A settled receipt is approved as at the day it came in -- see PaymentRow. One after the
          cut-off is left for a person, which is the queue the firm expects to find. */
       approved_at: cycleDay <= settledThrough ? `${when}T00:00:00Z` : null,
-      /* With no import date it is the day of THIS import, which is what the column's default wrote before the
-         import date was read: unchanged, and said in the report below. */
-      captured_on: importedOn ?? today,
+      /* With no import date a PTC keeps the day of THIS import, which is what the column's default wrote before the
+         import date was read (and is said in the report below); a trust receipt keeps its own payment date, so it
+         runs on its bank day exactly as it did. */
+      captured_on: importedOn ?? (isPtc ? today : when),
     })
   }
 

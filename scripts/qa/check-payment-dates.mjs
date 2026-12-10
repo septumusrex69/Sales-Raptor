@@ -97,9 +97,9 @@ ok('...defaulted rather than required',
 /* ON OR BEFORE, because the cut-off is the last day of a cycle Swordfish paid: a receipt dated
    that very day is inside it. */
 ok('a receipt on the cut-off day is history',
-  /* cycleDay (Raptor H23): a PTC's import date, everything else its payment date -- check-ptc-import-date. */
+  /* cycleDay (Raptor H23): Swordfish's import date where the export has one, else the payment date -- check-ptc-import-date. */
   /paid_over_in_swordfish: cycleDay <= settledThrough/.test(imp)
-  && /const cycleDay = isPtc && importedOn && importedOn > when \? importedOn : when/.test(imp))
+  && /const cycleDay = importedOn && importedOn > when \? importedOn : when/.test(imp))
 ok('...and one after it is left for a person',
   /approved_at: cycleDay <= settledThrough \? `\$\{when\}T00:00:00Z` : null/.test(imp))
 /* IT SAYS WHERE THE LINE FELL. Both answers import cleanly and the difference only shows up as a
