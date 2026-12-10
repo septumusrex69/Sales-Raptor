@@ -8,7 +8,8 @@ import {
 import { useAppStore } from '../../store/AppStore'
 import { useAuth } from '../../store/AuthContext'
 import { SendMandateModal } from '../../components/leads/SendMandateModal'
-import { canEditOwned, canReassign, isAssignableOwner} from '../../lib/permissions'
+import { canEditOwned, canRaiseQuotes, canReassign, isAssignableOwner} from '../../lib/permissions'
+import { ClientQuotesPanel } from '../../components/companies/ClientQuotesPanel'
 import { Card, CardHeader } from '../../components/ui/Card'
 import { StageBadge } from '../../components/ui/Badge'
 import { UserAvatar } from '../../components/ui/Avatar'
@@ -48,7 +49,7 @@ interface MockDocument {
   size: string
 }
 
-type DealTab = 'Overview' | 'Emails' | 'Notes' | 'Tasks' | 'Documents'
+type DealTab = 'Overview' | 'Quotes' | 'Emails' | 'Notes' | 'Tasks' | 'Documents'
 
 export function DealDetail() {
   const focusedEmailId = useFocusedEmailId()
@@ -655,6 +656,11 @@ export function DealDetail() {
       <RecordTabs<DealTab>
         tabs={[
           { id: 'Overview', label: 'Overview' },
+          /* THE QUOTE AND THE INVOICE ARE RAISED WHERE THE DEAL IS WORKED (Stephan, 10 Dec, Raptor H23): "the
+             invoicing should also be created by the marketeer or the client liaison." It is the client's own
+             quotes panel (H22), not a second one: an invoice issued here is the same charge the client owes
+             the business account, and it is paid on the client. Behind quotes.raise, as the database is. */
+          ...(company && canRaiseQuotes(currentUser) ? [{ id: 'Quotes' as const, label: 'Quotes & invoices' }] : []),
           { id: 'Emails', label: 'Emails', count: dealEmails.length },
           { id: 'Notes', label: 'Notes', count: dealActivities.length - dealEmails.length },
           { id: 'Tasks', label: 'Tasks', count: dealTasks.length },
@@ -678,6 +684,7 @@ export function DealDetail() {
         />
       )}
 
+      {tab === 'Quotes' && company && <ClientQuotesPanel company={company} />}
       {tab === 'Emails' && emailsPanel}
       {tab === 'Notes' && notesPanel}
       {tab === 'Tasks' && tasksPanel}

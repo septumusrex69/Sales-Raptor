@@ -30,6 +30,20 @@ deals area is purely for the letter of demands, listings, all the other services
 - QA: `check-lead-stays-lead` (23, three breaks each seen failing), `e2e/lead-lists` (6), `e2e/deal-stages` fixture
   now carries a handover deal that must stay off the board. qa --fast, build, lint green.
 
+**THEN, SAME DAY: WHICH WAY A LEAD GOES, AND THE INVOICE ON THE DEAL.** Stephan's picture: a debt collection lead
+"stays under the leads list" and gets its client liaison "all in one go"; anything else "gets processed through to a
+deal"; a liaison whose client later wants another service "can just open up a deal"; "the invoicing should also be
+created by the marketeer or the client liaison." What was already true: Convert to Client sets commission and liaison
+in one press; a liaison may add a deal on a client (More -> Add deal; `deals_insert` lets any login, update is the
+owner's); quotes.raise (H22) is held by sales and liaisons. **Built:** the lead page offers **Open deal** up front
+where the lead asks for another service (the main button when there is no debt collection on it; the mandate and
+Convert move to More there), and the mandate and Convert up front for debt collection or a lead that has not said;
+the deal page has a **Quotes & invoices** tab -- the client's own `ClientQuotesPanel`, behind quotes.raise, so the
+quote and tax invoice are raised where the deal is worked and paid on the client as before. check-lead-stays-lead
+now 28 (the tick gate seen failing). **Not built / open:** (5) a quote is the client's, not tied to one deal, so the
+tab lists all of that client's quotes; (6) a lead for another service stays an active lead after its deal is
+opened -- nothing moves it off Leads, and winning the deal does not touch the lead.
+
 **Not on the preview branch** (this branch only), so staging's site does not have it. **Open, Stephan's to decide:**
 (1) handover deals opened before today and still open (one on staging) are off the board and reachable only from
 their lead/client -- close them, or leave them to conversion; (2) should a debt collection lead show its own steps

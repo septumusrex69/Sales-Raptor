@@ -64,6 +64,16 @@ const dash = strip(read('src/pages/Dashboard.tsx'))
 ok('the sales dashboard counts open service deals only', /count: openServices\.length/.test(dash))
 ok('...and reads the book in play off debt collection leads', /isActiveLead\(l\) && isDebtCollectionLead\(l\)/.test(dash))
 
+/* Which way a lead goes, and where the invoice is raised (Stephan's second note, 10 Dec). */
+const leadPage = strip(read('src/pages/leads/LeadDetail.tsx'))
+ok('a lead for another service is offered Open deal up front', /wantsService && \(\s*<RecordAction icon=\{Handshake\} label="Open deal"/.test(leadPage))
+ok('...and it is the main button only when there is no debt collection on it', /primary=\{!wantsCollection\}/.test(leadPage))
+ok('the mandate is put up front only for debt collection, or a lead that has not said',
+  /\(wantsCollection \|\| !wantsService\) && \(\s*<RecordAction icon=\{FileSignature\}/.test(leadPage))
+const dealPage = strip(read('src/pages/deals/DealDetail.tsx'))
+ok('the deal page raises the quote and the invoice', /tab === 'Quotes' && company && <ClientQuotesPanel company=\{company\} \/>/.test(dealPage))
+ok('...behind the quoting tick only', /company && canRaiseQuotes\(currentUser\) \? \[\{ id: 'Quotes' as const/.test(dealPage))
+
 if (failures.length) {
   console.error(`check-lead-stays-lead: ${failures.length} failed, ${pass} passed\n  ✗ ${failures.join('\n  ✗ ')}`)
   process.exit(1)

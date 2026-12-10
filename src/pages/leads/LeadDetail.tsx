@@ -49,7 +49,7 @@ import { leadClassifications } from '../../data/mockData'
 import type { Contact, LeadStatus } from '../../types'
 import { LeadOpportunityFields, leadOpportunityValueFromLead, leadOpportunityPatch, serviceValueLabel, leadServiceValueList } from '../../components/leads/LeadOpportunityFields'
 import { summaryLine } from '../../lib/summaryLine'
-import { dealKind, hasDealValue, isDealService } from '../../lib/dealKind'
+import { dealKind, hasDealValue, isDealService, isDebtCollectionLead } from '../../lib/dealKind'
 import { clockNow } from '../../lib/clock.ts'
 import { NewsPreferenceCard } from '../../components/record/NewsPreferenceCard'
 
@@ -68,6 +68,9 @@ export function LeadDetail() {
   )
   const reps = useMemo(() => users.filter((u) => isAssignableOwner(u.role)), [users])
   const lead = leads.find((l) => l.id === id)
+  /* Read off the lead's services, never stored (dealKind.ts). */
+  const wantsCollection = lead ? isDebtCollectionLead(lead) : false
+  const wantsService = !!lead?.services?.some(isDealService)
   const resultingDeals = useMemo(() => deals.filter((d) => d.leadId === id), [deals, id])
   const openLeadDeals = useMemo(() => resultingDeals.filter((d) => d.stage !== 'Won' && d.stage !== 'Rejected'), [resultingDeals])
   // Service deals only. A handover carries no deal value by design — its size is the book,
@@ -667,16 +670,26 @@ export function LeadDetail() {
             {/* SEND THE MANDATE (the firm, 18 Oct): the PDF and a sign-online link in one email. Signing it
                 makes the lead a client by itself (mandate_on_signed), so it sits before Convert, which is
                 now the way for a client who signed on paper. */}
-            {canEdit && active && (
+            {/* WHICH WAY THIS LEAD GOES (Stephan, 10 Dec, Raptor H23): "if it is a debt collection matter, it stays
+                under the leads list ... if they're looking for anything other than debt collection ... it gets
+                processed through to a deal." So a debt collection lead is offered the mandate and Convert, a
+                lead for the other services is offered Open deal, and one that wants both -- or has not said --
+                is offered all three. The mandate is the debt collection agreement, so it is not put in front
+                of somebody who asked for a letter of demand. */}
+            {canEdit && active && wantsService && (
+              <RecordAction icon={Handshake} label="Open deal" onClick={() => setDealOpen(true)} primary={!wantsCollection}
+                title="Process this lead through to a deal for the service they asked for" />
+            )}
+            {canEdit && active && (wantsCollection || !wantsService) && (
               /* RESEND, the same button (the firm, 18 Oct: "a month later we make contact again ... he says
                  send it again"). A fresh link and PDF each time; whichever the client signs, signing
                  does the same thing. */
               <RecordAction icon={FileSignature} label={mandateSent ? 'Resend mandate' : 'Send mandate'} onClick={() => setMandateOpen(true)} primary
                 title={mandateSent ? 'Send the debt collection agreement again, with a new sign-online link' : 'Email the debt collection agreement to sign online'} />
             )}
-            {canEdit && active && (
+            {canEdit && active && (wantsCollection || !wantsService) && (
               <RecordAction icon={UserPlus} label="Convert to Client" onClick={() => setConvertOpen(true)}
-                title="For a client who signed on paper" />
+                title="For a client who signed on paper: sets the commission and the client liaison in one go" />
             )}
 
             {/*
@@ -689,7 +702,13 @@ export function LeadDetail() {
                 title="Record a call you made some other way" />
               <RecordMoreAction icon={CalendarClock} label="Schedule Follow-up" onClick={() => setFollowUpOpen(true)} />
               <RecordMoreAction icon={Users2} label="Schedule Meeting" onClick={() => setMeetingOpen(true)} />
-              {canEdit && active && <RecordMoreAction icon={Handshake} label="Add Deal" onClick={() => setDealOpen(true)} />}
+              {canEdit && active && !wantsService && <RecordMoreAction icon={Handshake} label="Open deal" onClick={() => setDealOpen(true)} />}
+              {canEdit && active && wantsService && !wantsCollection && (
+                <>
+                  <RecordMoreAction icon={FileSignature} label={mandateSent ? 'Resend mandate' : 'Send mandate'} onClick={() => setMandateOpen(true)} />
+                  <RecordMoreAction icon={UserPlus} label="Convert to Client" onClick={() => setConvertOpen(true)} />
+                </>
+              )}
               {canEdit && <RecordMoreAction icon={Pencil} label="Edit lead" onClick={() => setEditOpen(true)} />}
               {canEdit && active && <RecordMoreAction icon={XCircle} label="Reject" danger onClick={() => setRejectOpen(true)} />}
               {/* Deleting a converted lead takes its deals with it (the DB cascades on lead_id),
