@@ -19,10 +19,22 @@ call, as the signed-in user under the 8 s limit, returns 194 rows (R156 119.01),
 holds the index (break-tested). **Production needs this index before its book is imported** -- the same scan sits under
 `open_interest`, the approval itself and every balance on an account with several payments.
 
-**Still open for the remittance test, unchanged from H23:** the PTC capture-day question to Rinda (all PTCs on the
-November run); the six runs PO-PMC/PMS-2610/2611/2612 were built with 194 receipts unapproved, so once Rinda approves
-them **each September and October cycle must be rebuilt** ("Build another cycle" or `build_payover_run`) before the
-runs can be compared with Swordfish's.
+**THEN, SAME DAY: A RECEIPT APPROVED INTO AN OLDER OPEN CYCLE NOW JOINS ITS RUN BY ITSELF** (Stephan: "can we fix this so
+that i can test the remittance against swordfish?"). This closes H23's open item 3. `refresh_payover_runs` rebuilt only
+the last cycle and the open one; with three cycles open, a September receipt approved in December was on no run (no later
+run may take it as late while its own is open). Migration `refresh_rebuilds_older_open_runs` (staging, mirrored;
+`supabase/current/` file and manifest written by hand, both md5s verified against staging -- snapshot.sh still gets 403):
+before the two cycles, the refresh rebuilds every OPEN run older than the last cycle that has an unclaimed allocation it
+would take, oldest first, through `build_payover_run`. `check-refresh-older-runs` (12, break-tested). **Tried in a
+rolled-back transaction:** all 194 approved (0 skipped), refresh rebuilt 6 runs, nothing unclaimed, no late lines:
+PO-PMC-2610 net R20 540.13 (90 lines), -2611 R19 662.23 (87), -2612 R6 182.68 (98, PTC R17 260.01);
+PO-PMS-2610 R7 603.68 (57), -2611 R9 505.69 (55), -2612 R3 030.16 (45, PTC R1 862.00). **The 194 were NOT approved by
+this session** -- that is Rinda's/Stephan's press on Payments in; the queue then puts each on its run when the Payover
+queue is opened. Production has neither of today's two migrations.
+
+**Still open for the remittance test:** the PTC capture-day question (every PTC is on the November run because an
+imported PTC's `captured_on` is Raptor's import day; Stephan was asked on 10 Dec whether, for the test, the PTC's Payment
+Date may stand in for it).
 
 ## Raptor · Handover 23 -- the email composer is one box (8 Dec, branch `claude/sleepy-maxwell-ssycx4`)
 
