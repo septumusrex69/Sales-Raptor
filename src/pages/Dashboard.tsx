@@ -37,7 +37,7 @@ import {
   type SalesTargetMetric, type TargetProgress,
 } from '../lib/targets'
 import type { Target, TargetMetric } from '../types'
-import { dealKind, dealSize, dealSizeLabel } from '../lib/dealKind'
+import { dealKind, dealSize, dealSizeLabel, isDebtCollectionLead } from '../lib/dealKind'
 import { MandateToHandoverCard, LeadSourcesCard } from '../components/dashboard/SalesSourceCards'
 import { RepLeaderboard, type LeaderboardRow } from '../components/dashboard/RepLeaderboard'
 import { formatCurrency, formatDate, timeAgo, TODAY } from '../data/mockData'
@@ -224,13 +224,24 @@ export function Dashboard({ layoutKey = 'raptor.dashboard.sales.layout' }: { lay
    * else — a fee we will invoice and a book we will collect against are not the same promise.
    */
   const pipeline = useMemo(() => {
+    /* Deals are quoted services; a debt collection enquiry is a LEAD until its mandate is signed (Stephan,
+       10 Dec, Raptor H23), so the book still in play is read off the active debt collection leads' own
+       estimates -- plus any handover deal opened before that day and still open, which is not also
+       counted through its lead. */
     const open = scopedDeals.filter((d) => d.stage !== 'Won' && d.stage !== 'Rejected')
+    const openServices = open.filter((d) => dealKind(d) !== 'Handover')
+    const openHandovers = open.filter((d) => dealKind(d) === 'Handover')
+    const viaDeal = new Set(openHandovers.map((d) => d.leadId))
+    const mandateLeads = scopedLeads.filter((l) => isActiveLead(l) && isDebtCollectionLead(l))
     return {
-      count: open.length,
-      value: open.filter((d) => dealKind(d) !== 'Handover').reduce((sum, d) => sum + d.value, 0),
-      book: open.filter((d) => dealKind(d) === 'Handover').reduce((sum, d) => sum + (d.handoverAmount ?? 0), 0),
+      count: openServices.length,
+      value: openServices.reduce((sum, d) => sum + d.value, 0),
+      mandateLeads: mandateLeads.length,
+      book:
+        openHandovers.reduce((sum, d) => sum + (d.handoverAmount ?? 0), 0) +
+        mandateLeads.filter((l) => !viaDeal.has(l.id)).reduce((sum, l) => sum + (l.estimatedHandoverAmount ?? 0), 0),
     }
-  }, [scopedDeals])
+  }, [scopedDeals, scopedLeads])
 
   /** The deals *opened* in the selected month, followed to wherever they stand today. */
   // DEALS ONLY. A debt-collection mandate is counted once, on the Mandates card above; counting it
@@ -691,7 +702,7 @@ export function Dashboard({ layoutKey = 'raptor.dashboard.sales.layout' }: { lay
               size="secondary"
               label="Pipeline"
               value={formatCurrency(pipeline.value)}
-              hint={`Open service deals, right now — ${pipeline.count} open deals, of which ${formatCurrency(pipeline.book)} is handover book carrying no fee until collected. Not a monthly figure, so it has no comparison.`}
+              hint={`Open service deals, right now — ${pipeline.count} open. Debt collection is not a deal: ${pipeline.mandateLeads} debt collection lead${pipeline.mandateLeads === 1 ? '' : 's'} still being worked, estimating ${formatCurrency(pipeline.book)} of book, which carries no fee until collected. Not a monthly figure, so it has no comparison.`}
               to={buildDrilldownUrl('/deals', { view: 'table' })}
             />
           </div>

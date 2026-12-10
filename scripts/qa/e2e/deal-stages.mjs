@@ -13,7 +13,9 @@ const deal = (n, stage, kind = 'Service') => ({
   kind, service: kind === 'Handover' ? 'Debt Collection' : 'Contract Drafting', source: 'Website',
   expected_close_date: '2026-10-30T00:00:00Z', created_at: `2026-10-0${n}T09:00:00Z`, won_at: stage === 'Won' ? '2026-10-12T09:00:00Z' : null,
 })
-const DEALS = [deal(1, 'New Deal'), deal(2, 'Quotation Sent'), deal(3, 'Mandate Sent', 'Handover'), deal(4, 'Won'), deal(5, 'Rejected')]
+/* Raptor H23 (Stephan, 10 Dec): the board is quoted services only. Deal 6 is a debt collection mandate left
+   from before that day; "every stage to start" counting five is what holds it off the board. */
+const DEALS = [deal(1, 'New Deal'), deal(2, 'Quotation Sent'), deal(3, 'Mandate Sent'), deal(4, 'Won'), deal(5, 'Rejected'), deal(6, 'New Deal', 'Handover')]
 
 const server = await startServer()
 const browser = await chromium.launch()

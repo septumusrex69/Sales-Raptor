@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Plus, Target, Users, Building2, Handshake, CheckSquare, Calendar, FileText, ChevronDown } from 'lucide-react'
 import { Modal, FormField, inputClass } from '../ui/Modal'
-import { isHandoverService } from '../../lib/dealKind'
+import { isDealService, isHandoverService } from '../../lib/dealKind'
 import { SearchableSelect } from '../ui/SearchableSelect'
 import { useAppStore } from '../../store/AppStore'
 import { ClientPicker } from '../ui/ClientPicker'
@@ -430,7 +430,8 @@ export function CompanyForm({ onClose, store }: { onClose: () => void; store: St
 export function DealForm({ onClose, store, navigate }: { onClose: () => void; store: Store; navigate: ReturnType<typeof useNavigate> }) {
   const [form, setForm] = useState({
     companyId: store.companies[0]?.id ?? '',
-    service: services[0],
+    /* Debt collection is worked on the lead and never opened as a deal (Stephan, 10 Dec; dealKind.ts). */
+    service: services.filter(isDealService)[0],
     value: '',
     handoverAmount: '',
     accountsCount: '',
@@ -483,7 +484,7 @@ export function DealForm({ onClose, store, navigate }: { onClose: () => void; st
         </FormField>
         <FormField label="Service" required>
           <select className={inputClass} value={form.service} onChange={(e) => setForm({ ...form, service: e.target.value as ProductService })}>
-            {services.map((s) => (
+            {services.filter(isDealService).map((s) => (
               <option key={s}>{s}</option>
             ))}
           </select>

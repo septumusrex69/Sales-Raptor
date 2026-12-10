@@ -7,7 +7,7 @@ import { canEditOwned, useDefaultOwnerFilter, isAssignableOwner} from '../../lib
 import { Card } from '../../components/ui/Card'
 import { StageBadge } from '../../components/ui/Badge'
 import { SortHeader } from '../../components/ui/SortHeader'
-import { dealKind, dealStageLabel, stageColumnLabel } from '../../lib/dealKind'
+import { dealKind, dealStageLabel, isBoardDeal, stageColumnLabel } from '../../lib/dealKind'
 import { DATE_GROUP_CLASS } from '../../components/ui/DateGroupHeading'
 import { dateGroupLabel, relativeDayLabel } from '../../lib/dateLabels'
 import { UserAvatar } from '../../components/ui/Avatar'
@@ -26,7 +26,12 @@ type DealSortKey = 'name' | 'company' | 'value' | 'stage' | 'probability' | 'own
 
 export function DealsBoard() {
   const store = useAppStore()
-  const { deals, users, companyById, userById, moveDealStage, markDealWon, markDealRejected } = store
+  const { users, companyById, userById, moveDealStage, markDealWon, markDealRejected } = store
+  /* DEALS ARE QUOTED SERVICES ONLY (Stephan, 10 Dec, Raptor H23): "the deals area is purely for the letter of
+     demands, listings, all the other services except the debt collection." A debt collection mandate is
+     worked on its lead and counted on the Mandates card; the signed one is kept as a record on the client
+     and never drawn here (dealKind.ts). */
+  const deals = useMemo(() => store.deals.filter(isBoardDeal), [store.deals])
   const { currentUser } = useAuth()
   const reps = useMemo(() => users.filter((u) => isAssignableOwner(u.role)), [users])
   /* The firm's stages (Settings -> Pipelines, Raptor H19); the shipped five until they load. */
@@ -105,7 +110,10 @@ export function DealsBoard() {
   // and a column nothing matches is a column of deals nobody can see.
   // A deal on a stage the list does not name (the saved lists failed to load) still gets a column, before Won.
   const strays = [...new Set(deals.map((d) => d.stage))].filter((s) => !lists.stages.includes(s))
-  const columns: DealStage[] = [...lists.openStages, ...strays, 'Won', 'Rejected']
+  /* 'Mandate Sent' was the handover column. It is drawn only while a service deal is actually in it, so the
+     board does not carry a column nothing can reach. */
+  const openStages = lists.openStages.filter((s) => s !== 'Mandate Sent' || deals.some((d) => d.stage === s))
+  const columns: DealStage[] = [...openStages, ...strays, 'Won', 'Rejected']
 
   function sortValue(d: Deal, key: DealSortKey): string | number | undefined {
     switch (key) {

@@ -42,6 +42,7 @@ import { ConvertLeadModal } from '../../components/leads/ConvertLeadModal'
 import { useSalesLists } from '../../lib/salesLists'
 import { formatCurrency, formatDate, formatLeadNumber, daysAgoLabel, industries, leadClassifications, provinces, services, TODAY } from '../../data/mockData'
 import { readParam } from '../../lib/drilldown'
+import { leadGroup, type LeadGroup } from '../../lib/dealKind'
 import { decodeSalesMonthParam, getCurrentSalesMonth, isWithinPeriod, type SalesMonthPeriod } from '../../lib/salesMonth'
 import { isMeaningfulActivity } from '../../lib/meaningfulActivity'
 import { ALL_COLUMNS, defaultVisibleColumns, SORTABLE_COLUMN_KEYS, type ColumnKey, type SortKey } from '../../lib/leadColumns'
@@ -95,6 +96,15 @@ export function LeadsList() {
   const [province, setProvince] = useState(() => readParam(searchParams, 'province') ?? 'All')
   const [source, setSource] = useState<'All' | string>(() => readParam(searchParams, 'source') ?? 'All')
 
+  /* WHICH LEADS (Stephan, 10 Dec, Raptor H23): "Leads is just everybody that's coming in ... and then we need
+     to have leads that are distinguished to be for debt collection services". Everybody is the first
+     list; debt collection is its own, because that lead is worked here to a signed mandate and never
+     becomes a deal; the rest are the services a deal is opened for. Read off the lead's services. */
+  const [whichLeads, setWhichLeads] = useState<'all' | LeadGroup>(() => {
+    const asked = readParam(searchParams, 'kind')
+    return asked === 'debt-collection' || asked === 'services' || asked === 'undecided' ? asked : 'all'
+  })
+
   const [showMoreFilters, setShowMoreFilters] = useState(false)
   const [industry, setIndustry] = useState('All')
   const [country, setCountry] = useState('All')
@@ -146,7 +156,7 @@ export function LeadsList() {
     return hay.includes(q)
   }
 
-  const filtered = useMemo(() => {
+  const inEveryGroup = useMemo(() => {
     const touchedLeadIds = touchedFilter
       ? new Set(activities.filter((a) => a.leadId && isMeaningfulActivity(a) && isWithinPeriod(a.activityDate, period)).map((a) => a.leadId as string))
       : undefined
@@ -163,6 +173,14 @@ export function LeadsList() {
       return true
     })
   }, [leads, activities, period, status, source, owner, industry, province, country, city, service, classification, scoreThreshold, search, noNextActionFilter, touchedFilter])
+
+  /* The counts on the three lists are under every other filter, so a tab never promises rows it will not show. */
+  const groupCounts = useMemo(() => {
+    const counts: Record<LeadGroup, number> = { 'debt-collection': 0, services: 0, undecided: 0 }
+    for (const l of inEveryGroup) counts[leadGroup(l)] += 1
+    return counts
+  }, [inEveryGroup])
+  const filtered = useMemo(() => (whichLeads === 'all' ? inEveryGroup : inEveryGroup.filter((l) => leadGroup(l) === whichLeads)), [inEveryGroup, whichLeads])
 
   function computeKpis(rows: Lead[]): LeadsKpiValues {
     return {
@@ -221,7 +239,7 @@ export function LeadsList() {
 
   useEffect(() => {
     setPage(1)
-  }, [period, status, source, owner, industry, province, country, city, service, classification, scoreThreshold, search, pageSize])
+  }, [period, status, source, owner, industry, province, country, city, service, classification, scoreThreshold, search, pageSize, whichLeads])
 
   const totalPages = Math.max(1, Math.ceil(sorted.length / pageSize))
   useEffect(() => {
@@ -277,8 +295,30 @@ export function LeadsList() {
   const pinnedLeft = { leadNumber: 0, companyLead: col.leadNumber ? 100 : 0 }
   const visibleColumnCount = ALL_COLUMNS.filter((key) => col[key]).length + 1
 
+  const groupTabs: { key: 'all' | LeadGroup; label: string; count: number; title: string }[] = [
+    { key: 'all', label: 'All leads', count: inEveryGroup.length, title: 'Everybody who has come in' },
+    { key: 'debt-collection', label: 'Debt collection', count: groupCounts['debt-collection'], title: 'Leads asking for debt collection: worked here to a signed mandate, never a deal' },
+    { key: 'services', label: 'Other services', count: groupCounts.services, title: 'Letters of demand, listings and the other services a deal is opened for' },
+    { key: 'undecided', label: 'No service yet', count: groupCounts.undecided, title: 'Nobody has said what they want yet' },
+  ]
+
   return (
     <div className="space-y-3">
+      <div role="tablist" aria-label="Which leads" className="flex flex-wrap gap-1 border-b border-slate-200">
+        {groupTabs.map((t) => (
+          <button
+            key={t.key}
+            type="button"
+            role="tab"
+            aria-selected={whichLeads === t.key}
+            title={t.title}
+            onClick={() => setWhichLeads(t.key)}
+            className={`-mb-px px-3 py-2 text-sm font-medium border-b-2 ${whichLeads === t.key ? 'border-brand-600 text-brand-700' : 'border-transparent text-slate-500 hover:text-slate-700'}`}
+          >
+            {t.label} <span className="ml-1 tabular-nums text-slate-400">{t.count}</span>
+          </button>
+        ))}
+      </div>
       {/*
         Two groups, wrapping as groups.
         A flat row with `ml-auto` on the trailing pair looked fine until it wrapped: Columns fell

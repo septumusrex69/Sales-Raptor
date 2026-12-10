@@ -13,6 +13,39 @@ export function isHandoverService(service?: string): boolean {
 }
 
 /** Deals created before the distinction existed carry no kind, so it's read off the service. */
+/**
+ * A DEAL IS A SERVICE WE QUOTE FOR; DEBT COLLECTION IS NOT ONE (Stephan, 10 Dec, Raptor H23).
+ *
+ * "Leads is just everybody that's coming in ... then we need to have leads that are distinguished
+ * to be for debt collection services, and then the deals area is purely for the letter of demands,
+ * listings, all the other services except the debt collection." So a debt collection enquiry is
+ * worked ON THE LEAD -- mandate sent from it, converted to a client when it is signed -- and
+ * never opened as a deal. The signed mandate is still recorded as a Won Handover deal at
+ * conversion, because the Mandates card and the client's first three months read it; it is a
+ * record of a signature, not a card on the board.
+ */
+export function isDealService(service?: string): boolean {
+  return !isHandoverService(service)
+}
+
+/** A deal that belongs on the Deals board: a quoted service, never a handover mandate. */
+export function isBoardDeal(deal: Pick<Deal, 'kind' | 'service'>): boolean {
+  return dealKind(deal) === 'Service'
+}
+
+/** Is this lead (also) asking for debt collection? Read off its services, never stored. */
+export function isDebtCollectionLead(lead: { services?: string[]; serviceInterested?: string }): boolean {
+  if (lead.services && lead.services.length > 0) return lead.services.some(isHandoverService)
+  return isHandoverService(lead.serviceInterested)
+}
+
+/** Which of the three Leads lists a lead is on. A lead asking for both is a debt collection lead. */
+export type LeadGroup = 'debt-collection' | 'services' | 'undecided'
+export function leadGroup(lead: { services?: string[]; serviceInterested?: string }): LeadGroup {
+  if (isDebtCollectionLead(lead)) return 'debt-collection'
+  return (lead.services && lead.services.length > 0) || lead.serviceInterested ? 'services' : 'undecided'
+}
+
 export function dealKind(deal: Pick<Deal, 'kind' | 'service'>): DealKind {
   return deal.kind ?? (isHandoverService(deal.service) ? 'Handover' : 'Service')
 }

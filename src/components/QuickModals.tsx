@@ -1,7 +1,10 @@
 import { useState } from 'react'
 import { Modal, FormField, inputClass } from './ui/Modal'
 import { services } from '../data/mockData'
-import { isHandoverService } from '../lib/dealKind'
+import { isDealService, isHandoverService } from '../lib/dealKind'
+
+/* Debt collection is worked on the lead and never opened as a deal (Stephan, 10 Dec; dealKind.ts). */
+const dealServices = services.filter(isDealService)
 import type { ProductService } from '../types'
 import { clockNow } from '../lib/clock.ts'
 
@@ -174,7 +177,7 @@ export function AddDealModal({
   defaultService?: ProductService
 }) {
   const [form, setForm] = useState({
-    service: defaultService ?? services[0],
+    service: defaultService && isDealService(defaultService) ? defaultService : dealServices[0],
     value: '',
     handoverAmount: '',
     accountsCount: '',
@@ -205,7 +208,7 @@ export function AddDealModal({
       >
         <FormField label="Service" required>
           <select className={inputClass} value={form.service} onChange={(e) => setForm({ ...form, service: e.target.value as ProductService })} autoFocus>
-            {services.map((s: ProductService) => (
+            {dealServices.map((s: ProductService) => (
               <option key={s}>{s}</option>
             ))}
           </select>

@@ -720,41 +720,14 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         ...input,
       }
 
-      // Each service the lead is interested in is a live opportunity, so it becomes a deal
-      // straight away rather than waiting for conversion — which is the point at which they
-      // used to appear, long after anyone needed to see them.
-      const serviceEntries = draft.serviceValues && draft.serviceValues.length > 0 ? draft.serviceValues : undefined
-      const dealDefs: { service?: ProductService; value: number; handoverAmount?: number; accountsCount?: number }[] = serviceEntries
-        ? serviceEntries.map((sv) => ({
-            service: sv.service,
-            value: kindForService(sv.service) === 'Handover' ? 0 : sv.value ?? 0,
-            handoverAmount: sv.handoverAmount,
-            accountsCount: sv.accountsCount,
-          }))
-        : (draft.services ?? []).map((service) => ({ service, value: 0 }))
-
-      // Deals need a client to hang off, and the client has to exist before either the lead
-      // or its deals reference it. It stays out of the Clients list until a deal is Won.
-      const { companyId, newCompany } = dealDefs.length > 0 ? ensureLeadCompany(draft) : { companyId: draft.companyId, newCompany: undefined }
-      const lead: Lead = { ...draft, companyId }
-
-      const dealsToCreate: Deal[] = dealDefs.map((def) => ({
-        id: crypto.randomUUID(),
-        name: def.service ? `${lead.companyName} — ${def.service}` : `${lead.companyName} Deal`,
-        companyId: companyId!,
-        ownerId: lead.ownerId,
-        stage: 'New Deal',
-        kind: kindForService(def.service),
-        value: def.value,
-        probability: DEAL_STAGE_PROBABILITY['New Deal'],
-        expectedCloseDate: new Date(clockNowMs() + 1000 * 60 * 60 * 24 * 30).toISOString(),
-        service: def.service,
-        handoverAmount: def.handoverAmount,
-        accountsCount: def.accountsCount,
-        source: lead.source,
-        createdAt: nowIso(),
-        leadId: id,
-      }))
+      /* A LEAD STAYS A LEAD (Stephan, 10 Dec, Raptor H23): "it's as if the leads doesn't stay there. They
+       * all just go immediately to deals, which doesn't seem right". Adding one used to open a deal for
+       * every service ticked, debt collection included, so the board filled with enquiries nobody had
+       * spoken to. Nothing is opened here now: a deal for a quoted service is opened from the lead by
+       * the person working it (addLeadDeal), debt collection is never a deal (dealKind.ts), and a
+       * service still without a deal at conversion gets one there, as it always did. */
+      const lead: Lead = draft
+      const companyId = lead.companyId
 
       const contactsToCreate: Contact[] = contactPersons.map((p) => ({
         id: crypto.randomUUID(),
@@ -769,32 +742,18 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       }))
 
       setLeads((prev) => [lead, ...prev])
-      if (dealsToCreate.length > 0) setDeals((prev) => [...dealsToCreate, ...prev])
       if (contactsToCreate.length > 0) setContacts((prev) => [...contactsToCreate, ...prev])
 
       const row = appToRow(lead)
       delete row.lead_number // DB identity column assigns the real, gap-free number
 
-      // Strict order, because every one of these is a foreign key on the next: client, then
-      // lead, then its deals, and only then the activities that point at them. Firing the
-      // activity alongside the lead is what produced "violates foreign key constraint
-      // activities_lead_id_fkey" — whichever request reached Postgres first decided whether
-      // it worked.
+      // Strict order: the lead, and only then the activity and the contact people that point at
+      // it. Firing the activity alongside the lead is what produced "violates foreign key
+      // constraint activities_lead_id_fkey".
       void (async () => {
         const rollback = () => {
           setLeads((prev) => prev.filter((l) => l.id !== id))
-          setDeals((prev) => prev.filter((d) => d.leadId !== id))
           setContacts((prev) => prev.filter((c) => c.leadId !== id))
-          if (newCompany) setCompanies((prev) => prev.filter((c) => c.id !== newCompany.id))
-        }
-
-        if (newCompany) {
-          const companyError = await insertRow('companies', newCompany, 'addLead:company')
-          if (companyError) {
-            rollback()
-            showError(companyError)
-            return
-          }
         }
 
         const { data, error } = await supabase.from('leads').insert(row).select('id, lead_number').single()
@@ -817,23 +776,11 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
             showError(message)
           })
         }
-
-        const results = await Promise.all(dealsToCreate.map((deal) => insertRow('deals', deal, 'addLead:deal')))
-        const failedIds = dealsToCreate.filter((_, i) => results[i]).map((d) => d.id)
-        if (failedIds.length > 0) {
-          setDeals((prev) => prev.filter((d) => !failedIds.includes(d.id)))
-          showError(results.find((r) => r)!)
-        }
-        // Logged only for the deals that actually landed — an activity naming a deal that
-        // failed to insert is the foreign-key error all over again.
-        for (const deal of dealsToCreate.filter((d) => !failedIds.includes(d.id))) {
-          addActivity({ type: 'Deal update', subject: `Deal opened on lead: ${deal.name}`, leadId: id, dealId: deal.id, companyId })
-        }
       })()
 
       return lead
     },
-    [ownerId, leads, addActivity, ensureLeadCompany, showError],
+    [ownerId, leads, addActivity, showError],
   )
 
   const updateLead = useCallback<AppActions['updateLead']>(
@@ -1334,6 +1281,8 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     (leadId, input) => {
       const lead = leads.find((l) => l.id === leadId)
       if (!lead) return undefined
+      /* Debt collection is worked on the lead and never as a deal (dealKind.ts); no screen offers it. */
+      if (kindForService(input.service) === 'Handover') return undefined
       const { companyId, newCompany } = ensureLeadCompany(lead)
 
       const deal: Deal = {

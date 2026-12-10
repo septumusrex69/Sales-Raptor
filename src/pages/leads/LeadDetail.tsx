@@ -49,7 +49,7 @@ import { leadClassifications } from '../../data/mockData'
 import type { Contact, LeadStatus } from '../../types'
 import { LeadOpportunityFields, leadOpportunityValueFromLead, leadOpportunityPatch, serviceValueLabel, leadServiceValueList } from '../../components/leads/LeadOpportunityFields'
 import { summaryLine } from '../../lib/summaryLine'
-import { dealKind, hasDealValue } from '../../lib/dealKind'
+import { dealKind, hasDealValue, isDealService } from '../../lib/dealKind'
 import { clockNow } from '../../lib/clock.ts'
 import { NewsPreferenceCard } from '../../components/record/NewsPreferenceCard'
 
@@ -815,7 +815,7 @@ export function LeadDetail() {
       {dealOpen && (
         <AddDealModal
           subjectName={lead.companyName}
-          defaultService={lead.services?.[0]}
+          defaultService={lead.services?.find(isDealService)}
           onClose={() => setDealOpen(false)}
           onSave={(input) => addLeadDeal(lead.id, input)}
         />

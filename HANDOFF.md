@@ -8,6 +8,34 @@
 > Handover 23, writes Handover 24, and its commits start **`Raptor H23: ...`**. **"Handover", not "handoff"**
 > (Stephan, 28 Oct); the file keeps its name `HANDOFF.md` because checks and Ryno's brief open it by that name.
 
+## Raptor · Handover 23 -- a lead stays a lead; debt collection is never a deal (10 Dec, "Ryno - Marketing Leads", branch `claude/admiring-davinci-5wsajp`)
+
+Stephan: "it's as if the leads doesn't stay there. They all just go immediately to deals ... Leads is just everybody
+that's coming in ... then we need to have leads that are distinguished to be for debt collection services, and then the
+deals area is purely for the letter of demands, listings, all the other services except the debt collection."
+**Cause:** `addLead` opened a deal (and a client row) for every service ticked on the form, debt collection included.
+**Built (no migration, no money file):**
+- `addLead` opens nothing. A deal for a quoted service is opened from the lead by hand (More -> Add Deal); a service
+  with no deal at conversion still gets one there, as before.
+- Debt collection is never opened as a deal: gone from Add Deal on a lead, on a client and in the top bar;
+  `addLeadDeal` refuses it. It is worked on the lead (Send mandate, then Convert). **The signed mandate is still
+  written as a Won Handover deal at conversion** -- the Mandates card, `clientBook.ts` and the client's first three
+  months read it -- but it is a record on the client, not a card on the board.
+- Deals board and table: service deals only (`isBoardDeal`). The "Mandate Sent" column is drawn only while a service
+  deal is in it.
+- Leads page: four lists with counts -- All leads / Debt collection / Other services / No service yet
+  (`leadGroup`, read off the lead's services; a lead asking for both is a debt collection lead; `?kind=` opens on one).
+- Sales dashboard "Open pipeline": open service deals only; the book in play is the active debt collection leads'
+  own estimates (plus any handover deal opened before today and still open, not counted twice).
+- QA: `check-lead-stays-lead` (23, three breaks each seen failing), `e2e/lead-lists` (6), `e2e/deal-stages` fixture
+  now carries a handover deal that must stay off the board. qa --fast, build, lint green.
+
+**Not on the preview branch** (this branch only), so staging's site does not have it. **Open, Stephan's to decide:**
+(1) handover deals opened before today and still open (one on staging) are off the board and reachable only from
+their lead/client -- close them, or leave them to conversion; (2) should a debt collection lead show its own steps
+(mandate sent / signed) as a status, since the board no longer shows that; (3) Reports and the rep scorecard were
+not re-read for figures that assumed a deal per lead; (4) the "Mandate Sent" stage is still in Settings -> Pipelines.
+
 ## Raptor · Handover 23 -- the email composer is one box (8 Dec, branch `claude/sleepy-maxwell-ssycx4`)
 
 Stephan, on a reply in Raptor Mail on the iPad: the original "goes to a new box and then you scroll down again ... make
