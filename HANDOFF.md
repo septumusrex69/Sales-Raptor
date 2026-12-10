@@ -6,6 +6,62 @@
 > session is **S26**; it starts from Handover 24, writes Handover 25, and its commits start **`Raptor H24: ...`**.
 > **"Handover", not "handoff"** (Stephan, 28 Oct); the file keeps its name `HANDOFF.md`.
 
+## START HERE (S26): the Prime Medical remittance test, where it stopped on 10 Dec
+
+**The work is on branch `claude/sweet-feynman-hfxsk4`, not on `Main` and not yet on the preview branch.** A new session
+starts on a branch cut from `Main`, which is far behind: fetch this branch first and work from it. The person typing in
+S25 from midday was **Rinda**, on Stephan's login; she is testing Raptor's payovers on staging against Swordfish's own
+remittances for Prime Medical (Pretoria East = PMC, Springs = PMS). Everything below this block is the day in order.
+
+**Staging now (11 Dec on its clock; set up as if Swordfish had paid up to 19 Sep):**
+
+| Run | Lines | Net payover | What it is |
+|---|---|---|---|
+| PO-PMC-2609 / PO-PMS-2609 | 8 / 6 | R1 616.62 / R760.97 | Stand for what Swordfish paid 11-19 Sep. Not to be compared or paid. |
+| PO-PMC-2610 | 83 | R13 474.83 | **Swordfish's 20 Sep - 10 Oct remittance: 83 lines, R13 453.74.** |
+| PO-PMC-2611 | 108 | R14 538.75 | No Swordfish remittance to hold it against yet. |
+| PO-PMC-2612 | 85 | R14 663.07 | Carries PMC4372's three suspense receipts (import day 18 Nov). |
+| PO-PMS-2610 / -2611 / -2612 | 51 / 58 / 44 | R5 205.12 / R7 919.42 / R5 868.35 | No Springs remittance PDF was given. |
+
+Nothing is waiting for approval, nothing is unclaimed, `backdated_payments()` is 0, every workflow is paused firm-wide.
+
+**The R21.09 left on PO-PMC-2610 is three accounts and none is Raptor's to change:** PMC3943 (Swordfish read a refund
+twice), PMC5178 (Swordfish paid R100 of fees to the client as capital), PMC5142 (a manual adjustment in Swordfish).
+Rinda corrects the first two by hand in Swordfish.
+
+**What was done to staging BY SQL to get there, all reversible and none of it code** (details in the THEN paragraphs):
+imported PTCs and trust receipts given a stand-in import day; 16 receipts moved to the -2609 runs with `cycle_test_on`;
+all 441 Raptor-side approvals undone, opening positions loaded for 120 accounts as at 10 Sep, re-approved oldest first;
+70 credit notes ("Remittance test 10 Dec: ...") on ten accounts that settled, FITTED to Swordfish's capital;
+PMC4372's 20 Jul and 20 Aug receipts unflagged as paid over in Swordfish.
+
+**WAITING FOR STEPHAN (Big Boss) -- nothing is built:**
+1. **Rule A, section 129 accounts only (Rinda: "lets do that rule"):** the amount on the letter, paid within the grace
+   period, closes the account at R0.00 capital, interest and fees; fees raised since the letter (and the receipt fee)
+   are credited, never deleted. Store the quoted amount and its last valid day when the notice goes out.
+2. **Rule B:** a payment pays only fees dated up to the day it was BANKED; if it settled the account on that day,
+   everything raised afterwards is credited ("paid on X, allocated on Y"). Rinda's case: a section 129 payment with the
+   wrong reference, in suspense for two months. **Every account, or section 129 accounts only? Stephan to say.** Today
+   `engine_balances` gives a payment every standing fee whatever its date, which is cause 1 of the test's differences.
+3. Open under both: ten WORKING days or ten calendar days for the letter's balance; paid a day late or a few rand
+   short (a person, or the fees stand); whether the quoted amount already includes the receipt fee; a notice already
+   sent while the money sat in suspense (credit bureau listing, summons) must raise a task to withdraw it.
+4. **PMC3943: `in_duplum_ceiling` 380 and R451.18 of interest accrued and taken.** Not investigated.
+
+**NOT DONE, in the order they matter:**
+- The import code that reads "Import Date" (this branch) is **not on the preview branch** the staging site runs
+  (`claude/sales-raptor-review-p1pzx2`); pushing there needs Stephan's word. Until a re-import, staging's import days are stand-ins.
+- **A receipt banked before the "paid up to" date and imported after it (suspense) was flagged paid over when it never
+  was** (PMC4372). The new import code decides by Import Date; nobody has looked for others in the loaded book.
+- Opening positions for the other ~3 500 Prime Medical accounts: Trust -> Swordfish openings, with the Payover Details
+  Report cut at the paid-up-to date. Six of the test accounts stay held (PMC3966, 3763, 4208, 4244, 4314; PMC5142 and
+  the like are not openings).
+- PMS1933 and PMS1944 (banked 9 and 10 Sep, on Swordfish's October Springs payover) are still held as Swordfish's.
+- Production has none of the day's three migrations (`account_fees_payment_idx`, `refresh_rebuilds_older_open_runs`,
+  `imported_trust_receipt_cycles_on_import_date`).
+- Swordfish's files (three remittance PDFs, two Payover Details Reports) were read from uploads and are **not in the
+  repo and must not be**; a new session has to be given them again if it needs them.
+
 ## Raptor · Handover 24 -- Payments in was empty again; one index (10 Dec, S25, branch `claude/sweet-feynman-hfxsk4`)
 
 Stephan (for Rinda's remittance test on Prime Medical): "The remittance is way off. there is no payments showing for
