@@ -84,6 +84,19 @@ net R14 952.91 (92 lines), -2611 R14 746.90 (108), -2612 R14 633.99 (82); PO-PMS
 (58), -2612 R5 590.83 (44). **Not asked and not changed: whether a receipt captured in RAPTOR should also run on its
 capture day.** `check-ptc-import-date` (26).
 
+**THEN: STAGING WAS SET AS IF SWORDFISH HAD PAID UP TO 19 SEP (Stephan: "Can we run it to go up to 19 September as well
+... just for testing to see if we get the same").** No code and no migration. The 16 imported receipts whose import day
+is on or before 19 Sep (15 trust, 1 PTC) were moved with the staging control `move_payment_to_cycle` into the cycle from
+11 Aug (`cycle_test_on` = 26 Aug), and a run was built for each client to hold them: **PO-PMC-2609 (8 lines, R1 616.62)
+and PO-PMS-2609 (6 lines, R763.46) stand for what Swordfish had already paid and are not to be compared or paid.** They
+were NOT flagged `paid_over_in_swordfish`: they are approved in Raptor, and undoing that to re-flag them rewrites the
+accounts. To take it back: clear `cycle_test_on` on those receipts, delete the two 2609 runs, rebuild 2610. PMC4866's PTC
+stand-in day was a day out (18 Sep; Swordfish has it in the 20 Sep run) and is now 21 Sep. **PO-PMC-2610 against Swordfish's
+remittance, 84 lines to 83** (the one extra is PMC4372, R95 banked 21 Sep, not on Swordfish's): PTC received R5 101.46 =
+R5 101.46; trust capital R23 220.64 to R23 471.94; commission R5 805.22 to R5 868.03; PTC capital R2 657.21 to R2 570.71;
+VAT R970.57 to R976.74; total R13 336.29 to **R13 453.74 (Raptor R117.45 less)**. What is left is the split differences
+above. PO-PMS-2610 is now R5 193.44 (51 lines); the -2611 and -2612 runs did not move.
+
 ## Raptor · Handover 23 -- the email composer is one box (8 Dec, branch `claude/sleepy-maxwell-ssycx4`)
 
 Stephan, on a reply in Raptor Mail on the iPad: the original "goes to a new box and then you scroll down again ... make
