@@ -151,6 +151,17 @@ amount paid within the grace period closes the account at R0.00 and fees raised 
 Rinda wants A on section 129 accounts only; whether B is every account is the question for Stephan. Open: 10 working or
 calendar days for the letter's balance; paid late or short; whether the quoted amount includes the receipt fee.
 
+**THEN: RINDA ANSWERED THE LAST FIVE.** PMC4372: a suspense payment Swordfish only imported on 18 Nov, so its 21 Sep
+receipt was given `captured_on` 18 Nov on staging and moved to PO-PMC-2612; **PO-PMC-2610 is now the same 83 lines as
+Swordfish's remittance, R13 563.89 against R13 453.74.** FOUND AND NOT CHANGED: Raptor also holds PMC4372's 20 Jul and
+20 Aug receipts as paid over by Swordfish, and they are on no Swordfish payover in the full report -- **a suspense
+payment banked before the "paid up to" date and imported after it was flagged as remitted when it never was.** The
+import code on this branch decides by Import Date, which puts that right; the loaded data predates it. PMC3539 and
+PMC3943 are overpayments Swordfish refunded: PMC3539's capital was paid in full on 31 Aug and Raptor still shows R1 619.40
+because its opening is held on R1.28 of interest; PMC3943 Swordfish settled on R260 of capital where Raptor holds a R380
+handover. PMC5178 ("the normal split", Rinda): Swordfish passed the R100 left over from the fee half to the client as
+capital, R480 on a R380 handover. PMC5142: a manual adjustment, Rinda confirms. None of the four was touched.
+
 ## Raptor · Handover 23 -- the email composer is one box (8 Dec, branch `claude/sleepy-maxwell-ssycx4`)
 
 Stephan, on a reply in Raptor Mail on the iPad: the original "goes to a new box and then you scroll down again ... make
