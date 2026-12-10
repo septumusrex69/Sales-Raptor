@@ -46,7 +46,22 @@ PMC4372's 20 Jul and 20 Aug receipts unflagged as paid over in Swordfish.
 3. Open under both: ten WORKING days or ten calendar days for the letter's balance; paid a day late or a few rand
    short (a person, or the fees stand); whether the quoted amount already includes the receipt fee; a notice already
    sent while the money sat in suspense (credit bureau listing, summons) must raise a task to withdraw it.
-4. **PMC3943: `in_duplum_ceiling` 380 and R451.18 of interest accrued and taken.** Not investigated.
+4. **PMC3943: `in_duplum_ceiling` 380 and R451.18 of interest accrued and taken. INVESTIGATED BY S26 (10 Dec), read-only,
+   nothing changed -- it is not one account, it is the import.** `swordfishImport.ts` writes every Swordfish interest
+   period with `amount_recoverable = amount_accrued`, on the comment that Swordfish "stops accruing at the in duplum
+   ceiling". It does not: Swordfish goes on POSTING interest past the capital and holds the ceiling when it TAKES
+   (PMC3943: R451.18 posted, R380 taken once Rinda's double refund is put right). `engine_balances` sums
+   `amount_recoverable` and never holds it against the ceiling, because Raptor's own accruals are clipped when they are
+   posted (`open_interest`) and imported ones are not. On staging: **1 196 accounts, all Prime Medical, carry imported
+   interest above the capital handed over, R301 719.11 above it in total**, and a payment approved on any of them can
+   be split past the ceiling. **Eight on the test runs already were** (interest and fees taken by Swordfish and Raptor
+   together, over the capital handed over): PMC2068 R100.00, PMC3943 R71.18, PMC3125 R39.80, PMC4987 98c, PMS1893 40c,
+   PMS1903 40c, PMS1665 20c, PMS0571 2c -- R212.98, on PO-PMC-2610/-2611 and PO-PMS-2610/-2611/-2612. PMC3943's two
+   payments also paid the R49.03 of interest Swordfish posted for October to December, after the account was paid
+   (Rule B's cause, on interest). **For Stephan: should `engine_balances` hold interest owed to what the ceiling still
+   allows (capital handed over, less interest and fees already taken), leaving the imported rows exactly as Swordfish
+   posted them?** That needs no change to imported history; it moves the split on those eight toward capital or the
+   debtor's credit, so the runs Rinda is comparing would move. Not built.
 
 **NOT DONE, in the order they matter:**
 - The import code that reads "Import Date" (this branch) is **not on the preview branch** the staging site runs
