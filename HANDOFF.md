@@ -54,8 +54,7 @@ PMC4372's 20 Jul and 20 Aug receipts unflagged as paid over in Swordfish.
 - **A receipt banked before the "paid up to" date and imported after it (suspense) was flagged paid over when it never
   was** (PMC4372). The new import code decides by Import Date; nobody has looked for others in the loaded book.
 - Opening positions for the other ~3 500 Prime Medical accounts: Trust -> Swordfish openings, with the Payover Details
-  Report cut at the paid-up-to date. Six of the test accounts stay held (PMC3966, 3763, 4208, 4244, 4314; PMC5142 and
-  the like are not openings).
+  Report cut at the paid-up-to date. Five of the test accounts stay held (PMC3966, 3763, 4208, 4244, 4314).
 - PMS1933 and PMS1944 (banked 9 and 10 Sep, on Swordfish's October Springs payover) are still held as Swordfish's.
 - Production has none of the day's three migrations (`account_fees_payment_idx`, `refresh_rebuilds_older_open_runs`,
   `imported_trust_receipt_cycles_on_import_date`).
