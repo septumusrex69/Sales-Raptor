@@ -13,7 +13,30 @@ starts on a branch cut from `Main`, which is far behind: fetch this branch first
 S25 from midday was **Rinda**, on Stephan's login; she is testing Raptor's payovers on staging against Swordfish's own
 remittances for Prime Medical (Pretoria East = PMC, Springs = PMS). Everything below this block is the day in order.
 
-**Staging now (11 Dec on its clock; set up as if Swordfish had paid up to 19 Sep):**
+**11 DEC, S26 -- PRIME MEDICAL WAS CLEARED FROM STAGING FOR A RE-IMPORT, AND THE IMPORT DATE CODE IS ON THE PREVIEW
+BRANCH (Stephan: "Do the import date code and clear the staging on prime").** Everything in this block and below that
+describes Prime Medical's runs, credit notes, openings and stand-in dates on staging is HISTORY: none of it is there.
+- **Preview branch:** `claude/sales-raptor-review-p1pzx2` was merged into this session's branch (3 commits), build and
+  `npm run qa -- --fast` green (25 366 checks), and fast-forwarded to it (`6fb76a5`). The site staging runs now reads
+  "Import Date" and has the day's two checks and mirrored migrations.
+- **Cleared, by SQL, both books (Pretoria East and Springs) and nothing else:** 7 178 accounts with everything that
+  hangs off them (7 908 payments, ~471 000 fee lines, the interest, notes, diary, workflow runs), 8 payover runs with
+  443 lines, 443 allocations, 878 trust creditor entries, 181 batches (`handovers`). Dry-run first in a rolled-back
+  transaction; no guard refused. The accounts went in five calls of up to 1 500 (the SQL tool stops at 60 s; 150
+  accounts take about 4.5 s). **KEPT: the two client records** (the importer joins a client already in Raptor), the
+  parent "Prime Medical Casualty Group", every other client, the one Lord Farquad Test account, the staging clock
+  (11 Dec). 18 filed emails lost their link to an account (the link is set to nothing, the mail stays).
+  `clear_staging` was NOT used: it empties every client.
+- **THE PLAN STEPHAN AGREED, next steps:** (1) re-import the Swordfish files with "paid up to" 19 Sep; (2) opening
+  positions for EVERY account as at that date from the Payover Details Report; (3) approve what is after 19 Sep and
+  build the October run; (4) hold it against Swordfish's 20 Sep - 10 Oct remittance (83 lines, R13 453.74). **The
+  files have to be uploaded again.** Expect the ten paid-in-full accounts to differ again (R8 to R259 each): the 70
+  fitted credit notes went with the clear, and Rule B and the hand-reduced fees are still undecided.
+- **The longer answer Stephan was given for a real cut-over, not built:** each account opens on Swordfish's own closing
+  balance (one opening adjustment per account, one report of the gaps), so Raptor never re-splits Swordfish's history.
+  Needs a per-account Swordfish balance split into capital, interest and fees; asked whether Rinda can export one.
+
+**Staging BEFORE the clear (11 Dec on its clock; set up as if Swordfish had paid up to 19 Sep):**
 
 | Run | Lines | Net payover | What it is |
 |---|---|---|---|
