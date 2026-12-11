@@ -36,16 +36,16 @@ all 441 Raptor-side approvals undone, opening positions loaded for 120 accounts 
 PMC4372's 20 Jul and 20 Aug receipts unflagged as paid over in Swordfish.
 
 **WAITING FOR STEPHAN (Big Boss) -- nothing is built:**
-1. **Rule A, section 129 accounts only (Rinda: "lets do that rule"):** the amount on the letter, paid within the grace
-   period, closes the account at R0.00 capital, interest and fees; fees raised since the letter (and the receipt fee)
-   are credited, never deleted. Store the quoted amount and its last valid day when the notice goes out.
-2. **Rule B:** a payment pays only fees dated up to the day it was BANKED; if it settled the account on that day,
-   everything raised afterwards is credited ("paid on X, allocated on Y"). Rinda's case: a section 129 payment with the
-   wrong reference, in suspense for two months. **Every account, or section 129 accounts only? Stephan to say.** Today
+1. **Rule A is DROPPED (Stephan, 11 Dec: "lets remove the section 129 rule idea").** It was: the amount on a section
+   129 letter, paid within the grace period, closes the account at R0.00 and later fees are credited. Do not build it
+   and do not store a quoted amount on the notice. Its questions (working or calendar days, paid late or short, whether
+   the quoted amount includes the receipt fee) went with it. The paragraphs below still describe it as discussed on 10 Dec.
+2. **Rule B, still open:** a payment pays only fees dated up to the day it was BANKED; if it settled the account on that
+   day, everything raised afterwards is credited ("paid on X, allocated on Y"). Rinda's case: a payment with the wrong
+   reference, in suspense for two months. **Stephan to say yes or no; with A gone it would be every account.** Today
    `engine_balances` gives a payment every standing fee whatever its date, which is cause 1 of the test's differences.
-3. Open under both: ten WORKING days or ten calendar days for the letter's balance; paid a day late or a few rand
-   short (a person, or the fees stand); whether the quoted amount already includes the receipt fee; a notice already
-   sent while the money sat in suspense (credit bureau listing, summons) must raise a task to withdraw it.
+3. Open under B: a notice already sent while the money sat in suspense (credit bureau listing, summons) must raise a
+   task to withdraw it.
 4. **PMC3943: `in_duplum_ceiling` 380 and R451.18 of interest accrued and taken. INVESTIGATED BY S26 (10 Dec), read-only,
    nothing changed -- it is not one account, it is the import.** `swordfishImport.ts` writes every Swordfish interest
    period with `amount_recoverable = amount_accrued`, on the comment that Swordfish "stops accruing at the in duplum
