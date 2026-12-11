@@ -61,4 +61,4 @@ AS $function$
      amount first, so a day's rows read in a different order from the one they post in. Now the screen IS the order:
      oldest at the top, each row worked out after the row above it on the same account. */
   order by p.received_at, p.created_at, p.id
-$function$
+$function$;

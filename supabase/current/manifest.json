@@ -1,7 +1,7 @@
 {
  "deployment": "staging",
  "project": "kvkajxpremantdkhmjvb",
- "taken": "2026-12-07",
+ "taken": "2026-12-11",
  "functions": [
   {
    "name": "account_charge_basis",
@@ -1101,7 +1101,7 @@
   {
    "name": "payment_cycle_day",
    "args": "p account_payments",
-   "md5": "d05fe63694367ff8171078da72b002e5"
+   "md5": "aa41b7db354c217c09d4566c7ec59634"
   },
   {
    "name": "payment_is_invoiced",
@@ -1556,7 +1556,7 @@
   {
    "name": "refresh_payover_runs",
    "args": "",
-   "md5": "dc589c7e632bcfc8e761eab10848d3fa"
+   "md5": "b2223ee72499d43764771bdb76a0c424"
   },
   {
    "name": "refresh_runs_on_client_code",
@@ -1807,6 +1807,11 @@
    "name": "set_trust_opening_balance",
    "args": "p_amount numeric, p_as_at date, p_reason text",
    "md5": "f673b08417b0914f8be5c9631184f379"
+  },
+  {
+   "name": "set_workflows_paused",
+   "args": "p_paused boolean",
+   "md5": "c3a759147b096378ad700475c8a0fa28"
   },
   {
    "name": "settle_account",

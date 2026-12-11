@@ -97,9 +97,11 @@ ok('...defaulted rather than required',
 /* ON OR BEFORE, because the cut-off is the last day of a cycle Swordfish paid: a receipt dated
    that very day is inside it. */
 ok('a receipt on the cut-off day is history',
-  /paid_over_in_swordfish: when <= settledThrough/.test(imp))
+  /* cycleDay (Raptor H23): Swordfish's import date where the export has one, else the payment date -- check-ptc-import-date. */
+  /paid_over_in_swordfish: cycleDay <= settledThrough/.test(imp)
+  && /const cycleDay = importedOn && importedOn > when \? importedOn : when/.test(imp))
 ok('...and one after it is left for a person',
-  /approved_at: when <= settledThrough \? `\$\{when\}T00:00:00Z` : null/.test(imp))
+  /approved_at: cycleDay <= settledThrough \? `\$\{when\}T00:00:00Z` : null/.test(imp))
 /* IT SAYS WHERE THE LINE FELL. Both answers import cleanly and the difference only shows up as a
    client paid twice or a month never remitted, so it cannot be left to be noticed. */
 ok('the import reports the split', /are treated as already paid over in Swordfish/.test(imp))

@@ -187,6 +187,15 @@ export interface PaymentRow {
    * person sat and approved ninety years of history in one second.
    */
   approved_at: string | null
+  /**
+   * THE DAY SWORDFISH CAPTURED IT -- the export's "import date" column (Raptor H23, 10 Dec).
+   *
+   * THE FIRM: "The PTC needs to be on the correct remittance depending on their import date." A payment made to
+   * the client is remitted in the cycle the firm was TOLD of it, which can be months after it was paid, and
+   * payment_cycle_day reads this column for exactly that. Left out, the database stamped the day of the import
+   * into RAPTOR and every imported PTC sat on one run. The day of the import where the export has no such date.
+   */
+  captured_on: string
 }
 
 export interface FeeRow {
@@ -456,6 +465,21 @@ export function clientMatcher(only: string | undefined | null): ((client: string
     const c = client.toLowerCase()
     return names.some((n) => c.includes(n))
   }
+}
+
+/**
+ * THE HEADING OF THE IMPORT-DATE COLUMN in "All Payments Incl Balances", whatever this export calls it.
+ * Matched loosely on purpose (case, spacing, "Payment Import Date", "Date Imported", "Imported Date"): a heading
+ * read by one exact spelling and missed is every PTC back on the wrong remittance with nothing said. The plan
+ * reports it when PTCs are present and no such column is.
+ */
+export function importDateHeading(row: CsvRow | undefined): string | null {
+  if (!row) return null
+  for (const k of Object.keys(row)) {
+    const h = k.trim().toLowerCase().replace(/[\s_]+/g, ' ')
+    if (/^(payment )?import(ed)? date$/.test(h) || /^date imported$/.test(h) || /^(payment )?imported on$/.test(h)) return k
+  }
+  return null
 }
 
 export function buildImportPlan(exports: SwordfishExports, options: BuildOptions): ImportPlan {
@@ -1063,6 +1087,8 @@ export function buildImportPlan(exports: SwordfishExports, options: BuildOptions
   let paymentsSharingId = 0
   const listedTwiceExamples: string[] = []
   const sharedIdExamples: string[] = []
+  const importDateCol = importDateHeading(exports.payments[0])
+  let ptcWithoutImportDate = 0
   for (const p of exports.payments) {
     const acc = accountByRef.get((p['Swordfish Reference'] ?? '').trim())
     if (!acc) { orphanPayments++; continue }
@@ -1074,6 +1100,19 @@ export function buildImportPlan(exports: SwordfishExports, options: BuildOptions
     }
     const type = (p['Payment Type'] ?? '').trim()
     const reversed = isoDate(p['Reversal Date'])
+    /*
+     * WHICH SIDE OF THE CUT-OFF A PAYMENT FALLS ON IS DECIDED BY ITS IMPORT DATE, like its remittance (Raptor H23).
+     * First for PTCs -- one paid in July and captured in October was remitted in October's cycle -- and then, with
+     * Swordfish's own remittance beside Raptor's, for trust receipts too (Stephan: "can you make the trust payments
+     * also work on the import date as well"): Swordfish's run for 20 Sep - 10 Oct carries receipts banked Friday
+     * 18 Sep and none banked Friday 9 Oct. Never earlier than the payment itself -- a capture day before the money
+     * moved is a typing slip in Swordfish, and the payment date is then the better witness. payment_cycle_day
+     * reads captured_on the same way for an imported receipt of either kind.
+     */
+    const importedOn = importDateCol ? isoDate(p[importDateCol]) ?? null : null
+    const isPtc = type === 'Client Direct'
+    if (isPtc && !importedOn) ptcWithoutImportDate += 1
+    const cycleDay = importedOn && importedOn > when ? importedOn : when
     /*
      * ONE SWORDFISH PAYMENT, ONCE (S24 · Raptor H22). THE FIRM, 4 Dec, the first real payments file: "account
      * payments, row 0: ... duplicate key value violates unique constraint account_payments_swordfish_id_idx". The
@@ -1138,11 +1177,24 @@ export function buildImportPlan(exports: SwordfishExports, options: BuildOptions
        * a receipt dated that very day is inside it. Off by one here is a day of collections either
        * remitted twice or never.
        */
-      paid_over_in_swordfish: when <= settledThrough,
+      paid_over_in_swordfish: cycleDay <= settledThrough,
       /* A settled receipt is approved as at the day it came in -- see PaymentRow. One after the
          cut-off is left for a person, which is the queue the firm expects to find. */
-      approved_at: when <= settledThrough ? `${when}T00:00:00Z` : null,
+      approved_at: cycleDay <= settledThrough ? `${when}T00:00:00Z` : null,
+      /* With no import date a PTC keeps the day of THIS import, which is what the column's default wrote before the
+         import date was read (and is said in the report below); a trust receipt keeps its own payment date, so it
+         runs on its bank day exactly as it did. */
+      captured_on: importedOn ?? (isPtc ? today : when),
     })
+  }
+
+  if (ptcWithoutImportDate > 0) {
+    problem(importDateCol
+      ? `${ptcWithoutImportDate} payments to the client have nothing in "${importDateCol}". A PTC is remitted by the day `
+        + 'it was captured; these carry the day of this import instead and will all be on that day\'s remittance.'
+      : `The payments file has no import date column, and ${ptcWithoutImportDate} payments in it went to the client. `
+        + 'A PTC is remitted by the day it was captured: without that column each carries the day of this import '
+        + 'and all of them will be on one remittance. Export "All Payments Incl Balances" with the import date and read it again.')
   }
 
   if (paymentsListedTwice > 0) {
