@@ -47,6 +47,14 @@ const regrant = Math.max(
 ok('the five-argument signing_sign is out of reach', revoke >= 0)
 ok('...and nothing grants it back afterwards', revoke >= 0 && regrant < revoke)
 
+/* Any of the sales team may send a mandate on any deal ("another rep should be able to assist"); only an
+   Administrator re-mandates a client that has already signed one. */
+const rules = schema.lastIndexOf('create or replace function public.signing_mandate_rules()')
+const body = rules >= 0 ? schema.slice(rules, schema.indexOf('$$;', rules)) : ''
+ok('a mandate to a client that has signed one is the Administrator\'s', /mandate_signed_at is not null/.test(body) && /only an Administrator sends it/.test(body))
+ok('...checked before anything else lets the row through for a non-Administrator', body.indexOf("v_role = 'Administrator'") >= 0 && body.indexOf("v_role = 'Administrator'") < body.indexOf('mandate_signed_at'))
+ok('...and the rule is on the table', schema.lastIndexOf('create trigger signing_mandate_rules before insert or update on public.signing_requests') > rules && rules >= 0)
+
 if (failures.length) {
   console.log(`\n${failures.length} FAILED:\n`)
   for (const f of failures) console.log('  ✗ ' + f)

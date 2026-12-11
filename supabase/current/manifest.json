@@ -1854,6 +1854,11 @@
    "md5": "aba7432f4aa57579834ae6dd61a73ae0"
   },
   {
+   "name": "signing_mandate_rules",
+   "args": "",
+   "md5": "2bfc3410cd1383a85cb822e7a2a90856"
+  },
+  {
    "name": "signing_open",
    "args": "p_token text",
    "md5": "32fffb18e485fe28f29054916727726f"

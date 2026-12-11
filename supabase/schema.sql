@@ -71142,3 +71142,43 @@ create policy signing_requests_update on public.signing_requests for update to a
 -- The five-argument signing_sign predates the blanks and skips the check that the required ones are
 -- filled. The app has called the six-argument one since; nothing may reach the old one any more.
 revoke execute on function public.signing_sign(text, text, text, text, text) from public, anon, authenticated;
+
+-- ============================================================================================
+-- Raptor H22 (11 Dec audit) -- WHO SENDS A MANDATE, AND WHO RE-MANDATES A CLIENT.
+--
+-- A signed mandate writes its commission onto the client (mandate_on_signed). Stephan, asked whether
+-- a rep should be held to their own deals: "if one rep is not here, another rep should be able to
+-- assist" -- so any of the sales team or a liaison may send one on any deal. What only an
+-- Administrator does is send a NEW mandate to a client that has already signed one: that is a change
+-- to an existing client's commission, and it was open to every login.
+-- ============================================================================================
+create or replace function public.signing_mandate_rules()
+returns trigger language plpgsql security invoker set search_path to 'public' as $$
+declare
+  v_role text;
+  v_company uuid;
+begin
+  if auth.uid() is null or new.mandate is null then return new; end if;
+  if tg_op = 'UPDATE' and new.mandate is not distinct from old.mandate
+     and new.deal_id is not distinct from old.deal_id and new.lead_id is not distinct from old.lead_id then
+    return new;
+  end if;
+  v_role := current_user_role();
+  if v_role = 'Administrator' then return new; end if;
+  if v_role is null or v_role not in ('Sales Representative', 'Sales Manager', 'Liaison', 'Liaison Manager') then
+    raise exception 'Only the sales team, a liaison or an Administrator sends a mandate.';
+  end if;
+  select coalesce(d.company_id, l.company_id) into v_company
+    from (select 1) one
+    left join public.deals d on d.id = new.deal_id
+    left join public.leads l on l.id = new.lead_id;
+  if v_company is not null and exists (
+       select 1 from public.companies c where c.id = v_company and c.mandate_signed_at is not null) then
+    raise exception 'This client has already signed a mandate. A new one changes their commission, so only an Administrator sends it.';
+  end if;
+  return new;
+end;
+$$;
+drop trigger if exists signing_mandate_rules on public.signing_requests;
+create trigger signing_mandate_rules before insert or update on public.signing_requests
+  for each row execute function public.signing_mandate_rules();
