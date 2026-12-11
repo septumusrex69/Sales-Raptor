@@ -34,6 +34,14 @@ begin
     -- rather, it should say your Buzzbox is not connected, go speak to an administrator"). A clerk who
     -- picks somebody else's extension rings that person's desk and logs the call as their own.
     new.buzzbox_extension := old.buzzbox_extension;
+    -- NOR THEIR OWN RANK OR LOAD (Raptor H22, the security audit). The grade decides WHICH accounts
+    -- somebody may be given and the three numbers how many; "set by a team leader, never computed"
+    -- was true of every screen and of nothing underneath -- a collector could write Elite on their
+    -- own row and be offered the Major accounts. Reverted like the rest of this branch.
+    new.collector_grade := old.collector_grade;
+    new.book_ceiling := old.book_ceiling;
+    new.diary_capacity := old.diary_capacity;
+    new.diary_reserve := old.diary_reserve;
     return new;
   end if;
 

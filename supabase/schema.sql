@@ -71582,3 +71582,138 @@ as $$
          then coalesce(p.captured_on, (p.created_at at time zone 'Africa/Johannesburg')::date)
          else (p.received_at at time zone 'Africa/Johannesburg')::date end)
 $$;
+
+
+-- ============================================================================================
+-- Raptor H22 -- the security audit: a collector's own rank and load, and who may say a notice
+-- was never served. Both functions are redefined whole; the LAST definition is the live one.
+-- ============================================================================================
+create or replace function public.protect_profile_privileged_fields()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $$
+begin
+  /* THE SERVER, ACTING FOR AN ADMINISTRATOR IT HAS ALREADY VERIFIED. See the note above for why
+     this is the role GUC and not current_user, and why it cannot be reached from a browser. */
+  if coalesce(current_setting('role', true), '') = 'service_role' then
+    return new;
+  end if;
+
+  -- `is distinct from`, never a bare `<>`: NULL is not an Administrator, and a comparison that
+  -- yields NULL would skip the whole block.
+  if public.current_user_role() is distinct from 'Administrator' then
+    new.role := old.role;
+    new.status := old.status;
+    new.team_id := old.team_id;
+    -- AND THE DEPARTMENT (23 Oct): it carries duties, so it is a permission by another route.
+    new.department_id := old.department_id;
+    -- WHAT A PERSON MAY DO IS NOT SOMETHING THEY DECIDE. Both columns, because a revoke somebody
+    -- clears on themselves is a grant by another route.
+    new.grants := old.grants;
+    new.revokes := old.revokes;
+    -- NOR WHEN THEY STARTED (23 Oct): it decides a new starter's pro-rata basic.
+    new.start_date := old.start_date;
+    -- NOR WHICH PHONE RINGS (S18; Stephan, 5 Nov: a clerk could change "its own Buzzbox extension ...
+    -- rather, it should say your Buzzbox is not connected, go speak to an administrator"). A clerk who
+    -- picks somebody else's extension rings that person's desk and logs the call as their own.
+    new.buzzbox_extension := old.buzzbox_extension;
+    -- NOR THEIR OWN RANK OR LOAD (Raptor H22, the security audit). The grade decides WHICH accounts
+    -- somebody may be given and the three numbers how many; "set by a team leader, never computed"
+    -- was true of every screen and of nothing underneath -- a collector could write Elite on their
+    -- own row and be offered the Major accounts. Reverted like the rest of this branch.
+    new.collector_grade := old.collector_grade;
+    new.book_ceiling := old.book_ceiling;
+    new.diary_capacity := old.diary_capacity;
+    new.diary_reserve := old.diary_reserve;
+    return new;
+  end if;
+
+  -- S15: ONLY A BIG BOSS GIVES OR TAKES BIG BOSS. Raised, not reverted, for the reason finance is:
+  -- a silent revert reads as "saved" to the person who tried.
+  if ('raptor.boss' = any(coalesce(new.grants, array[]::text[]))) is distinct from ('raptor.boss' = any(coalesce(old.grants, array[]::text[])))
+     or ('raptor.boss' = any(coalesce(new.revokes, array[]::text[]))) is distinct from ('raptor.boss' = any(coalesce(old.revokes, array[]::text[]))) then
+    if not public.has_capability('raptor.boss') then
+      raise exception 'Only the Big Boss can make somebody Big Boss, or stop them being one.' using errcode = '42501';
+    end if;
+  end if;
+
+  -- S14: AN ADMINISTRATOR WITHOUT FINANCE (see the top of this block).
+  if not public.has_capability('finance.view') then
+    if new.id = auth.uid() and (new.role is distinct from old.role or new.grants is distinct from old.grants
+        or new.revokes is distinct from old.revokes or new.department_id is distinct from old.department_id) then
+      raise exception 'An Administrator without finance access cannot change their own permissions.'
+        using errcode = '42501';
+    end if;
+    if public.finance_held(new.role, new.grants, new.revokes, new.department_id)
+       is distinct from public.finance_held(old.role, old.grants, old.revokes, old.department_id) then
+      raise exception 'Only an Administrator with finance access can give or take away finance access (Trust, Business, pay, approving payments).'
+        using errcode = '42501';
+    end if;
+  end if;
+  return new;
+end $$;
+
+create or replace function public.workflow_step_not_served(p_step uuid, p_reason text, p_by uuid DEFAULT NULL::uuid)
+ RETURNS TABLE(run_id uuid, account_id uuid, step_label text, already boolean)
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $$
+declare v_run uuid; v_account uuid; v_state text; v_label text; v_already boolean;
+begin
+  select s.run_id, r.account_id, s.state, n.label, s.not_served_at is not null
+    into v_run, v_account, v_state, v_label, v_already
+  from public.workflow_run_steps s
+  join public.workflow_runs r on r.id = s.run_id
+  join public.workflow_nodes n on n.id = s.node_id
+  where s.id = p_step;
+
+  if v_run is null then
+    raise exception 'That step is not there.' using errcode = 'no_data_found';
+  end if;
+
+  /* WHO IS ASKING (Raptor H22, the security audit). This runs as its owner, so without this any
+     login -- a sales rep, a Read Only -- could mark a served section 129 as never delivered and
+     unlock a second statutory sequence on the debt. The server (the bounce sweep) is the service
+     role and passes; a person must be somebody who works accounts, and is recorded as THEMSELVES
+     whatever p_by the browser sent. */
+  if coalesce(current_setting('role', true), '') <> 'service_role' then
+    if auth.uid() is null or not public.may_assist_account(v_account) then
+      raise exception 'Only somebody who works accounts can mark a notice as never delivered.'
+        using errcode = '42501';
+    end if;
+    p_by := auth.uid();
+  end if;
+
+  /* ONLY A NOTICE THAT ACTUALLY WENT OUT. A step that is pending or held has not been served on
+     anybody, so there is nothing to say was never served -- and marking one would unlock a
+     re-issue of a sequence that has not run. */
+  if v_state <> 'sent' then
+    raise exception 'That notice has not been sent, so it cannot be marked as never delivered.'
+      using errcode = 'check_violation';
+  end if;
+
+  /* IDEMPOTENT. The morning sweep can meet the same bounce twice, and a second marking must not
+     overwrite the first person's reason or re-announce it. */
+  if v_already then
+    return query select v_run, v_account, v_label, true;
+    return;
+  end if;
+
+  update public.workflow_run_steps
+     set not_served_at = public.raptor_now(), not_served_reason = p_reason, not_served_by = p_by
+   where id = p_step;
+
+  /*
+   * AND THE RUN MAY BE ISSUED AGAIN. This is the whole purpose of the marking: the once-per-
+   * account-and-version rule exists because two runs of a statutory sequence are two clocks on
+   * one debt, and that reasoning assumes the first clock was valid. A notice that never reached
+   * the debtor never started a good clock, so a fresh sequence is one clock, not two -- the same
+   * argument the corrected-amount dispute already uses.
+   */
+  update public.workflow_runs set reissue_allowed = true where id = v_run;
+
+  return query select v_run, v_account, v_label, false;
+end $$;

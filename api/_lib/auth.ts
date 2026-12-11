@@ -15,7 +15,29 @@ export async function requireCaller(req: VercelRequest, admin: SupabaseClient): 
   const token = authHeader.slice('Bearer '.length)
   const { data, error } = await admin.auth.getUser(token)
   if (error || !data.user) return null
+  /* A DEACTIVATED PERSON'S TOKEN OUTLIVES THEM (Raptor H22, the security audit). Deactivating bans
+     the login, which stops the next sign-in and the next refresh -- but the access token already
+     in their browser is good for up to an hour, and these routes act as the service role, where
+     no policy is looking. So the profile is asked, here, once, for all of them. Only a row that
+     SAYS Inactive refuses: a lookup that failed is not evidence against anybody. */
+  const { data: profile } = await admin.from('profiles').select('status').eq('id', data.user.id).maybeSingle()
+  if (profile?.status === 'Inactive') return null
   return data.user
+}
+
+/*
+ * WHO WORKS ACCOUNTS (Raptor H22, the security audit). The database's may_assist_account, said
+ * again for the routes that act as the service role and so are not asked by any policy: the
+ * collections side, on any desk -- Stephan: "anybody can change anything on any account ... you
+ * should just be on the record" -- and not sales, who read the book and write nothing on it.
+ * check-account-server-routes holds this list against the function's.
+ */
+export const ACCOUNT_ROLES = ['Administrator', 'Call Centre Manager', 'Pre-legal Team Leader',
+  'Pre-legal Agent', 'Liaison', 'Liaison Manager']
+
+export async function worksAccounts(admin: SupabaseClient, userId: string): Promise<boolean> {
+  const { data } = await admin.from('profiles').select('role, status').eq('id', userId).maybeSingle()
+  return !!data && data.status !== 'Inactive' && ACCOUNT_ROLES.includes(data.role as string)
 }
 
 /*

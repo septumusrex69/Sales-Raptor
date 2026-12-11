@@ -20,6 +20,29 @@ import type { SupabaseClient } from '@supabase/supabase-js'
  */
 const QUIET_HOURS = 6
 
+/*
+ * AN HOURLY CEILING (Raptor H22, the security audit). The route is open to signed-out callers so
+ * that a broken login page can report itself, and the fingerprint only merges the SAME error --
+ * a stranger sending a different message each time got a new row and a new email every time, for
+ * as long as they liked. Two limits, both counted over the last hour:
+ *   - no more than MAX_ALERTS_PER_HOUR emails, whoever caused them. A real outage is one or two
+ *     distinct errors; the eleventh distinct one in an hour is not news the first ten were not.
+ *   - no more than MAX_STRANGER_ROWS_PER_HOUR new rows from callers who are not signed in.
+ *     A signed-in person's error is always stored: it has a name on it and that is the audit.
+ * Past the ceiling it still goes to the function log, so nothing is lost -- it is only not
+ * allowed to fill a table or an inbox.
+ */
+export const MAX_ALERTS_PER_HOUR = 10
+export const MAX_STRANGER_ROWS_PER_HOUR = 60
+
+export function errorCeiling(lastHour: { user_id: string | null }[], signedIn: boolean): { store: boolean; email: boolean } {
+  const strangers = lastHour.filter((r) => !r.user_id).length
+  return {
+    store: signedIn || strangers < MAX_STRANGER_ROWS_PER_HOUR,
+    email: lastHour.length < MAX_ALERTS_PER_HOUR,
+  }
+}
+
 export interface ErrorReport {
   message: string
   stack?: string
@@ -47,6 +70,7 @@ export function fingerprint(r: Pick<ErrorReport, 'message' | 'stack' | 'source'>
 export async function recordError(admin: SupabaseClient | null, r: ErrorReport): Promise<{ emailed: boolean }> {
   const fp = fingerprint(r)
   let isNew = true
+  let mayEmail = true
 
   if (admin) {
     const since = new Date(Date.now() - QUIET_HOURS * 3_600_000).toISOString()
@@ -65,6 +89,17 @@ export async function recordError(admin: SupabaseClient | null, r: ErrorReport):
         .update({ occurrences: (recent.occurrences ?? 1) + 1, last_seen_at: new Date().toISOString(), last_url: r.url ?? null })
         .eq('id', recent.id)
     } else {
+      const { data: lastHour } = await admin
+        .from('error_reports')
+        .select('user_id')
+        .gte('first_seen_at', new Date(Date.now() - 3_600_000).toISOString())
+        .limit(1000)
+      const ceiling = errorCeiling((lastHour ?? []) as { user_id: string | null }[], Boolean(r.userId))
+      mayEmail = ceiling.email
+      if (!ceiling.store) {
+        console.error(`[raptor-error ${fp}] not stored: over the hourly ceiling for signed-out reports`)
+        return { emailed: false }
+      }
       const { error } = await admin.from('error_reports').insert({
         fingerprint: fp,
         message: r.message,
@@ -86,7 +121,7 @@ export async function recordError(admin: SupabaseClient | null, r: ErrorReport):
   // Always in the Vercel function log too, which is where a missing table or key gets noticed.
   console.error(`[raptor-error ${fp}] ${r.source}: ${r.message}${r.url ? ` @ ${r.url}` : ''}`)
 
-  if (!isNew) return { emailed: false }
+  if (!isNew || !mayEmail) return { emailed: false }
   return { emailed: await sendAlert(r, fp) }
 }
 

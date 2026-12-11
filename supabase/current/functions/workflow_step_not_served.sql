@@ -22,6 +22,19 @@ begin
     raise exception 'That step is not there.' using errcode = 'no_data_found';
   end if;
 
+  /* WHO IS ASKING (Raptor H22, the security audit). This runs as its owner, so without this any
+     login -- a sales rep, a Read Only -- could mark a served section 129 as never delivered and
+     unlock a second statutory sequence on the debt. The server (the bounce sweep) is the service
+     role and passes; a person must be somebody who works accounts, and is recorded as THEMSELVES
+     whatever p_by the browser sent. */
+  if coalesce(current_setting('role', true), '') <> 'service_role' then
+    if auth.uid() is null or not public.may_assist_account(v_account) then
+      raise exception 'Only somebody who works accounts can mark a notice as never delivered.'
+        using errcode = '42501';
+    end if;
+    p_by := auth.uid();
+  end if;
+
   /* ONLY A NOTICE THAT ACTUALLY WENT OUT. A step that is pending or held has not been served on
      anybody, so there is nothing to say was never served -- and marking one would unlock a
      re-issue of a sequence that has not run. */

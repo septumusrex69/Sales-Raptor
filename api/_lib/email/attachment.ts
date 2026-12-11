@@ -1,6 +1,6 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node'
 import { credentialsKeyProblem } from '../crypto.js'
-import { adminClient, requireCaller } from '../auth.js'
+import { adminClient, requireCaller, worksAccounts } from '../auth.js'
 import { fetchAttachment, fetchMessageBody } from '../emailSync.js'
 import { attachmentLeaf } from '../mime.js'
 import { findLinkedDetails } from '../../../src/lib/signature.js'
@@ -132,6 +132,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       .maybeSingle()
     if (!mail) {
       res.status(404).json({ error: 'That email is no longer on the account.' })
+      return
+    }
+    /* AN ACCOUNT'S MAIL IS OPENED BY THE PEOPLE WHO WORK ACCOUNTS (Raptor H22, the security audit).
+       This reaches into a colleague's mailbox with the service role, so no policy is asked; and
+       the account's stored documents are already closed to sales (account_documents_not_sales).
+       A debtor's ID copy attached to an email is the same paper by another door. */
+    if (!(await worksAccounts(admin, caller.id))) {
+      res.status(403).json({ error: 'Attachments on an account are opened by the collections side.' })
       return
     }
     if (!mail.received_by) {

@@ -751,6 +751,12 @@ import and not on the add-client form.
 - **Not done:** the fee AMOUNT is not held to Annexure B in the database (the tariff is in `annexureB.ts`); the proper
   fix is raising fees on the server. Three odd staging logins are for Stephan to deactivate on the People screen (the
   database refuses a status change from anybody but a signed-in Administrator). The alarms and the pen test.
+- **Second round (same day), on staging's database and this branch:** nobody sets their own grade, book ceiling or
+  diary numbers (`protect_profile_privileged_fields`); `workflow_step_not_served` asks who is calling and records them
+  as themselves; `requireCaller` refuses an Inactive profile, so a deactivated person's old token dies on every server
+  route; error reports have an hourly ceiling; the ticket-off-an-email route and attachments on an account's mail ask
+  for somebody who works accounts (`worksAccounts`, same roles as `may_assist_account`). Checks: `check-audit-guards`,
+  `check-account-server-routes`, `check-error-alert`.
 - None of the new database rules was clicked through in a browser; each was probed on staging in a rolled-back run.
 
 ## START HERE (S24) -- what is open (Raptor · Handover 22, 30 Nov)

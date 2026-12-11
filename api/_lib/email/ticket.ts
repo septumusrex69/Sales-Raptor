@@ -1,7 +1,7 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node'
 import { randomUUID } from 'node:crypto'
 import { credentialsKeyProblem } from '../crypto.js'
-import { adminClient, requireCaller } from '../auth.js'
+import { adminClient, requireCaller, worksAccounts } from '../auth.js'
 import { fetchAttachment } from '../emailSync.js'
 import { attachmentLeaf } from '../mime.js'
 import { stageForAssignee, type DisputeStage } from '../../../src/lib/disputeCategories.js'
@@ -83,6 +83,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const caller = await requireCaller(req, admin)
   if (!caller) {
     res.status(401).json({ error: 'Invalid or expired session.' })
+    return
+  }
+  /* A TICKET IS RAISED BY SOMEBODY WHO WORKS ACCOUNTS (Raptor H22, the security audit). A dispute
+     stops the collection sequences and can raise an item 4 charge, and everything below is written
+     as the service role -- so the table's own rule (may_assist_account) is never asked. Asked here. */
+  if (!(await worksAccounts(admin, caller.id))) {
+    res.status(403).json({ error: 'A dispute or request is raised by the collections side.' })
     return
   }
 
