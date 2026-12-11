@@ -481,6 +481,27 @@ import and not on the add-client form.
 - Stephan also asked (again) to stop being prompted for every SQL query. Adding `mcp__Supabase__execute_sql` to
   `.claude/settings.json` was refused to the session by the permission system; it has to be his own change.
 
+## 11 Dec -- security audit, first fixes (Raptor · Handover 22, branch `claude/blissful-brahmagupta-e2orym`)
+
+- Stephan asked for an audit, then fixes, then a pen test, then alarms. **The findings list is deliberately NOT in this
+  repository** (it is public); it is in the session with Stephan. Ask him for it rather than re-deriving it here.
+- **Fixed and on the preview branch:** the mail filter (a bare `<` no longer rejoins into a tag), the portal code try
+  counter (atomic, both portals), exact address match on the client portal, the SMS webhook key no longer stored.
+- **Fixed on staging's database and this branch, NOT yet on preview or production** (Stephan sees each first):
+  signing requests are their sender's (`signing_request_stamp`, three policies, old 5-argument `signing_sign` revoked);
+  mandates (`signing_mandate_rules`: any of sales or a liaison sends, only an Administrator re-mandates a signed client
+  -- Stephan: "if one rep is not here, another rep should be able to assist"); `may_work_account` /
+  `may_write_account` and the fee guard `account_fee_raised_by_a_login`; restrictive write policies on ten account
+  record tables; the sales team cannot read the `account-documents` bucket; `api/_lib/sms/send.ts` asks who and to whom.
+- **Supabase setting changed on BOTH projects (Stephan's word):** public sign-up is off. Invites are unaffected.
+- **Snapshot caveat:** staging carries two money functions changed by another session (`payment_cycle_day`,
+  `refresh_payover_runs`) and `set_workflows_paused`, none mirrored on this branch. `snapshot.sh` picks them up; this
+  session kept only its own functions in `supabase/current/`. Whoever merges that other branch re-runs the snapshot.
+- **Not done:** the fee AMOUNT is not held to Annexure B in the database (the tariff is in `annexureB.ts`); the proper
+  fix is raising fees on the server. Three odd staging logins are for Stephan to deactivate on the People screen (the
+  database refuses a status change from anybody but a signed-in Administrator). The alarms and the pen test.
+- None of the new database rules was clicked through in a browser; each was probed on staging in a rolled-back run.
+
 ## START HERE (S24) -- what is open (Raptor · Handover 22, 30 Nov)
 
 1. **PRODUCTION IS REBUILT AND THE CODE IS ON `Main` (30 Nov - 1 Dec, on Stephan's "go ahead with the production
