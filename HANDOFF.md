@@ -741,7 +741,8 @@ import and not on the add-client form.
   should just be on the record who made the specific changes", and "phone number changed from 083 to this number".
   All ten account-record tables ask only for the collections side, and `record_account_change` writes every insert,
   update and delete on them to `account_record_changes` (who, when, each field before and after; no write policy, no
-  foreign key). **Nothing in the app SHOWS it yet** -- the account timeline line is the next piece. Sales and Read Only
+  foreign key). **It is on the account's timeline** (`recordChangeWords.ts`, `accountRecordChanges.ts`, check-record-change-words):
+  "Mobile number changed from ... to ...", who and when. Sales and Read Only
   still write none of the ten; that was not what Stephan was asked about, so confirm with him before opening it.
 - **Supabase setting changed on BOTH projects (Stephan's word):** public sign-up is off. Invites are unaffected.
 - **Snapshot caveat:** staging carries two money functions changed by another session (`payment_cycle_day`,

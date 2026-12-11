@@ -23,6 +23,8 @@ import { firmDay } from './dateLabels.ts'
 import { describeArrangement } from './arrangements.ts'
 import { PROMISE_ENDED, promiseCancelWords } from './promiseRules.ts'
 
+import type { RecordChangeLine } from './recordChangeWords.ts'
+
 export type TimelineKind = 'action' | 'payment' | 'note' | 'promise' | 'query' | 'main_comment' | 'status'
 
 /**
@@ -183,8 +185,15 @@ export function buildTimeline(
    */
   contacts: AccountContact[] = [],
   statusChanges: StatusChange[] = [],
+  recordChanges: RecordChangeLine[] = [],
 ): TimelineEntry[] {
   const entries: TimelineEntry[] = []
+
+  /* Who changed what on the account's records, before and after (Stephan, 11 Dec) -- see
+     recordChangeWords.ts. Drawn as a status line: it is a fact about the account, not an action on the debtor. */
+  for (const c of recordChanges) {
+    entries.push({ id: c.id, kind: 'status', date: dayOf(c.at), at: c.at, title: c.title, detail: c.detail, by: c.by, automated: false })
+  }
 
   for (const c of statusChanges) {
     const title = c.toBook === 'closed'

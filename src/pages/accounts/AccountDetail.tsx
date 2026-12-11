@@ -47,6 +47,8 @@ import { settlementDefaultMessage } from '../../lib/settlement'
 import { letterPdfBytes } from '../../lib/letterAttachment.ts'
 import { letterFilename, toBase64 } from '../../lib/letterPdf.ts'
 import { fetchStatusChanges } from '../../lib/accountEndingApi'
+import { fetchRecordChanges } from '../../lib/accountRecordChanges'
+import type { RecordChangeLine } from '../../lib/recordChangeWords'
 import type { StatusChange } from '../../lib/accountTimeline'
 import { ENDING_LABEL, ENDING_SHORT } from '../../lib/accountEnding'
 import { DebtorProposalCard } from '../../components/accounts/DebtorProposalCard'
@@ -749,13 +751,22 @@ function AccountPage() {
     void fetchStatusChanges(account.id).then((c) => { if (live) setStatusChanges(c) }).catch(() => {})
     return () => { live = false }
   }, [account?.id, account?.endedAs, account?.holdReason])
+  /* Who changed what on this account's records (Stephan, 11 Dec). Re-read with the workspace, which is
+     what reloads after a contact, a promise or a judgment is saved. */
+  const [recordChanges, setRecordChanges] = useState<RecordChangeLine[]>([])
+  useEffect(() => {
+    if (!account?.id) return
+    let live = true
+    void fetchRecordChanges(account.id).then((c) => { if (live) setRecordChanges(c) }).catch(() => {})
+    return () => { live = false }
+  }, [account?.id, workspace])
   const timeline = useMemo(
     () => buildTimeline(ledgers, workspace?.notes ?? [], workspace?.promises ?? [], account && {
       handoverDate: account.handoverDate,
       defaultDate: account.defaultDate,
       importedAt: account.createdAt,
-    }, workspace?.contacts ?? [], statusChanges),
-    [ledgers, workspace, account, statusChanges],
+    }, workspace?.contacts ?? [], statusChanges, recordChanges),
+    [ledgers, workspace, account, statusChanges, recordChanges],
   )
 
   const ceiling = useMemo(() => {
