@@ -1004,6 +1004,11 @@
    "md5": "f707f917e1092f9b8aa59402577b72c9"
   },
   {
+   "name": "may_write_account",
+   "args": "p_account uuid",
+   "md5": "fbb0465654e27528017f0573b8a2a5e3"
+  },
+  {
    "name": "money_position",
    "args": "p_account uuid",
    "md5": "3b593e7ca33c020b2dcf8b2195f352eb"

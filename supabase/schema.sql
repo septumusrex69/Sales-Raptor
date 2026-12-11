@@ -71241,3 +71241,60 @@ $$;
 drop trigger if exists account_fee_raised_by_a_login on public.account_fees;
 create trigger account_fee_raised_by_a_login before insert on public.account_fees
   for each row execute function public.account_fee_raised_by_a_login();
+
+-- ============================================================================================
+-- Raptor H22 (11 Dec audit) -- AN ACCOUNT'S RECORDS ARE WRITTEN BY SOMEBODY WHO MAY WORK IT.
+--
+-- Authorised contacts, judgments, directors, traces, contacts, promises, disputes and documents were
+-- writable by every login -- a sales rep could add themselves as an authorised contact with proof on
+-- file, rewrite a judgment, or stop a statutory sequence on any debtor with a promise or a dispute.
+-- Stephan, asked who may change them: "As suggested" -- collections roles only, never sales, on their
+-- own desk or team. The existing policies stay as they are; these are RESTRICTIVE policies on top, so
+-- a write must pass both. Reading is not narrowed here. The server and the database's own functions
+-- are not subject to row level security and are untouched.
+--
+-- may_write_account = may work it (see may_work_account), OR may load that client's accounts -- the
+-- import writes contacts and promises for accounts that are on nobody's desk yet.
+-- ============================================================================================
+create or replace function public.may_write_account(p_account uuid)
+returns boolean language sql stable security definer set search_path to 'public' as $$
+  select public.may_work_account(p_account)
+      or public.may_load_accounts((select a.company_id from public.debtor_accounts a where a.id = p_account));
+$$;
+revoke execute on function public.may_write_account(uuid) from public, anon;
+grant execute on function public.may_write_account(uuid) to authenticated, service_role;
+
+do $do$
+declare
+  t record;
+begin
+  for t in
+    select * from (values
+      ('account_authorised_contacts', 'public.may_write_account(account_id)'),
+      ('account_judgments',           'public.may_write_account(account_id)'),
+      ('account_directors',           'public.may_write_account(account_id)'),
+      ('account_traces',              'public.may_write_account(account_id)'),
+      ('account_trace_items',         'public.may_write_account(account_id)'),
+      ('account_contacts',            'public.may_write_account(account_id)'),
+      ('promises_to_pay',             'public.may_write_account(account_id)'),
+      ('account_queries',             'public.may_write_account(account_id)'),
+      ('account_documents',           'public.may_write_account(account_id)'),
+      ('account_director_companies',  'public.may_write_account((select d.account_id from public.account_directors d where d.id = director_id))')
+    ) as v(tbl, rule)
+  loop
+    execute format('drop policy if exists %I on public.%I', t.tbl || '_worker_insert', t.tbl);
+    execute format('drop policy if exists %I on public.%I', t.tbl || '_worker_update', t.tbl);
+    execute format('drop policy if exists %I on public.%I', t.tbl || '_worker_delete', t.tbl);
+    execute format('create policy %I on public.%I as restrictive for insert to authenticated with check (%s)', t.tbl || '_worker_insert', t.tbl, t.rule);
+    execute format('create policy %I on public.%I as restrictive for update to authenticated using (%s) with check (%s)', t.tbl || '_worker_update', t.tbl, t.rule, t.rule);
+    execute format('create policy %I on public.%I as restrictive for delete to authenticated using (%s)', t.tbl || '_worker_delete', t.tbl, t.rule);
+  end loop;
+end
+$do$;
+
+-- A debtor's documents are not the sales team's to open. (Client documents are a different bucket.)
+drop policy if exists account_documents_not_sales on storage.objects;
+create policy account_documents_not_sales on storage.objects as restrictive for select to authenticated using (
+  bucket_id <> 'account-documents'
+  or coalesce(public.current_user_role(), 'Sales Representative') not in ('Sales Representative', 'Sales Manager')
+);
