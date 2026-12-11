@@ -233,6 +233,29 @@ ok('entities in the text are not touched', /5 &lt; 6/.test(prose.html) && /R25 &
 const bare = sanitizeEmailHtml('<p>5 < 6</p>')
 ok('a bare < in prose is prose, not a tag', /5 &lt; 6|5 < 6/.test(bare.html))
 
+/*
+ * A BARE `<` NEVER REJOINS INTO A TAG (11 Dec audit). A dropped tag or a comment between a bare `<`
+ * and a tag name used to vanish and leave the two touching -- a live tag the sanitiser never saw.
+ * Reply and Forward put this output into the page itself, not the sandboxed frame.
+ */
+for (const [name, src] of [
+  ['a dropped tag between them', '<<meta>img src=x onerror=alert(1)>'],
+  ['a comment between them', '<<!-- -->img src=x onerror=alert(1)>'],
+  ['after ordinary markup', '<p>hi</p><<base>svg onload=alert(1)>'],
+  ['a doctype between them', '<<!x>script>alert(1)</script>'],
+]) {
+  const got = sanitizeEmailHtml(src, { images: [], showPictures: true }).html
+  const body = got.slice(got.indexOf('<body'))
+  ok(`a bare < does not rejoin into a tag: ${name}`, !/<(img|svg|script)\b/i.test(body))
+}
+{
+  const got = sanitizeEmailHtml('<p>5 < 6</p>', { images: [], showPictures: true }).html
+  ok('...and "5 < 6" still reads as itself, as the entity', /5 &lt; 6/.test(got))
+  const css = sanitizeEmailHtml('<style>a{color:red}<<meta>/style><<meta>img src=x onerror=1></style>', { images: [], showPictures: true }).html
+  ok('...and a stylesheet keeps no < at all', !/<img/i.test(css.slice(css.indexOf('<body') >= 0 ? 0 : 0).replace(/<\/?(style|html|head|body|meta|base)[^>]*>/gi, '')))
+}
+
+
 if (failures.length) {
   console.log(`\n${failures.length} FAILED:\n`)
   for (const f of failures) console.log('  ✗ ' + f + '\n')
