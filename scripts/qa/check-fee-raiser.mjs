@@ -25,7 +25,7 @@ ok('...an agent: own desk, own team, or unallocated', /a\.assigned_to is null or
 ok('...an Inactive profile is nobody', /me\.status is distinct from 'Inactive'/.test(may))
 ok('the fee guard exists', fee.length > 0)
 ok('...it stamps the raiser itself', /new\.created_by := auth\.uid\(\)/.test(fee))
-ok('...it asks may_work_account', /if not public\.may_work_account\(new\.account_id\)/.test(fee))
+ok('...it asks that the raiser is on the collections side (any desk: the fee follows the work)', /if not public\.may_assist_account\(new\.account_id\)/.test(fee))
 ok('...an import needs a loader', /new\.source = 'swordfish'/.test(fee) && /may_load_accounts/.test(fee))
 ok('...and no fee is negative', /amount_excl_vat, 0\) < 0/.test(fee))
 const trig = schema.lastIndexOf('create trigger account_fee_raised_by_a_login before insert on public.account_fees')

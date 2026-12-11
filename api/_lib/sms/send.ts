@@ -70,40 +70,27 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
    * WHO MAY SEND, AND TO WHOM (11 Dec audit). This route asked only for a login: a Read Only login could
    * send any words to any number from the firm's account, at the firm's cost, filed on anybody's debtor.
    * Stephan, asked who may send: "As suggested". So: an Inactive or Read Only login sends nothing; on a
-   * debtor's ACCOUNT the sender must be somebody who may work it -- the database's may_work_account rule,
-   * written out here because the server has no auth.uid() to ask it with -- and the number must be one of
-   * that account's own contacts. A lead, deal, client or contact stays the sales side's, as it was.
+   * debtor's ACCOUNT the sender must be on the collections side (see below). A lead, deal, client or contact stays
+   * the sales side's, as it was.
    */
-  const { data: sender } = await admin.from('profiles').select('role, status, team_id').eq('id', caller.id)
-    .maybeSingle<{ role: string; status: string | null; team_id: string | null }>()
+  const { data: sender } = await admin.from('profiles').select('role, status').eq('id', caller.id)
+    .maybeSingle<{ role: string; status: string | null }>()
   if (!sender || sender.status === 'Inactive' || sender.role === 'Read Only') {
     res.status(403).json({ error: 'Your login cannot send an SMS.' })
     return
   }
   if (accountId) {
-    const { data: account } = await admin.from('debtor_accounts').select('assigned_to').eq('id', accountId)
-      .maybeSingle<{ assigned_to: string | null }>()
+    /* The collections side, on any account and to any number. Stephan, shown a narrower rule (own desk or
+       team, and only a number already on the account): a collector outside the team assisting is "100%
+       acceptable", and "you would be able to send an SMS to a number that's not even on the account" -- a
+       debtor gives a new number on the call. What stays out is the sales side and Read Only. */
+    const collections = ['Administrator', 'Call Centre Manager', 'Pre-legal Team Leader', 'Pre-legal Agent', 'Liaison', 'Liaison Manager']
+    if (!collections.includes(sender.role)) {
+      res.status(403).json({ error: 'An SMS on a debtor\u2019s account is sent by the collections side.' })
+      return
+    }
+    const { data: account } = await admin.from('debtor_accounts').select('id').eq('id', accountId).maybeSingle<{ id: string }>()
     if (!account) { res.status(404).json({ error: 'That account does not exist.' }); return }
-    let mayWork = ['Administrator', 'Call Centre Manager', 'Pre-legal Team Leader', 'Liaison', 'Liaison Manager'].includes(sender.role)
-    if (!mayWork && sender.role === 'Pre-legal Agent') {
-      mayWork = !account.assigned_to || account.assigned_to === caller.id
-      if (!mayWork && sender.team_id) {
-        const { data: holder } = await admin.from('profiles').select('team_id').eq('id', account.assigned_to as string)
-          .maybeSingle<{ team_id: string | null }>()
-        mayWork = holder?.team_id === sender.team_id
-      }
-    }
-    if (!mayWork) {
-      res.status(403).json({ error: 'This account is not on your desk or your team\u2019s, so you cannot send an SMS on it.' })
-      return
-    }
-    const { data: numbers } = await admin.from('account_contacts').select('value')
-      .eq('account_id', accountId).in('kind', ['mobile', 'phone', 'work']).is('retired_at', null)
-    const onAccount = (numbers ?? []).some((n) => toMsisdn(String(n.value ?? '')) === msisdn)
-    if (!onAccount) {
-      res.status(400).json({ error: 'That number is not one of this account\u2019s contacts. Add it to the account first, then send.' })
-      return
-    }
   }
 
   const { data: profile } = await admin.from('profiles').select('name').eq('id', caller.id).maybeSingle<{ name: string }>()

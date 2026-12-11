@@ -21,8 +21,8 @@ begin
   if new.source is distinct from 'raptor' and new.source is distinct from 'workflow' then
     raise exception 'A fee raised from a login is Raptor''s own; it cannot be filed as %.', coalesce(new.source, 'nothing') using errcode = '42501';
   end if;
-  if not public.may_work_account(new.account_id) then
-    raise exception 'A fee is raised by somebody who may work the account: its own desk or team, a team leader, a liaison or an Administrator.' using errcode = '42501';
+  if not public.may_assist_account(new.account_id) then
+    raise exception 'A fee is raised by the collections side: a collector, a team leader, a liaison or an Administrator.' using errcode = '42501';
   end if;
   if coalesce(new.amount_excl_vat, 0) < 0 or coalesce(new.vat_amount, 0) < 0 then
     raise exception 'A fee is never negative. A fee is taken back with a credit note, by an Administrator.' using errcode = '42501';

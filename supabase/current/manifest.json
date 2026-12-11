@@ -31,7 +31,7 @@
   {
    "name": "account_fee_raised_by_a_login",
    "args": "",
-   "md5": "6c8c24ff173c488200e7fffad69210cb"
+   "md5": "0dfbea100044d6d3e5329d7f046fa18d"
   },
   {
    "name": "account_ledger",
@@ -972,6 +972,11 @@
    "name": "may_approve_payment",
    "args": "",
    "md5": "80cb6aebead5de14a6cb1b1f3fea8b5f"
+  },
+  {
+   "name": "may_assist_account",
+   "args": "p_account uuid",
+   "md5": "7c59553436247b76e2d6e0c3f80378d0"
   },
   {
    "name": "may_close_account",

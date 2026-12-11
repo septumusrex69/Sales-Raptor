@@ -493,6 +493,10 @@ import and not on the add-client form.
   -- Stephan: "if one rep is not here, another rep should be able to assist"); `may_work_account` /
   `may_write_account` and the fee guard `account_fee_raised_by_a_login`; restrictive write policies on ten account
   record tables; the sales team cannot read the `account-documents` bucket; `api/_lib/sms/send.ts` asks who and to whom.
+- **Loosened the same day, on Stephan's word:** a collector may ASSIST on any account -- promises, disputes, contacts
+  and the fee the action raises ask `may_assist_account` (collections side, any desk): "That's 100% acceptable." And an
+  account SMS goes to ANY number: "you would be able to send an SMS to a number that's not even on the account." Do not
+  narrow either back. Judgments, authorised contacts, directors, traces and documents stay with the desk and its team.
 - **Supabase setting changed on BOTH projects (Stephan's word):** public sign-up is off. Invites are unaffected.
 - **Snapshot caveat:** staging carries two money functions changed by another session (`payment_cycle_day`,
   `refresh_payover_runs`) and `set_workflows_paused`, none mirrored on this branch. `snapshot.sh` picks them up; this

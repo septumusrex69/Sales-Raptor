@@ -71298,3 +71298,65 @@ create policy account_documents_not_sales on storage.objects as restrictive for 
   bucket_id <> 'account-documents'
   or coalesce(public.current_user_role(), 'Sales Representative') not in ('Sales Representative', 'Sales Manager')
 );
+
+-- ============================================================================================
+-- Raptor H22 (11 Dec) -- A COLLECTOR MAY ASSIST ON ANY ACCOUNT: A PROMISE, A DISPUTE, A CONTACT.
+--
+-- The rule above held every write to the desk or its team. Stephan, shown it: "A collector would be
+-- able to write a promise, a dispute, or a note if it is outside their own team. That's 100%
+-- acceptable." A debtor phones whoever answers. So these three, and the FEE the action raises (a
+-- dispute is item 3, a consultation item 2 -- refusing the fee would refuse the work), ask only that
+-- the person is on the collections side at all. Sales and Read Only still write nothing. Judgments,
+-- authorised contacts, directors, traces and documents stay with the desk and its team.
+-- ============================================================================================
+create or replace function public.may_assist_account(p_account uuid)
+returns boolean language sql stable security definer set search_path to 'public' as $$
+  select exists (
+    select 1 from public.profiles me
+    where me.id = auth.uid() and me.status is distinct from 'Inactive'
+      and me.role in ('Administrator', 'Call Centre Manager', 'Pre-legal Team Leader', 'Pre-legal Agent', 'Liaison', 'Liaison Manager'))
+    and exists (select 1 from public.debtor_accounts a where a.id = p_account);
+$$;
+revoke execute on function public.may_assist_account(uuid) from public, anon;
+grant execute on function public.may_assist_account(uuid) to authenticated, service_role;
+
+do $do$
+declare
+  t text;
+  rule text := 'public.may_assist_account(account_id) or public.may_write_account(account_id)';
+begin
+  foreach t in array array['promises_to_pay', 'account_queries', 'account_contacts'] loop
+    execute format('drop policy if exists %I on public.%I', t || '_worker_insert', t);
+    execute format('drop policy if exists %I on public.%I', t || '_worker_update', t);
+    execute format('drop policy if exists %I on public.%I', t || '_worker_delete', t);
+    execute format('create policy %I on public.%I as restrictive for insert to authenticated with check (%s)', t || '_assist_insert', t, rule);
+    execute format('create policy %I on public.%I as restrictive for update to authenticated using (%s) with check (%s)', t || '_assist_update', t, rule, rule);
+    execute format('create policy %I on public.%I as restrictive for delete to authenticated using (%s)', t || '_assist_delete', t, rule);
+  end loop;
+end
+$do$;
+
+create or replace function public.account_fee_raised_by_a_login()
+returns trigger language plpgsql security invoker set search_path to 'public' as $$
+begin
+  if auth.uid() is null then return new; end if;
+  new.created_by := auth.uid();
+  if new.credits_fee_id is not null or new.source = 'credit_note' then return new; end if;
+  if new.source = 'swordfish' then
+    if not public.may_load_accounts((select a.company_id from public.debtor_accounts a where a.id = new.account_id)) then
+      raise exception 'Only somebody who may load this client''s accounts imports its fees.' using errcode = '42501';
+    end if;
+    return new;
+  end if;
+  if new.source is distinct from 'raptor' and new.source is distinct from 'workflow' then
+    raise exception 'A fee raised from a login is Raptor''s own; it cannot be filed as %.', coalesce(new.source, 'nothing') using errcode = '42501';
+  end if;
+  if not public.may_assist_account(new.account_id) then
+    raise exception 'A fee is raised by the collections side: a collector, a team leader, a liaison or an Administrator.' using errcode = '42501';
+  end if;
+  if coalesce(new.amount_excl_vat, 0) < 0 or coalesce(new.vat_amount, 0) < 0 then
+    raise exception 'A fee is never negative. A fee is taken back with a credit note, by an Administrator.' using errcode = '42501';
+  end if;
+  return new;
+end;
+$$;
