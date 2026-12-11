@@ -71360,3 +71360,92 @@ begin
   return new;
 end;
 $$;
+
+-- ============================================================================================
+-- Raptor H22 (11 Dec) -- NO DESK RULE ON AN ACCOUNT'S RECORDS; A RECORD OF WHO CHANGED WHAT INSTEAD.
+--
+-- Stephan, shown the five kinds of record still held to the desk and its team: "anybody can change
+-- anything on any account ... you should just be on the record who made the specific changes, because
+-- it rarely happens, but ... it should be able to be done", and "if a phone number is changed ... you
+-- can say, okay, phone number changed from 083 to this number." So all ten tables now ask only for the
+-- collections side (may_assist_account), and every insert, update and delete on them is written to
+-- account_record_changes: who, when, which record, and each field's value before and after.
+--
+-- The record has no write policy and no grant: only the trigger writes it, as the table's owner, so
+-- the person whose change it records cannot edit or remove it. It has NO foreign key to the account on
+-- purpose -- a record of a deletion has to outlive the thing deleted. Sales and Read Only still write
+-- none of the ten tables.
+-- ============================================================================================
+create table if not exists public.account_record_changes (
+  id bigint generated always as identity primary key,
+  at timestamptz not null default now(),
+  by_user uuid,
+  account_id uuid,
+  table_name text not null,
+  row_id uuid,
+  op text not null check (op in ('insert', 'update', 'delete')),
+  changed jsonb not null
+);
+create index if not exists account_record_changes_account on public.account_record_changes (account_id, at desc);
+alter table public.account_record_changes enable row level security;
+revoke all on public.account_record_changes from anon, authenticated;
+grant select on public.account_record_changes to authenticated;
+drop policy if exists account_record_changes_read on public.account_record_changes;
+create policy account_record_changes_read on public.account_record_changes for select to authenticated
+  using (public.may_assist_account(account_id) or public.current_user_role() = 'Administrator');
+
+create or replace function public.record_account_change()
+returns trigger language plpgsql security definer set search_path to 'public' as $$
+declare
+  v_old jsonb := case when tg_op in ('UPDATE', 'DELETE') then to_jsonb(old) end;
+  v_new jsonb := case when tg_op in ('UPDATE', 'INSERT') then to_jsonb(new) end;
+  v_row jsonb := coalesce(v_new, v_old);
+  v_account uuid;
+  v_changed jsonb;
+begin
+  if tg_table_name = 'account_director_companies' then
+    select d.account_id into v_account from public.account_directors d where d.id = (v_row ->> 'director_id')::uuid;
+  else
+    v_account := (v_row ->> 'account_id')::uuid;
+  end if;
+  if tg_op = 'UPDATE' then
+    select jsonb_object_agg(n.key, jsonb_build_object('from', v_old -> n.key, 'to', n.value)) into v_changed
+      from jsonb_each(v_new) n
+     where n.value is distinct from (v_old -> n.key) and n.key not in ('updated_at');
+    if v_changed is null then return null; end if;
+  else
+    v_changed := jsonb_strip_nulls(v_row);
+  end if;
+  insert into public.account_record_changes (by_user, account_id, table_name, row_id, op, changed)
+  values (auth.uid(), v_account, tg_table_name, (v_row ->> 'id')::uuid, lower(tg_op), v_changed);
+  return null;
+end;
+$$;
+revoke execute on function public.record_account_change() from public, anon, authenticated;
+
+do $do$
+declare
+  t text;
+  rule text;
+begin
+  foreach t in array array['account_authorised_contacts', 'account_judgments', 'account_directors', 'account_traces',
+      'account_trace_items', 'account_documents', 'account_director_companies',
+      'promises_to_pay', 'account_queries', 'account_contacts'] loop
+    execute format('drop trigger if exists record_account_change on public.%I', t);
+    execute format('create trigger record_account_change after insert or update or delete on public.%I for each row execute function public.record_account_change()', t);
+    if t in ('promises_to_pay', 'account_queries', 'account_contacts') then continue; end if;
+    rule := case when t = 'account_director_companies'
+      then 'public.may_assist_account((select d.account_id from public.account_directors d where d.id = director_id)) or public.may_write_account((select d.account_id from public.account_directors d where d.id = director_id))'
+      else 'public.may_assist_account(account_id) or public.may_write_account(account_id)' end;
+    execute format('drop policy if exists %I on public.%I', t || '_worker_insert', t);
+    execute format('drop policy if exists %I on public.%I', t || '_worker_update', t);
+    execute format('drop policy if exists %I on public.%I', t || '_worker_delete', t);
+    execute format('drop policy if exists %I on public.%I', t || '_assist_insert', t);
+    execute format('drop policy if exists %I on public.%I', t || '_assist_update', t);
+    execute format('drop policy if exists %I on public.%I', t || '_assist_delete', t);
+    execute format('create policy %I on public.%I as restrictive for insert to authenticated with check (%s)', t || '_assist_insert', t, rule);
+    execute format('create policy %I on public.%I as restrictive for update to authenticated using (%s) with check (%s)', t || '_assist_update', t, rule, rule);
+    execute format('create policy %I on public.%I as restrictive for delete to authenticated using (%s)', t || '_assist_delete', t, rule);
+  end loop;
+end
+$do$;

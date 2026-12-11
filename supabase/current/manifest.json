@@ -1499,6 +1499,11 @@
    "md5": "f42c766bd249ac83ad8514747f169648"
   },
   {
+   "name": "record_account_change",
+   "args": "",
+   "md5": "d58cc28e62786946c68641140c17a515"
+  },
+  {
    "name": "record_account_desk_change",
    "args": "",
    "md5": "4b0825eb3bd12f97e78cd9c5d7155dfa"

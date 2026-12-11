@@ -50,6 +50,32 @@ ok("a debtor's documents are not the sales team's to open", st >= 0 && /'Sales R
   ok('sms: an account SMS is the collections side\'s -- any desk, any number (Stephan, 11 Dec)', side >= 0 && side < send && !/'Sales/.test(sms.slice(side - 300, side)))
 }
 
+/*
+ * AND THEN NO DESK RULE AT ALL, WITH A RECORD INSTEAD (Stephan, 11 Dec: "anybody can change anything on any
+ * account ... you should just be on the record who made the specific changes"; "phone number changed from 083
+ * to this number"). All ten tables ask the collections side only, and all ten write account_record_changes.
+ */
+{
+  const rc = schema.lastIndexOf('create or replace function public.record_account_change()')
+  const fn = rc < 0 ? '' : schema.slice(rc, schema.indexOf('$$;', rc))
+  ok('the change record keeps who, and each field before and after', /auth\.uid\(\)/.test(fn) && /jsonb_build_object\('from', v_old -> n\.key, 'to', n\.value\)/.test(fn))
+  ok('...an update that changed nothing records nothing', /if v_changed is null then return null/.test(fn))
+  const loop = schema.indexOf('do $do$', rc)
+  const blk = loop < 0 ? '' : schema.slice(loop, schema.indexOf('$do$;', loop))
+  for (const t of ['account_authorised_contacts', 'account_judgments', 'account_directors', 'account_traces',
+    'account_trace_items', 'account_documents', 'account_director_companies', 'promises_to_pay', 'account_queries', 'account_contacts']) {
+    ok(`${t}: its changes are recorded`, blk.includes(`'${t}'`) && /create trigger record_account_change after insert or update or delete/.test(blk))
+    ok(`${t}: nothing drops the record afterwards`, schema.indexOf('drop trigger if exists record_account_change', loop + blk.length) < 0)
+  }
+  ok('the desk rule is replaced by the collections-side rule, still restrictive', /may_assist_account\(account_id\) or public\.may_write_account\(account_id\)/.test(blk) && /as restrictive for delete/.test(blk))
+  const tbl = schema.lastIndexOf('create table if not exists public.account_record_changes')
+  const after = tbl < 0 ? '' : schema.slice(tbl, rc)
+  ok('nobody but the trigger writes the record', /revoke all on public\.account_record_changes from anon, authenticated/.test(after)
+    && /grant select on public\.account_record_changes to authenticated/.test(after)
+    && !/create policy [a-z_]+ on public\.account_record_changes for (insert|update|delete|all)/.test(schema.slice(tbl)))
+  ok('...and it has no foreign key to the account, so it outlives a deletion', !/account_id uuid[^,]*references/.test(after))
+}
+
 if (failures.length) { console.log(`\n${failures.length} FAILED:\n`); for (const f of failures) console.log('  ✗ ' + f); process.exit(1) }
 console.log(`${pass} passed, 0 failed`)
 console.log(`

@@ -497,6 +497,12 @@ import and not on the add-client form.
   and the fee the action raises ask `may_assist_account` (collections side, any desk): "That's 100% acceptable." And an
   account SMS goes to ANY number: "you would be able to send an SMS to a number that's not even on the account." Do not
   narrow either back. Judgments, authorised contacts, directors, traces and documents stay with the desk and its team.
+- **Then no desk rule at all, and a record instead (Stephan):** "anybody can change anything on any account ... you
+  should just be on the record who made the specific changes", and "phone number changed from 083 to this number".
+  All ten account-record tables ask only for the collections side, and `record_account_change` writes every insert,
+  update and delete on them to `account_record_changes` (who, when, each field before and after; no write policy, no
+  foreign key). **Nothing in the app SHOWS it yet** -- the account timeline line is the next piece. Sales and Read Only
+  still write none of the ten; that was not what Stephan was asked about, so confirm with him before opening it.
 - **Supabase setting changed on BOTH projects (Stephan's word):** public sign-up is off. Invites are unaffected.
 - **Snapshot caveat:** staging carries two money functions changed by another session (`payment_cycle_day`,
   `refresh_payover_runs`) and `set_workflows_paused`, none mirrored on this branch. `snapshot.sh` picks them up; this
