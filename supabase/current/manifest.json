@@ -1864,6 +1864,11 @@
    "md5": "d054a8019cdbd21c88e15414117a3487"
   },
   {
+   "name": "signing_request_stamp",
+   "args": "",
+   "md5": "e8b94f6adff04af6e70aa6a07aba5679"
+  },
+  {
    "name": "signing_sign",
    "args": "p_token text, p_signature text, p_initials text, p_name text, p_agent text",
    "md5": "756e58bd06132a96aa53540933c10ac4"

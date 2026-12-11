@@ -71089,3 +71089,56 @@ as $$
 $$;
 revoke all on function public.payments_awaiting_approval(integer, integer) from public, anon;
 grant execute on function public.payments_awaiting_approval(integer, integer) to authenticated, service_role;
+
+-- ============================================================================================
+-- Raptor H22 (11 Dec audit) -- A SIGNING REQUEST IS ITS SENDER'S, NOT EVERY LOGIN'S.
+--
+-- The three policies were `true` for any login: anybody could read every outstanding link (the
+-- link IS the signer's identity), and anybody could insert a request and sign it themselves --
+-- which, with a mandate on it, rewrote a client's commission through mandate_on_signed. Stephan,
+-- asked who may send and see them: "As suggested" -- the person who sent it, their team leader,
+-- and Administrators. Two additions the screens need: the collector whose desk the account is on
+-- (the account's Documents list, and requests a workflow or the debtor portal created, which have
+-- no sender), and a liaison reading an ANSWERED mandate when converting the lead -- never a live link.
+-- ============================================================================================
+
+-- The sender is whoever is signed in; the browser used to say who, and could say anybody or nobody.
+-- The server's own inserts (workflow, debtor portal) have no auth.uid() and keep what they pass.
+create or replace function public.signing_request_stamp()
+returns trigger language plpgsql security invoker set search_path to 'public' as $$
+begin
+  if auth.uid() is not null then new.created_by := auth.uid(); end if;
+  return new;
+end;
+$$;
+drop trigger if exists signing_request_stamp on public.signing_requests;
+create trigger signing_request_stamp before insert on public.signing_requests
+  for each row execute function public.signing_request_stamp();
+
+drop policy if exists signing_requests_read on public.signing_requests;
+create policy signing_requests_read on public.signing_requests for select to authenticated using (
+  created_by = auth.uid()
+  or current_user_role() in ('Administrator', 'Call Centre Manager', 'Liaison Manager', 'Sales Manager')
+  or (current_user_role() = 'Pre-legal Team Leader' and exists (
+        select 1 from public.profiles sender, public.profiles me
+        where sender.id = signing_requests.created_by and me.id = auth.uid()
+          and me.team_id is not null and sender.team_id = me.team_id))
+  or (account_id is not null and exists (
+        select 1 from public.debtor_accounts a
+        where a.id = signing_requests.account_id and a.assigned_to = auth.uid()))
+  or (mandate is not null and state <> 'sent' and current_user_role() = 'Liaison')
+);
+
+drop policy if exists signing_requests_insert on public.signing_requests;
+create policy signing_requests_insert on public.signing_requests for insert to authenticated with check (
+  created_by = auth.uid() and coalesce(current_user_role(), 'Read Only') <> 'Read Only'
+);
+
+drop policy if exists signing_requests_update on public.signing_requests;
+create policy signing_requests_update on public.signing_requests for update to authenticated
+  using (created_by = auth.uid() or current_user_role() = 'Administrator')
+  with check (created_by = auth.uid() or current_user_role() = 'Administrator');
+
+-- The five-argument signing_sign predates the blanks and skips the check that the required ones are
+-- filled. The app has called the six-argument one since; nothing may reach the old one any more.
+revoke execute on function public.signing_sign(text, text, text, text, text) from public, anon, authenticated;
