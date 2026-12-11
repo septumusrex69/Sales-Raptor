@@ -66,7 +66,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     body: text,
     segments: 1,
     status: 'received',
-    provider_raw: JSON.stringify(p).slice(0, 2000),
+    /* Without the webhook's own key: this column is readable by every login (11 Dec audit). */
+    provider_raw: JSON.stringify({ ...p, key: undefined }).slice(0, 2000),
   })
   if (error) {
     res.status(200).json({ ok: true, matched: false, note: error.message })

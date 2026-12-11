@@ -45,7 +45,7 @@ const requestCode: Handler = async (req, res, admin) => {
   const email = normalisePortalEmail((req.body ?? {}).email)
   if (!email) { res.status(400).json({ error: 'Type the email address the firm invited.' }); return }
   const { data: user } = await admin.from('client_portal_users')
-    .select('id, name, email, active, invited_by, company_id').ilike('email', email).maybeSingle()
+    .select('id, name, email, active, invited_by, company_id').ilike('email', likeExact(email)).maybeSingle()
   /* THE SAME ANSWER FOR AN ADDRESS THAT MAY NOT SIGN IN -- see CODE_SENT_MESSAGE. */
   /* THE SAME ANSWER TO THE BROWSER, BUT NOT TO THE LOG (S15): a code that "never arrived" was otherwise
      undiagnosable -- not found, switched off and sent all read alike. The log is the firm's, not the client's. */
@@ -103,20 +103,32 @@ const requestCode: Handler = async (req, res, admin) => {
   res.status(200).json({ message: CODE_SENT_MESSAGE })
 }
 
+/* An address is matched whole, without regard to case -- never as a pattern. `%` and `_` are legal in an
+   address and are wildcards to ilike: `%@client.co.za` signed in as whoever it matched (11 Dec audit). */
+const likeExact = (value: string) => value.replace(/[%_\\]/g, (c) => `\\${c}`)
+
 const verify: Handler = async (req, res, admin) => {
   const body = req.body ?? {}
   const email = normalisePortalEmail(body.email)
   const code = normaliseCode(body.code)
   if (!email || !code) { res.status(400).json({ error: 'Type the six digits from the email.' }); return }
-  const { data: user } = await admin.from('client_portal_users').select('id, active, password_hash').ilike('email', email).maybeSingle()
+  const { data: user } = await admin.from('client_portal_users').select('id, active, password_hash').ilike('email', likeExact(email)).maybeSingle()
   const { data: stored } = user?.active
     ? await admin.from('client_portal_codes').select('code_hash, expires_at, attempts').eq('user_id', user.id).maybeSingle()
     : { data: null }
   const t = now()
   const check = portalCodeCheck(stored ? { expiresAt: stored.expires_at as string, attempts: Number(stored.attempts) } : null, t)
   if (check !== 'compare') { res.status(400).json({ error: PORTAL_CODE_MESSAGE[check] }); return }
+  /*
+   * THE TRY IS COUNTED BEFORE THE ANSWER, and only if nobody else counted it first: the update names the
+   * number it read (11 Dec audit). It used to add one to what it had read AFTER comparing, so guesses sent
+   * together all read the same count and the five-try limit did not hold. The staff code has always done this.
+   */
+  const tries = Number(stored!.attempts)
+  const { data: counted } = await admin.from('client_portal_codes').update({ attempts: tries + 1 })
+    .eq('user_id', user!.id).eq('attempts', tries).select('user_id')
+  if (!counted || counted.length === 0) { res.status(409).json({ error: 'Try that again.' }); return }
   if (!sameHex(stored!.code_hash as string, keyedHash('portal-code', `${user!.id}:${code}`))) {
-    await admin.from('client_portal_codes').update({ attempts: Number(stored!.attempts) + 1 }).eq('user_id', user!.id)
     res.status(400).json({ error: PORTAL_CODE_MESSAGE.none }); return
   }
 
@@ -157,7 +169,7 @@ const signIn: Handler = async (req, res, admin) => {
   const password = typeof body.password === 'string' ? body.password : ''
   if (!email || !password) { res.status(400).json({ error: 'Type your email address and your password.' }); return }
   const { data: user } = await admin.from('client_portal_users')
-    .select('id, active, password_hash, password_failures, password_locked_until').ilike('email', email).maybeSingle()
+    .select('id, active, password_hash, password_failures, password_locked_until').ilike('email', likeExact(email)).maybeSingle()
   const t = now()
   if (user?.password_locked_until && Date.parse(user.password_locked_until as string) > t) {
     res.status(429).json({ error: `Too many wrong passwords. Try again in ${PORTAL_PASSWORD_LOCK_MINUTES} minutes, or email yourself a code.` }); return
@@ -852,7 +864,7 @@ const staffInvite: Handler = async (req, res, admin) => {
    */
   if (co.parent_company_id) { res.status(400).json({ error: 'Invite them on the main client: the portal shows the client and all its sub-accounts together.' }); return }
 
-  const { data: existing } = await admin.from('client_portal_users').select('id, company_id').ilike('email', email).maybeSingle()
+  const { data: existing } = await admin.from('client_portal_users').select('id, company_id').ilike('email', likeExact(email)).maybeSingle()
   if (existing && existing.company_id !== co.id) {
     res.status(409).json({ error: 'That address can already sign in for another client. One address, one client.' }); return
   }

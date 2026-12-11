@@ -251,6 +251,25 @@ const importCard = fs.readFileSync('src/components/settings/HandoverImportCard.t
 check('the import marks the portal handover loaded, with the batch, once accounts opened',
   /if \(fromPortal && result\.created > 0\)[\s\S]{0,120}decideClientHandover\(fromPortal\.id, 'loaded', \{ handoverId: result\.handoverId \}\)/.test(importCard), true)
 
+/* 11 Dec audit: the try is counted before the answer and names the number it read, on BOTH portals, so guesses
+   sent together cannot all be "the first"; and an address is matched whole, never as an ilike pattern. */
+{
+  const debtor = fs.readFileSync(new URL('../../api/_lib/debtorPortal.ts', import.meta.url), 'utf8')
+  const counted = (src, table, key) => {
+    const at = src.indexOf(`from('${table}').update({ attempts: tries + 1 })`)
+    const cmp = src.indexOf('sameHex(stored!.code_hash', at)
+    return at >= 0 && cmp > at && src.slice(at, cmp).includes(`.eq('${key}'`) && src.slice(at, cmp).includes(".eq('attempts', tries)") && src.slice(at, cmp).includes('409')
+  }
+  check('client portal: a wrong try is counted atomically, before the compare', counted(code, 'client_portal_codes', 'user_id'), true)
+  check('debtor portal: the same', counted(debtor, 'debtor_portal_codes', 'account_id'), true)
+  check('no portal lookup passes an address to ilike as a pattern', /\.ilike\('email', email\)/.test(code), false)
+  check('...all four go through likeExact', (code.match(/\.ilike\('email', likeExact\(email\)\)/g) ?? []).length, 4)
+  for (const f of ['dlr', 'mo']) {
+    const sms = fs.readFileSync(new URL(`../../api/_lib/sms/${f}.ts`, import.meta.url), 'utf8')
+    check(`sms/${f}: the webhook key is not stored with the payload`, /JSON\.stringify\(p\)/.test(sms), false)
+  }
+}
+
 if (failures.length) {
   console.log(`check-client-portal: ${pass} passed, ${failures.length} failed`)
   for (const f of failures) console.log(`  ✗ ${f}`)

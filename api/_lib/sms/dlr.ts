@@ -33,7 +33,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   const reference = pick(p, REFERENCE_KEYS)
   const status = deliveryStatus(pick(p, STATUS_KEYS))
-  const raw = JSON.stringify(p).slice(0, 2000)
+  /* Without the webhook's own key: this column is readable by every login (11 Dec audit). */
+  const raw = JSON.stringify({ ...p, key: undefined }).slice(0, 2000)
 
   if (!reference) {
     // Nothing to attach it to. Answering 200 anyway: there is no retry that would make this match.
