@@ -16,7 +16,7 @@ const ok = (name, v) => { if (v) pass++; else fails.push(name) }
 ok('a new address on the same client is a new login, inserted',
   /insert\(\{ company_id: co\.id, email, name, invited_by: staff\.id \}\)/.test(api))
 ok('...looked up by the ADDRESS, not by the client (so a second person does not overwrite the first)',
-  /from\('client_portal_users'\)\.select\('id, company_id'\)\.ilike\('email', email\)\.maybeSingle\(\)/.test(api))
+  /from\('client_portal_users'\)\.select\('id, company_id'\)\.ilike\('email', likeExact\(email\)\)\.maybeSingle\(\)/.test(api))
 ok('the table has no unique index on the client', !/unique index[^;]*client_portal_users \(company_id\)/i.test(schema))
 ok('the card says as many as the client wants', /Invite as many as the client wants/.test(card))
 ok('...and offers another person once there is one', /'Invite another person'/.test(card))

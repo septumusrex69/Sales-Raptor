@@ -171,8 +171,12 @@ const verify: Handler = async (req, res, admin) => {
   const t = realNow()
   const check = portalCodeCheck(stored ? { expiresAt: stored.expires_at as string, attempts: Number(stored.attempts) } : null, t)
   if (check !== 'compare') { res.status(400).json({ error: PORTAL_CODE_MESSAGE[check] }); return }
+  /* Counted before the answer, and only if nobody else counted it first -- see the client portal's verify. */
+  const tries = Number(stored!.attempts)
+  const { data: counted } = await admin.from('debtor_portal_codes').update({ attempts: tries + 1 })
+    .eq('account_id', acct!.id).eq('attempts', tries).select('account_id')
+  if (!counted || counted.length === 0) { res.status(409).json({ error: 'Try that again.' }); return }
   if (!sameHex(stored!.code_hash as string, keyedHash('debtor-code', `${acct!.id}:${code}`))) {
-    await admin.from('debtor_portal_codes').update({ attempts: Number(stored!.attempts) + 1 }).eq('account_id', acct!.id)
     res.status(400).json({ error: PORTAL_CODE_MESSAGE.none }); return
   }
   /* Spent the moment it matches, so the same six digits cannot open a second browser. */

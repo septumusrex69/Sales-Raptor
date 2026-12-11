@@ -497,7 +497,15 @@ function sanitiseBody(
   for (const token of tokenise(html)) {
     if (token.kind === 'text') {
       if (skipping.length) continue
-      out.push(inStyle ? sanitiseCss(token.text, ctx) : token.text)
+      /*
+       * TEXT NEVER CARRIES A LIVE `<`. The tokeniser hands a bare one over as text ("5 < 6"), and
+       * written out as itself it joined whatever came next once a dropped tag or a comment between
+       * them had vanished: `<<meta>img src=x onerror=...>` left here as `<img src=x onerror=...>`,
+       * a tag this file never saw as one and so never cleaned. Found by the 11 Dec audit; the
+       * reading pane is a sandboxed frame, but Reply and Forward put this output into the page.
+       * Written as the entity in prose, and removed from a stylesheet, which has no use for one.
+       */
+      out.push(inStyle ? sanitiseCss(token.text.replace(/</g, ''), ctx) : token.text.replace(/</g, '&lt;'))
       continue
     }
     if (DROP_WITH_CONTENT.has(token.name)) {
