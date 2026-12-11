@@ -29,6 +29,11 @@
    "md5": "414aef7ed61a4be09fd91ea03bd70c4a"
   },
   {
+   "name": "account_fee_raised_by_a_login",
+   "args": "",
+   "md5": "6c8c24ff173c488200e7fffad69210cb"
+  },
+  {
    "name": "account_ledger",
    "args": "p_account uuid",
    "md5": "1f5ff2eb09d205cc7a60d486bdfbca91"
@@ -992,6 +997,11 @@
    "name": "may_record_payment",
    "args": "",
    "md5": "7a00a71cde4c9fbf803c7bf6364f8ffa"
+  },
+  {
+   "name": "may_work_account",
+   "args": "p_account uuid",
+   "md5": "f707f917e1092f9b8aa59402577b72c9"
   },
   {
    "name": "money_position",

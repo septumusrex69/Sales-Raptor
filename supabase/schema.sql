@@ -71182,3 +71182,62 @@ $$;
 drop trigger if exists signing_mandate_rules on public.signing_requests;
 create trigger signing_mandate_rules before insert or update on public.signing_requests
   for each row execute function public.signing_mandate_rules();
+
+-- ============================================================================================
+-- Raptor H22 (11 Dec audit) -- WHO MAY WORK AN ACCOUNT, AND SO WHO MAY RAISE A FEE ON IT.
+--
+-- account_fees_insert is `auth.uid() is not null`: every login, sales included, could post a fee of
+-- any size -- or a negative one -- on any debtor, and stamp it as an import. Stephan, asked who may
+-- raise a fee: "As suggested" -- only on accounts the person may work. may_work_account is that rule
+-- in one place (the API's mayActOnAccount, widened to the desk's own team and the unallocated pile,
+-- and to the liaisons, whose correspondence with the client is charged to the debtor). Never sales,
+-- never Read Only. The server's own inserts have no auth.uid() and are not touched.
+--
+-- NOT HELD HERE: that the amount is the Annexure B amount. The tariff lives in src/lib/annexureB.ts,
+-- not in the database; a second copy here would drift. The honest fix is raising fees on the server.
+-- ============================================================================================
+create or replace function public.may_work_account(p_account uuid)
+returns boolean language sql stable security definer set search_path to 'public' as $$
+  select case
+    when me.role in ('Administrator', 'Call Centre Manager', 'Pre-legal Team Leader', 'Liaison', 'Liaison Manager') then true
+    when me.role = 'Pre-legal Agent' then exists (
+      select 1 from public.debtor_accounts a
+      left join public.profiles holder on holder.id = a.assigned_to
+      where a.id = p_account
+        and (a.assigned_to is null or a.assigned_to = me.id
+             or (me.team_id is not null and holder.team_id = me.team_id)))
+    else false
+  end
+  from (select 1) one
+  left join public.profiles me on me.id = auth.uid() and me.status is distinct from 'Inactive';
+$$;
+revoke execute on function public.may_work_account(uuid) from public, anon;
+grant execute on function public.may_work_account(uuid) to authenticated, service_role;
+
+create or replace function public.account_fee_raised_by_a_login()
+returns trigger language plpgsql security invoker set search_path to 'public' as $$
+begin
+  if auth.uid() is null then return new; end if;
+  new.created_by := auth.uid();
+  if new.credits_fee_id is not null or new.source = 'credit_note' then return new; end if;
+  if new.source = 'swordfish' then
+    if not public.may_load_accounts((select a.company_id from public.debtor_accounts a where a.id = new.account_id)) then
+      raise exception 'Only somebody who may load this client''s accounts imports its fees.' using errcode = '42501';
+    end if;
+    return new;
+  end if;
+  if new.source is distinct from 'raptor' and new.source is distinct from 'workflow' then
+    raise exception 'A fee raised from a login is Raptor''s own; it cannot be filed as %.', coalesce(new.source, 'nothing') using errcode = '42501';
+  end if;
+  if not public.may_work_account(new.account_id) then
+    raise exception 'A fee is raised by somebody who may work the account: its own desk or team, a team leader, a liaison or an Administrator.' using errcode = '42501';
+  end if;
+  if coalesce(new.amount_excl_vat, 0) < 0 or coalesce(new.vat_amount, 0) < 0 then
+    raise exception 'A fee is never negative. A fee is taken back with a credit note, by an Administrator.' using errcode = '42501';
+  end if;
+  return new;
+end;
+$$;
+drop trigger if exists account_fee_raised_by_a_login on public.account_fees;
+create trigger account_fee_raised_by_a_login before insert on public.account_fees
+  for each row execute function public.account_fee_raised_by_a_login();
