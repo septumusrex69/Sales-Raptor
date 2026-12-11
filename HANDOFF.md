@@ -62,6 +62,9 @@ PMC4372's 20 Jul and 20 Aug receipts unflagged as paid over in Swordfish.
    allows (capital handed over, less interest and fees already taken), leaving the imported rows exactly as Swordfish
    posted them?** That needs no change to imported history; it moves the split on those eight toward capital or the
    debtor's credit, so the runs Rinda is comparing would move. Not built.
+   **STEPHAN, 11 Dec: "leave in duplim as is."** So nothing is built and nothing is corrected: `engine_balances` and the
+   import stay as they are, the eight accounts stay as split, and the 1 196 keep their imported interest. Do not raise
+   it as a fix again without his word; it stays a known state of the imported book.
 
 **NOT DONE, in the order they matter:**
 - The import code that reads "Import Date" (this branch) is **not on the preview branch** the staging site runs
