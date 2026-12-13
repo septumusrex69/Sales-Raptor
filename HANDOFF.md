@@ -757,6 +757,12 @@ import and not on the add-client form.
   route; error reports have an hourly ceiling; the ticket-off-an-email route and attachments on an account's mail ask
   for somebody who works accounts (`worksAccounts`, same roles as `may_assist_account`). Checks: `check-audit-guards`,
   `check-account-server-routes`, `check-error-alert`.
+- **Third round (13 Dec), on staging and this branch, NOT probed:** restrictive policies on `debtor_accounts`
+  (update), `diary_entries`, `account_notes`, `account_emails` (collections side via `works_accounts()`, or a loader
+  of that client) and on `handover_drafts` update/delete (`may_load_accounts`). The probe as a sales rep and as an
+  agent was written and never ran (the SQL approval prompt went unanswered) -- **run it before this goes to preview**.
+  `account_balances` is still writable by any login, on purpose: see the comment in the migration. Check:
+  `check-last-open-tables`.
 - None of the new database rules was clicked through in a browser; each was probed on staging in a rolled-back run.
 
 ## START HERE (S24) -- what is open (Raptor · Handover 22, 30 Nov)

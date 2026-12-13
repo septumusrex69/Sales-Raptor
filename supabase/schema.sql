@@ -71717,3 +71717,73 @@ begin
 
   return query select v_run, v_account, v_label, false;
 end $$;
+
+-- ============================================================================================
+-- Raptor H22 -- the security audit: the last tables any login could write to.
+--
+-- debtor_accounts (update), diary_entries, account_notes and account_emails each let in anybody
+-- who was signed in, and handover_drafts let anybody change or delete anybody's draft. Stephan's
+-- rule for the account's other records applies here unchanged: "anybody can change anything on
+-- any account" on the collections side, on any desk -- and "Sales stay read-only".
+--
+-- works_accounts() is may_assist_account without the account: the same roles, asked ONCE a
+-- statement (it sits in a sub-select, so the planner runs it as an init plan) rather than once a
+-- row. Handing out five hundred accounts is one update, and a definer call per row is five
+-- hundred profile lookups to learn the same answer. A loader who is not on the collections side
+-- still passes on their own client's accounts, by may_write_account.
+--
+-- RESTRICTIVE, layered on what is there: nothing that was refused is now allowed.
+-- NOT here, on purpose: account_balances. It is a stored figure the browser works out and any
+-- viewer refreshes; closing it to sales breaks their read of the account. It moves to the server
+-- with the fees.
+-- ============================================================================================
+create or replace function public.works_accounts()
+returns boolean
+language sql
+stable
+security definer
+set search_path to 'public'
+as $$
+  select exists (
+    select 1 from public.profiles me
+     where me.id = auth.uid()
+       and me.status is distinct from 'Inactive'
+       and me.role in ('Administrator', 'Call Centre Manager', 'Pre-legal Team Leader', 'Pre-legal Agent', 'Liaison', 'Liaison Manager')
+  )
+$$;
+revoke execute on function public.works_accounts() from public, anon;
+grant execute on function public.works_accounts() to authenticated;
+comment on function public.works_accounts() is 'Raptor H22: the caller is on the collections side (any desk). may_assist_account without the account, for policies on tables that are updated in bulk.';
+
+do $do$
+declare
+  t text;
+  rule text;
+begin
+  foreach t in array array['debtor_accounts', 'diary_entries', 'account_notes', 'account_emails'] loop
+    rule := case when t = 'debtor_accounts'
+      then '(select public.works_accounts()) or public.may_load_accounts(company_id)'
+      else '(select public.works_accounts()) or public.may_write_account(account_id)' end;
+    execute format('drop policy if exists %I on public.%I', t || '_works_insert', t);
+    execute format('drop policy if exists %I on public.%I', t || '_works_update', t);
+    execute format('drop policy if exists %I on public.%I', t || '_works_delete', t);
+    -- debtor_accounts already has its own restrictive insert rule (a loader of that client).
+    if t <> 'debtor_accounts' then
+      execute format('create policy %I on public.%I as restrictive for insert to authenticated with check (%s)', t || '_works_insert', t, rule);
+    end if;
+    execute format('create policy %I on public.%I as restrictive for update to authenticated using (%s) with check (%s)', t || '_works_update', t, rule, rule);
+    if t <> 'debtor_accounts' then
+      execute format('create policy %I on public.%I as restrictive for delete to authenticated using (%s)', t || '_works_delete', t, rule);
+    end if;
+  end loop;
+end
+$do$;
+
+-- A DRAFT IS CHANGED OR THROWN AWAY BY SOMEBODY WHO MAY LOAD THAT CLIENT'S ACCOUNTS -- the rule its
+-- insert already had. handover_drafts_all said `true` for update and delete as well.
+drop policy if exists handover_drafts_update_may_load on public.handover_drafts;
+drop policy if exists handover_drafts_delete_may_load on public.handover_drafts;
+create policy handover_drafts_update_may_load on public.handover_drafts as restrictive for update to authenticated
+  using (public.may_load_accounts(company_id)) with check (public.may_load_accounts(company_id));
+create policy handover_drafts_delete_may_load on public.handover_drafts as restrictive for delete to authenticated
+  using (public.may_load_accounts(company_id));
