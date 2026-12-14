@@ -36,6 +36,18 @@ describes Prime Medical's runs, credit notes, openings and stand-in dates on sta
   balance (one opening adjustment per account, one report of the gaps), so Raptor never re-splits Swordfish's history.
   Needs a per-account Swordfish balance split into capital, interest and fees; asked whether Rinda can export one.
 
+**14 DEC, S26 -- RINDA RE-IMPORTED BOTH PRIME MEDICAL BOOKS ON STAGING (finished 09:47).** Line at 19 Sep (the screen
+was left on "Clean break"; same flag either way). 7 178 accounts, 7 908 payments, 471 224 fee lines. **7 468 receipts
+(R4 271 649.53) are Swordfish's; 440 (R229 112.48) are Raptor's and UNAPPROVED: 404 trust (R206 139.77) and 36 PTC
+(R22 972.71), first import day 21 Sep.** "Import Date" WAS read: no PTC fell back to the import day, every trust
+receipt carries a later capture day. **The warning "103 payment lines carry a Payment Unique ID that an earlier,
+DIFFERENT line already has" is Swordfish's REVERSALS**: all 103 id-less lines are reversed payments (the original and
+its negative reversal line share one id; Rinda's PMC0049 was a trust receipt re-loaded as client direct). None of
+those accounts is over "Payments To Date"; the four on Raptor's side are reversed and reach no run. The warning's Excel
+hint is wrong for this and the message should say "reversal" -- not changed. 14 OTHER accounts add up to R6 907.58
+more than Payments To Date; not looked at. **NEXT: opening positions for every account as at 19 Sep (needs the Payover
+Details Report uploaded), then approve the 440 oldest first, build the runs, compare PO-PMC-2610 with R13 453.74.**
+
 **Staging BEFORE the clear (11 Dec on its clock; set up as if Swordfish had paid up to 19 Sep):**
 
 | Run | Lines | Net payover | What it is |
