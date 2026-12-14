@@ -48,6 +48,17 @@ hint is wrong for this and the message should say "reversal" -- not changed. 14 
 more than Payments To Date; not looked at. **NEXT: opening positions for every account as at 19 Sep (needs the Payover
 Details Report uploaded), then approve the 440 oldest first, build the runs, compare PO-PMC-2610 with R13 453.74.**
 
+**14 DEC, LATER -- OPENINGS: 3 337 SET BY THE IMPORT ITSELF (as at 19 Sep), 297 HELD, AND 84 OF THE HELD HAVE RECEIPTS
+WAITING (178 receipts, R52 812.34). Nothing approved, nothing changed by S26.** The held 84 are almost all accounts
+with a receipt on Swordfish's 20 Sep - 10 Oct payover: the report used at import runs past the line, so its total is
+more than the Swordfish payments Raptor holds. Fix: the same report with every payover after the 11 Aug - 19 Sep one
+(Swordfish payover ids 33493 Pretoria East, 33494 Springs) taken out, through `set_swordfish_openings` as at 19 Sep.
+**Rinda then uploaded a file that is only the two payovers 11 Jul - 10 Aug and 11 Aug - 19 Sep (359 rows, 259
+accounts), not the whole history; the full report was asked for.** In that file the "until 19 Sep" payover holds no
+receipt imported after 10 Sep, while staging flags 16 receipts imported 11-18 Sep (R7 686.87) as Swordfish's and
+Swordfish's remittance PDF (10 Dec) did carry those days -- asked Rinda which is right; not resolved. DO NOT approve
+the 440 before the openings: an account with a split payment cannot be opened.
+
 **Staging BEFORE the clear (11 Dec on its clock; set up as if Swordfish had paid up to 19 Sep):**
 
 | Run | Lines | Net payover | What it is |
