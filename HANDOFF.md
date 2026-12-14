@@ -59,6 +59,18 @@ receipt imported after 10 Sep, while staging flags 16 receipts imported 11-18 Se
 Swordfish's remittance PDF (10 Dec) did carry those days -- asked Rinda which is right; not resolved. DO NOT approve
 the 440 before the openings: an account with a split payment cannot be opened.
 
+**14 DEC, LATER STILL -- THE HELD ACCOUNTS WERE OPENED FROM THE FULL REPORT, CUT AT THE 19 SEP PAYOVER (staging, by
+SQL through `set_swordfish_openings` as the importing user; dry-run first).** Rinda uploaded the full Payover Details
+Report (7 402 rows, 3 662 accounts, 105 payovers; not in the repo). Its "until 19 Sep" payovers (33493, 33494) DO hold
+receipts imported up to 18 Sep, so **the 19 Sep line is right** and the question in the note above is closed (the
+first file was short ten rows). The two "until 10 Oct" payovers (33523, 33536) were left out and the 83 accounts on
+them that have earlier history were sent: **81 opened, 3 418 opened in all.** PMC3539 went in with Raptor's interest
+R577.43 where Swordfish took R578.71, as Rinda agreed for it on 10 Dec. **Still unopened with receipts waiting:
+PMC3763, PMC4244, PMC4314** (report and Raptor hold different totals; PMC4314 report R475.00, Raptor R325.00).
+**PMC4208 was opened by the import on R500.00 and the cut report has R450.00** -- R50 that Raptor holds as Swordfish's
+is on no payover up to 19 Sep; not changed, asked Rinda. **NEXT: approve the 440 oldest first (Payments in), open the
+Payover queue so the runs build, hold PO-PMC-2610 against R13 453.74.**
+
 **Staging BEFORE the clear (11 Dec on its clock; set up as if Swordfish had paid up to 19 Sep):**
 
 | Run | Lines | Net payover | What it is |
