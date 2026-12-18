@@ -1,3 +1,10 @@
 {
-  "permissions": { "allow": ["Bash(node scripts/qa/*)"] }
+  "permissions": {
+    "allow": [
+      "Bash(node scripts/qa/*)",
+      "mcp__Supabase__execute_sql",
+      "mcp__Supabase__list_tables",
+      "mcp__Supabase__list_migrations"
+    ]
+  }
 }
