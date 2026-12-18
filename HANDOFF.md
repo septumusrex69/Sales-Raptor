@@ -6,6 +6,23 @@
 > session is **S26**; it starts from Handover 24, writes Handover 25, and its commits start **`Raptor H24: ...`**.
 > **"Handover", not "handoff"** (Stephan, 28 Oct); the file keeps its name `HANDOFF.md`.
 
+## 18 DEC -- mail "in sections" (Raptor · Handover 24, branch `claude/ecstatic-gauss-pdsdtv`, NOT yet on preview)
+
+Stephan: "my emails are downloading in sections... I click refresh and then it comes in again if I haven't checked it
+for 3 days. Make it so that it all downloads immediately the moment that I open it."
+- **Cause 1, fixed:** the header envelope (`MessagesMenu`) pulled the mailbox once on every page load and took the
+  claim; the mail screen was answered `alreadyRunning` (no `more`) and stopped after one section. Both now go through
+  `catchUpMailbox` (`src/lib/mailCatchUp.ts`): one pull per tab, asks again on `more` AND on `alreadyRunning`, bounded
+  by time (30 min) not 20 rounds. `check-mail-catch-up` (16) runs the loop against a made-up server.
+- **Cause 2, NOT fixed, his decision:** the backlog exists because **the five-minute sweep never runs on the preview
+  site** -- Vercel runs crons on production only. Staging's `email_connections`: his mailbox has
+  `last_sync_attempt_at` 30 Sep, i.e. nothing but his own screen has read it since. His mailbox is not connected on
+  production (three mailboxes there, all swept every five minutes). Until he works on production, days away = a
+  backlog, read oldest first at ~45 s a round. Options offered: a timer on staging that calls the sweep.
+- `.claude/settings.json` now allows `mcp__Supabase__execute_sql` without a prompt (Stephan, 18 Dec: "no SQLs...
+  allow always"). **It only reaches new sessions once it is on `Main`.** Not being asked is not leave to write to
+  production.
+
 ## START HERE (S26): the Prime Medical remittance test, where it stopped on 10 Dec
 
 **The work is on branch `claude/sweet-feynman-hfxsk4`, not on `Main` and not yet on the preview branch.** A new session

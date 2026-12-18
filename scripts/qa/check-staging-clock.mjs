@@ -279,6 +279,9 @@ const ALLOWED = new Set([
   /* S24, 4 Dec (Raptor H22): a REAL-WORLD STAMP -- when an import's tab died, said to the firm in real time
      (importBreadcrumb.ts). On staging's day a crash at 10:42 this morning would read as some other month. */
   'src/lib/importBreadcrumb.ts',
+  /* S26, 18 Dec (Raptor H24): a TIME BUDGET -- how long a tab keeps pulling a mailbox, and how long it waits on
+     one somebody else is reading. Seconds between two sync calls, never a date. */
+  'src/lib/mailCatchUp.ts',
 ])
 const walk = (dir) => readdirSync(new URL(dir, root)).flatMap((n) => {
   const p = join(dir, n)
@@ -302,7 +305,7 @@ check('no other file reads the machine\'s clock', offenders, [])
    60 since 4 Dec (Raptor H22): importBreadcrumb.ts, when the step a crashed import died in was recorded. */
 const realReads = [...ALLOWED].filter((f) => f !== 'src/lib/clock.ts')
   .reduce((n, f) => n + (stripTs(read(f)).match(/new Date\(\)|Date\.now\(\)/g) ?? []).length, 0)
-check('...and the allowed files keep exactly their real-world reads', realReads, 60)
+check('...and the allowed files keep exactly their real-world reads', realReads, 61)
 
 /* ---------- 7. the arithmetic ---------- */
 

@@ -6,6 +6,7 @@ import { useAppStore } from '../../store/AppStore'
 import { useAuth } from '../../store/AuthContext'
 import { parseEmailActivity } from '../../lib/emailActivity'
 import { fetchUnreadReplies, markRepliesRead, type DebtorReply } from '../../lib/accountEmails'
+import { catchUpMailbox } from '../../lib/mailCatchUp'
 import type { Activity } from '../../types'
 
 /**
@@ -100,9 +101,10 @@ export function MessagesMenu() {
     if (!token) return
     setSyncing(true)
     try {
-      await fetch('/api/email/sync', { method: 'POST', headers: { Authorization: `Bearer ${token}` } })
-    } catch {
-      // Offline, or no mailbox connected. The list still shows whatever was already synced.
+      /* The same pull the mail screen uses, joined rather than raced (S26 · Raptor H24): this used to take the
+         mailbox for one budget's worth and leave the mail screen told `alreadyRunning`, which is what made mail
+         arrive "in sections". The count is redrawn as each round lands. */
+      await catchUpMailbox(token, () => { void loadReplies() })
     } finally {
       setSyncing(false)
       await loadReplies()

@@ -1,4 +1,5 @@
 import { dropDraft, listDrafts, type MailDraft } from '../../lib/mailDrafts'
+import { catchUpMailbox } from '../../lib/mailCatchUp'
 import { groupConversations, type Conversation } from '../../lib/mailConversations'
 import { ConversationTrail, useConversationTrail } from '../../components/email/ConversationTrail'
 import {
@@ -821,32 +822,31 @@ export function MailPage() {
    * that you want it current, so it pulls -- and the header says when it was last read, so the
    * button is for somebody who is impatient rather than somebody who has to remember.
    */
+  /* The tab in hand when a round lands, not the one that was open when the pull began. */
+  const loadRef = useRef(load)
+  useEffect(() => { loadRef.current = load }, [load])
+
   const syncMine = useCallback(async () => {
     const token = session?.access_token
     if (!token) return
     setSyncing(true)
     try {
       /*
-       * UNTIL IT IS CAUGHT UP, NOT ONCE (S23 · Raptor H21). A sync call now reads for SYNC_BUDGET_MS, keeps what it
-       * read and says `more` -- Stephan, back after days away, had to press refresh "5 or 6 times" because one long
-       * call was killed before it saved anything. So the screen asks again by itself and shows each round's mail as
-       * it lands. Capped, so a mailbox that somehow never finishes cannot keep a tab pulling for ever; the sweep
-       * carries on from the saved marks either way.
+       * UNTIL IT IS CAUGHT UP, AND ONE PULL FOR THE WHOLE SCREEN (S26 · Raptor H24). S23 made this ask again while
+       * the server said `more`; it still stopped short whenever the envelope in the header had asked first, because
+       * that answer is `alreadyRunning` and says nothing about more. Stephan, 18 Dec: "I don't want things in
+       * sections." The loop is now `catchUpMailbox` -- shared with the header, so the two cannot race -- and the
+       * list is redrawn as each round lands.
        */
-      for (let round = 0; round < 20; round += 1) {
-        const res = await fetch('/api/email/sync', { method: 'POST', headers: { Authorization: `Bearer ${token}` } })
-        const body = (await res.json().catch(() => ({}))) as { more?: boolean }
+      await catchUpMailbox(token, () => {
         setCheckedAt(new Date().toISOString())
-        if (!res.ok || !body.more) break
-        await load(0)
-      }
-    } catch {
-      // Offline, or no mailbox connected. The list still shows what was already synced.
+        void loadRef.current(0)
+      })
     } finally {
       setSyncing(false)
-      await load(0)
+      await loadRef.current(0)
     }
-  }, [session, load])
+  }, [session])
 
   const firstLoad = useRef(true)
   useEffect(() => {
